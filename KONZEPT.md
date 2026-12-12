@@ -234,7 +234,8 @@ Die App ist das wertvollste System, weil sie alle Zugänge hält. Deshalb:
 - **Ein Repo** enthält den Code und die Coolify-Vorlage (Ordner `deploy/`).
 - **Release:** Ein Versions-Tag lässt GitHub Actions ein Docker-Image mit fester Versionsnummer bauen und in die Registry legen.
 - **Updates bei betreuten Instanzen:** Dein Coolify folgt dem Repo, du spielst neue Versionen ein.
-- **Updates bei selbst betriebenen Instanzen:** Der Kunde bekommt nur die Vorlage-Datei und einen **Registry-Token**, keinen Zugriff auf das Repo. Für ein Update erhöht er die Versionsnummer in Coolify. Die App zeigt „Update verfügbar“. Endet der Vertrag, wird der Token widerrufen.
+- **Öffentlich:** Repo und Image sind öffentlich. Für das Einrichten braucht es keine Zugangsdaten zur Registry. Ein Vertragsende lässt sich deshalb nicht technisch durchsetzen (z.B. durch Sperren von Updates), sondern nur vertraglich.
+- **Updates bei selbst betriebenen Instanzen:** Der Kunde nutzt die Vorlage-Datei. Für ein Update erhöht er die Versionsnummer in Coolify. Die App zeigt „Update verfügbar“.
 - **Kein automatisches „latest“:** Instanzen laufen nur auf freigegebenen Versionsnummern. Die Version ist in der App sichtbar.
 - **Beim Start** legt die App ein Backup an und spielt Datenbankänderungen automatisch ein. Das muss auch klappen, wenn ein Kunde Versionen überspringt. **Rollback** heißt: vorherige Version starten und das Backup einspielen.
 - **Betreiber-Sicht:** Ein zentraler Überblick über alle Instanzen zeigt nur Gesundheit und Version, **nie Kundendaten oder Logs**. Selbst betriebene Instanzen erscheinen dort nur, wenn der Kunde zustimmt.

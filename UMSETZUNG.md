@@ -17,19 +17,21 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
 
 **Testbar, wenn:** eine leere App per Versionsnummer auf Coolify ausgerollt und aktualisiert wird.
 
-**Stand 12.12.2026: lokal umgesetzt und getestet.**
+**Stand 12.12.2026: umgesetzt, lokal und auf Coolify getestet.**
 - **Erledigt:** Grundgerüst, Migrationen, Gesundheitsprüfung, Dockerfile, Deploy-Vorlage, GitHub Actions (CI + Release), lokale Testumgebung mit Nextcloud und Dovecot.
 - **Lokal geprüft** mit der Deploy-Vorlage, so wie Coolify sie startet:
   - Ausrollen von 0.1.0,
   - Update auf 0.1.1 mit neuer Migration, ohne Datenverlust,
   - Rollback ohne Backup wird verweigert.
 - **Auf GitHub:**
-  - Repo `christian-klng/data-town`, privat.
+  - Repo `christian-klng/data-town` und Image sind öffentlich.
   - CI und Release laufen grün.
   - `v0.1.0` erschien noch unter dem alten Namen `access-one`. Ab `v0.1.1` heißt das Image `ghcr.io/christian-klng/data-town`.
-- **Offen, braucht dich:**
-  - Test-Instanz auf Coolify,
-  - GitHub-Test-Organisation.
+- **Auf Coolify:** Test-Instanz mit 0.1.1 läuft, `/health` meldet `ok` (Datenbank, Worker, pgvector). Erreichbar vorerst nur per HTTP unter einer sslip.io-Testadresse.
+- **Noch offen:**
+  - ein Update auf Coolify selbst (geschieht mit dem ersten Release aus M1),
+  - GitHub-Test-Organisation (vor M2),
+  - HTTPS mit eigener Domain (vor M2, weil OAuth für MCP HTTPS verlangt).
 - **Verschoben nach M1:** Authentik. Es wird erst mit dem OIDC-Login gebraucht. Für Kunden ohne eigenen IdP lässt es sich in Coolify als eigene Ressource aus der mitgelieferten Coolify-Vorlage anlegen, statt es in `deploy/docker-compose.yml` zu bündeln.
 
 ## M1 – Login und Grundgerüst (M)
@@ -105,7 +107,6 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
 - Hinweis „Update verfügbar“
 - Backup vor jeder Migration, Rollback-Test
 - Betreiber-Sicht (nur Gesundheit und Version)
-- Registry-Token pro Kunde
 - Einrichtungsanleitung inklusive Voraussetzungen (z.B. Nextcloud-Admin)
 
 **Testbar, wenn:** ein Pilotkunde selbst eine Instanz aufsetzt.

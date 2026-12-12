@@ -111,7 +111,7 @@ GitHub Actions prüft, dass Tag und `package.json` übereinstimmen, testet, baut
    - `DATA_TOWN_VERSION`, z.B. `0.2.0`
 
    Datenbanknutzer, Passwort und Domain erzeugt Coolify selbst.
-3. Ist das Image privat, in Coolify Zugangsdaten für `ghcr.io` hinterlegen. Selbst betreibende Kunden bekommen dafür einen eigenen Token.
-4. Deployen. Gesundheit prüfen unter `https://<domain>/health`.
+3. Deployen. Das Image ist öffentlich, Zugangsdaten für die Registry sind nicht nötig.
+   Gesundheit prüfen unter `https://<domain>/health`.
 
 **Update:** `DATA_TOWN_VERSION` erhöhen und neu deployen.
