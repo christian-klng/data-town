@@ -28,10 +28,10 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
   - CI und Release laufen grün.
   - `v0.1.0` erschien noch unter dem alten Namen `access-one`. Ab `v0.1.1` heißt das Image `ghcr.io/christian-klng/data-town`.
 - **Auf Coolify:** Test-Instanz mit 0.1.1 läuft, `/health` meldet `ok` (Datenbank, Worker, pgvector). Erreichbar vorerst nur per HTTP unter einer sslip.io-Testadresse.
+- **Update auf Coolify:** am 12.12.2026 von 0.1.1 auf 0.2.0 erfolgreich (siehe M1).
 - **Noch offen:**
-  - ein Update auf Coolify selbst (geschieht mit dem ersten Release aus M1),
   - GitHub-Test-Organisation (vor M2),
-  - HTTPS mit eigener Domain (vor M2, weil OAuth für MCP HTTPS verlangt).
+  - HTTPS mit eigener Domain (schon für den Entra-ID-Test in M1 nötig, spätestens vor M2, weil OAuth für MCP HTTPS verlangt).
 - **Verschoben nach M1:** Authentik. Es wird erst mit dem OIDC-Login gebraucht. Für Kunden ohne eigenen IdP lässt es sich in Coolify als eigene Ressource aus der mitgelieferten Coolify-Vorlage anlegen, statt es in `deploy/docker-compose.yml` zu bündeln.
 
 ## M1 – Login und Grundgerüst (M)
@@ -43,7 +43,7 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
 
 **Testbar, wenn:** du dich über einen IdP anmeldest und die App einrichtest.
 
-**Stand 12.12.2026: umgesetzt, lokal mit Authentik getestet. Entra ID und Coolify stehen noch aus.**
+**Stand 12.12.2026: umgesetzt, lokal mit Authentik getestet und als 0.2.0 auf Coolify ausgerollt. Der Login auf Coolify und Entra ID stehen noch aus.**
 - **Erledigt:**
   - OIDC-Login (Authorization Code mit PKCE) gegen den IdP des Kunden,
   - Nutzer entstehen beim ersten Login als Mitarbeiter,
@@ -64,9 +64,10 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
   - 41 automatische Tests, darunter der ganze Ablauf gegen einen Test-IdP,
   - Durchlauf im Browser mit Authentik 2026.11 (erster Admin mit zweitem Faktor, Ablehnung ohne zweiten Faktor, Mitarbeiter, Rollenwechsel, Protokoll),
   - Update von 0.1.1 auf das neue Image mit der Deploy-Vorlage.
+- **Auf Coolify:** Release 0.2.0 läuft (CI und Release grün). Das Update von 0.1.1 hat die neue Migration eingespielt, `/health` meldet `ok` mit Version 0.2.0 und Schema-Version 2.
 - **Noch offen:**
   - Test mit Microsoft Entra ID (braucht einen Entra-Mandanten und HTTPS, weil Entra außer für `localhost` nur `https`-Redirect-URIs annimmt),
-  - Release 0.2.0 und Update der Coolify-Instanz,
+  - Einrichtung und Login auf der Coolify-Instanz (braucht einen Login-Dienst, den der Server erreicht, sinnvollerweise mit HTTPS),
   - Wechsel des Hauptschlüssels (das Format ist dafür vorbereitet, die Funktion kommt später).
 
 ## M2 – Erster Durchstich (L)
