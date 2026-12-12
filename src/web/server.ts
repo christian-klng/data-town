@@ -1,33 +1,70 @@
-import Fastify from "fastify";
-import type { Config } from "../config.js";
-import type { Sql } from "../db/client.js";
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import fastifyCookie from "@fastify/cookie";
+import fastifyStatic from "@fastify/static";
+import Fastify, { type FastifyBaseLogger } from "fastify";
 import { checkHealth } from "../health.js";
-import type { Logger } from "../logger.js";
+import { baseUrl, type AppDeps } from "./context.js";
+import { registerAdminRoutes } from "./routes/admin.js";
+import { registerAuthRoutes } from "./routes/auth.js";
+import { registerSetupRoutes } from "./routes/setup.js";
+import { registerStatusRoutes } from "./routes/status.js";
 
-export interface WebDeps {
-  sql: Sql;
-  config: Pick<Config, "APP_VERSION" | "WORKER_HEARTBEAT_SECONDS">;
-  logger: Logger;
-}
+export type { AppDeps } from "./context.js";
 
-export function buildServer({ sql, config, logger }: WebDeps) {
-  const app = Fastify({ loggerInstance: logger });
+/** Gebaute Oberfläche (vite build). Aus src/web und dist/web zeigt der Pfad auf dist/ui. */
+export const defaultUiDir = fileURLToPath(new URL("../../dist/ui", import.meta.url));
+
+export function buildServer(deps: AppDeps, options: { uiDir?: string } = {}) {
+  // Hinter Coolify (Traefik) kommen Protokoll und Host über X-Forwarded-*.
+  const app = Fastify({ loggerInstance: deps.logger as FastifyBaseLogger, trustProxy: true });
+
+  void app.register(fastifyCookie);
+
+  // Schutz gegen Cross-Site-Anfragen: Ändernde Anfragen müssen von der eigenen Adresse kommen.
+  app.addHook("onRequest", async (request, reply) => {
+    if (["GET", "HEAD", "OPTIONS"].includes(request.method)) return;
+    const expected = new URL(baseUrl(request, deps)).origin;
+    if (request.headers.origin !== expected) {
+      await reply.code(403).send({ error: "origin", message: "Anfrage von fremder Herkunft abgelehnt." });
+    }
+  });
 
   // Coolify fragt alle paar Sekunden ab, das soll das Log nicht füllen.
   app.get("/health", { logLevel: "warn" }, async (_request, reply) => {
-    const health = await checkHealth(sql, config, logger);
+    const health = await checkHealth(deps.sql, deps.config, deps.logger);
     return reply.code(health.status === "down" ? 503 : 200).send(health);
   });
 
-  // Platzhalter, bis in M1 die Oberfläche kommt.
-  app.get("/", async (_request, reply) => {
-    return reply
-      .type("text/html; charset=utf-8")
-      .send(
-        `<!doctype html><html lang="de"><head><meta charset="utf-8"><title>data-town</title></head>` +
-          `<body><h1>data-town</h1><p>Version ${escapeHtml(config.APP_VERSION)}</p>` +
-          `<p><a href="/health">Gesundheit</a></p></body></html>`,
-      );
+  registerStatusRoutes(app, deps);
+  registerAuthRoutes(app, deps);
+  registerSetupRoutes(app, deps);
+  registerAdminRoutes(app, deps);
+
+  const uiDir = options.uiDir ?? defaultUiDir;
+  const hasUi = existsSync(`${uiDir}/index.html`);
+  if (hasUi) {
+    // Liest bei jeder Anfrage von der Platte; fehlende Dateien landen im NotFound-Handler unten.
+    void app.register(fastifyStatic, { root: uiDir, index: false });
+    // Die Startseite ist ein Verzeichnis, das der Dateiserver ablehnen würde.
+    app.get("/", (_request, reply) => reply.type("text/html; charset=utf-8").sendFile("index.html"));
+  }
+
+  // Alles, was keine Schnittstelle ist, liefert die Oberfläche aus (sie kümmert sich selbst um die Pfade).
+  app.setNotFoundHandler(async (request, reply) => {
+    const path = request.url.split("?")[0] ?? "";
+    // Fehlende Bundle-Dateien (z.B. alter Browser-Tab nach einem Update) nicht mit der Oberfläche beantworten.
+    const isApiOrAsset = ["/api/", "/auth/", "/assets/"].some((prefix) => path.startsWith(prefix));
+    if (request.method !== "GET" || isApiOrAsset) {
+      return reply.code(404).send({ error: "not_found" });
+    }
+    if (!hasUi) {
+      return reply
+        .type("text/html; charset=utf-8")
+        .send(`<!doctype html><html lang="de"><meta charset="utf-8"><title>data-town</title>` +
+          `<p>data-town ${escapeHtml(deps.config.APP_VERSION)} – Oberfläche nicht gebaut (npm run build).</p></html>`);
+    }
+    return reply.type("text/html; charset=utf-8").sendFile("index.html");
   });
 
   return app;

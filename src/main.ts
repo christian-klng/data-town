@@ -1,7 +1,9 @@
 import { loadConfig } from "./config.js";
+import { createVault } from "./crypto/vault.js";
 import { createDb, type Sql } from "./db/client.js";
 import { migrate } from "./db/migrate.js";
 import { createLogger, type Logger } from "./logger.js";
+import { ensureSetupCode } from "./setup/setup.js";
 import { buildServer } from "./web/server.js";
 import { startWorker } from "./worker/worker.js";
 
@@ -42,6 +44,7 @@ async function main(): Promise<void> {
 
   const logger = createLogger(config, role);
   const sql = createDb(config.DATABASE_URL, { max: role === "web" ? 10 : 5 });
+  const vault = createVault(config.DATA_TOWN_MASTER_KEY);
 
   let stopRole: () => Promise<void> = async () => {};
   let shuttingDown = false;
@@ -67,8 +70,9 @@ async function main(): Promise<void> {
     logger.info({ schemaVersion, newlyApplied: applied.length }, "Datenbank bereit");
 
     if (role === "web") {
-      const app = buildServer({ sql, config, logger });
+      const app = buildServer({ sql, config, logger, vault });
       await app.listen({ host: config.HOST, port: config.PORT });
+      await ensureSetupCode(sql, logger);
       stopRole = () => app.close();
     } else {
       const worker = await startWorker({ sql, config, logger });

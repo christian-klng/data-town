@@ -43,15 +43,41 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
 
 **Testbar, wenn:** du dich über einen IdP anmeldest und die App einrichtest.
 
+**Stand 12.12.2026: umgesetzt, lokal mit Authentik getestet. Entra ID und Coolify stehen noch aus.**
+- **Erledigt:**
+  - OIDC-Login (Authorization Code mit PKCE) gegen den IdP des Kunden,
+  - Nutzer entstehen beim ersten Login als Mitarbeiter,
+  - Rollen Admin, Prüfer, Mitarbeiter, Zugang deaktivieren,
+  - zweiter Faktor für Admins,
+  - Einrichtungsassistent mit Einrichtungscode aus dem Log,
+  - Einstellungen des Login-Dienstes,
+  - Log aller Anmeldungen und Admin-Änderungen mit Prüfkette,
+  - Oberfläche auf Deutsch.
+- **Aus M2 vorgezogen**, weil M1 sie schon braucht:
+  - der Tresor, für das Client-Secret des IdP,
+  - das nur erweiterbare Log mit Prüfwerten, für die Admin-Änderungen.
+
+  In M2 kommt beim Log nur noch das Protokollieren der MCP-Aufrufe dazu.
+- **Wie der zweite Faktor geprüft wird:** über die Angabe des IdP, wie sich jemand angemeldet hat (OIDC-Claim `amr`). Meldet ein IdP das nicht, kann ein Admin die Pflicht abschalten. Das wird protokolliert.
+- **Sitzungen** liegen in der Datenbank. Sie enden nach 12 Stunden oder nach 2 Stunden ohne Aktivität, außerdem sofort, wenn sich Rolle oder Zugang ändern.
+- **Lokal geprüft:**
+  - 41 automatische Tests, darunter der ganze Ablauf gegen einen Test-IdP,
+  - Durchlauf im Browser mit Authentik 2026.11 (erster Admin mit zweitem Faktor, Ablehnung ohne zweiten Faktor, Mitarbeiter, Rollenwechsel, Protokoll),
+  - Update von 0.1.1 auf das neue Image mit der Deploy-Vorlage.
+- **Noch offen:**
+  - Test mit Microsoft Entra ID (braucht einen Entra-Mandanten und HTTPS, weil Entra außer für `localhost` nur `https`-Redirect-URIs annimmt),
+  - Release 0.2.0 und Update der Coolify-Instanz,
+  - Wechsel des Hauptschlüssels (das Format ist dafür vorbereitet, die Funktion kommt später).
+
 ## M2 – Erster Durchstich (L)
 
-- Tresor (AES-256-GCM, Hauptschlüssel als Coolify-Secret)
+- ~~Tresor (AES-256-GCM, Hauptschlüssel als Coolify-Secret)~~ in M1 umgesetzt
 - Connector-Schnittstelle und Zugangs-Modul, inklusive einheitlichem Dokument-Format (Text plus Metadaten) und optionaler Fähigkeit „Änderungen seit …“
 - GitHub-Connector, nur 👁 Lesen (GitHub App)
 - Synchronisierung der Struktur und Einstufung der Repos
 - MCP-Endpunkt `/mcp/<id>` mit eigenem OAuth-Server, inklusive Selbst-Registrierung der Clients und Weiterleitung zum IdP
 - Vorlage „Nur lesen“
-- Grund-Log: nur erweiterbar, mit Prüfwerten, protokolliert jeden MCP-Aufruf
+- Grund-Log protokolliert jeden MCP-Aufruf (nur erweiterbar und mit Prüfwerten seit M1)
 
 **Testbar, wenn:** Claude und ChatGPT sich verbinden, Issues aus einem freigegebenen Repo lesen, ein 🔴-Repo unsichtbar bleibt und alles im Log steht.
 

@@ -219,7 +219,7 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
 
 Die App ist das wertvollste System, weil sie alle Zugänge hält. Deshalb:
 - **Tresor verschlüsselt:** Der Schlüssel liegt nicht in derselben Datenbank.
-- **Zweiter Faktor:** für Admins Pflicht.
+- **Zweiter Faktor:** für Admins Pflicht. Die App prüft ihn über die Angabe des IdP, wie sich jemand angemeldet hat (OIDC-Claim `amr`). Meldet ein IdP das nicht, kann ein Admin die Pflicht bewusst abschalten. Das wird protokolliert.
 - **Not-Aus:** global, pro Quelle, pro Mitarbeiter.
 - **Ausfall:** Fällt die App aus, fallen alle MCPs aus. Also Backups der Konfigurationsdatenbank und eine Überwachung der App selbst.
 

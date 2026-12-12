@@ -2,7 +2,9 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pino } from "pino";
+import { createVault } from "../src/crypto/vault.js";
 import { createDb, type Sql } from "../src/db/client.js";
+import type { AppDeps } from "../src/web/server.js";
 
 /** Lokal: Datenbank aus dev/docker-compose.yml. In CI per Umgebungsvariable gesetzt. */
 export const TEST_DATABASE_URL =
@@ -10,8 +12,27 @@ export const TEST_DATABASE_URL =
 
 export const silentLogger = pino({ level: "silent" });
 
+/** Reiner Testwert. */
+export const TEST_MASTER_KEY = "test-master-key-only-for-automated-tests-0001";
+
 export function testDb(): Sql {
   return createDb(TEST_DATABASE_URL, { max: 3 });
+}
+
+export function testDeps(sql: Sql, overrides: Partial<AppDeps["config"]> = {}): AppDeps {
+  return {
+    sql,
+    logger: silentLogger,
+    vault: createVault(TEST_MASTER_KEY),
+    config: {
+      APP_VERSION: "1.2.3-test",
+      WORKER_HEARTBEAT_SECONDS: 30,
+      PUBLIC_URL: "http://data-town.test",
+      SESSION_HOURS: 12,
+      ALLOW_INSECURE_IDP: true,
+      ...overrides,
+    },
+  };
 }
 
 /** Leert die Test-Datenbank vollständig. */

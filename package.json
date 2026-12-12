@@ -1,6 +1,6 @@
 {
   "name": "data-town",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "description": "Zentrale Steuerung des KI-Zugriffs (MCP) auf Unternehmensdaten",
   "type": "module",
@@ -8,24 +8,39 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
-    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.build.json && vite build",
+    "typecheck": "tsc --noEmit && tsc -p ui --noEmit",
     "test": "vitest run",
     "dev:web": "tsx watch src/main.ts web",
     "dev:worker": "tsx watch src/main.ts worker",
+    "dev:ui": "vite",
     "start:web": "node dist/main.js web",
     "start:worker": "node dist/main.js worker"
   },
   "dependencies": {
+    "@fastify/cookie": "^11.1.5",
+    "@fastify/static": "^11.0.0",
     "fastify": "^5.12.9",
+    "openid-client": "^6.9.1",
     "pino": "^10.4.0",
     "postgres": "^3.4.11",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@mantine/core": "^9.9.1",
+    "@mantine/hooks": "^9.9.1",
+    "@mantine/notifications": "^9.9.1",
+    "@tabler/icons-react": "^3.57.0",
     "@types/node": "^24.19.5",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "oauth2-mock-server": "^9.4.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
+    "vite": "^8.4.2",
     "vitest": "^5.1.2"
   }
 }

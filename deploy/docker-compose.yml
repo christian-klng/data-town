@@ -8,6 +8,13 @@
 #   SERVICE_FQDN_WEB_3000       Domain der Instanz, Coolify leitet sie auf Port 3000 von "web"
 #   SERVICE_USER_POSTGRES       Datenbanknutzer
 #   SERVICE_PASSWORD_POSTGRES   Datenbankpasswort
+#   SERVICE_PASSWORD_64_MASTERKEY  Hauptschlüssel für gespeicherte Geheimnisse (z.B. Client-Secret des IdP).
+#                                  Nie ändern und gesondert sichern: Ohne ihn sind diese Geheimnisse verloren.
+#
+# Optional:
+#   PUBLIC_URL         öffentliche Adresse, z.B. https://data-town.firma.de (sonst aus der Anfrage ermittelt)
+#
+# Ersteinrichtung: Nach dem ersten Start steht im Log von "web" ein Einrichtungscode.
 #
 # Update: DATA_TOWN_VERSION erhöhen und neu ausrollen. Datenbankänderungen spielt die App beim Start ein.
 
@@ -19,6 +26,8 @@ services:
     environment:
       - SERVICE_FQDN_WEB_3000
       - DATABASE_URL=postgres://${SERVICE_USER_POSTGRES}:${SERVICE_PASSWORD_POSTGRES}@postgres:5432/${POSTGRES_DB:-data_town}
+      - DATA_TOWN_MASTER_KEY=${SERVICE_PASSWORD_64_MASTERKEY}
+      - PUBLIC_URL=${PUBLIC_URL:-}
       - LOG_LEVEL=${LOG_LEVEL:-info}
     depends_on:
       postgres:
@@ -40,6 +49,7 @@ services:
     restart: unless-stopped
     environment:
       - DATABASE_URL=postgres://${SERVICE_USER_POSTGRES}:${SERVICE_PASSWORD_POSTGRES}@postgres:5432/${POSTGRES_DB:-data_town}
+      - DATA_TOWN_MASTER_KEY=${SERVICE_PASSWORD_64_MASTERKEY}
       - LOG_LEVEL=${LOG_LEVEL:-info}
     depends_on:
       postgres:

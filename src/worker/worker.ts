@@ -1,4 +1,5 @@
 import { hostname } from "node:os";
+import { purgeExpiredSessions } from "../auth/sessions.js";
 import type { Config } from "../config.js";
 import type { Sql } from "../db/client.js";
 import type { Logger } from "../logger.js";
@@ -28,8 +29,11 @@ export async function startWorker({ sql, config, logger }: WorkerDeps): Promise<
         insert into worker_heartbeat (worker_id, version, started_at, last_seen)
         values (${workerId}, ${config.APP_VERSION}, ${startedAt}, now())
         on conflict (worker_id) do update set last_seen = now(), version = excluded.version`;
-      // Einträge alter Container (z.B. nach einem Update) aufräumen.
+      // Aufräumen: Einträge alter Container (z.B. nach einem Update), abgelaufene Sitzungen und Anmeldungen.
       await sql`delete from worker_heartbeat where last_seen < now() - interval '1 day'`;
+      await purgeExpiredSessions(sql);
+      await sql`delete from oidc_login_requests where created_at < now() - interval '10 minutes'`;
+      await sql`delete from setup_sessions where expires_at < now()`;
     } catch (error) {
       logger.error({ err: error }, "Lebenszeichen konnte nicht geschrieben werden");
     }

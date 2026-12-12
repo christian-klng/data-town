@@ -6,3 +6,6 @@ coverage/
 !.env.example
 *.log
 .DS_Store
+
+# Lokale Claude-Code-Einstellungen (Startkonfiguration für den Testserver)
+.claude/

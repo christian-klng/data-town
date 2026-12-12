@@ -5,7 +5,7 @@ Zentrale Steuerung, was KI über MCP aus den Datenquellen eines Unternehmens les
 - **Was gebaut wird:** [KONZEPT.md](KONZEPT.md)
 - **In welcher Reihenfolge:** [UMSETZUNG.md](UMSETZUNG.md)
 
-Stand: **M0 (Fundament)**. Die App startet, spielt Datenbank-Migrationen ein und meldet ihre Gesundheit. Funktionen folgen ab M1.
+Stand: **M1 (Login und Grundgerüst)**. Anmeldung über den IdP des Kunden (OIDC), Rollen, zweiter Faktor für Admins, Einrichtungsassistent und ein manipulationssicheres Log. Datenquellen und MCP folgen ab M2.
 
 ## Aufbau
 
@@ -15,8 +15,13 @@ src/
   config.ts        Konfiguration aus Umgebungsvariablen (geprüft)
   health.ts        Gesundheitsprüfung (Datenbank, Worker, pgvector)
   db/              Datenbankzugang und Migrations-Runner
-  web/             Webserver (Oberfläche, API, später MCP-Endpunkt)
-  worker/          Hintergrundprozess (später Sync, Prüfungen, Regeln)
+  crypto/          Tresor (AES-256-GCM) und Zufallswerte
+  audit/           Log: nur erweiterbar, mit Prüfkette
+  auth/            OIDC-Login, Sitzungen, Nutzer und Rollen
+  setup/           Ersteinrichtung (Einrichtungscode)
+  web/             Webserver (API, Auslieferung der Oberfläche, später MCP-Endpunkt)
+  worker/          Hintergrundprozess (Aufräumen, später Sync, Prüfungen, Regeln)
+ui/                Oberfläche (React, Mantine, Vite), wird nach dist/ui gebaut
 migrations/        SQL-Migrationen, nummeriert (0001_name.sql)
 test/              Tests (Vitest, gegen eine echte Postgres-Datenbank)
 deploy/            Vorlage für Kundeninstanzen auf Coolify
@@ -41,17 +46,42 @@ docker compose -f dev/docker-compose.yml up -d --wait
 npm test
 ```
 
-App lokal starten (zwei Terminals):
+App lokal starten: einmal die Oberfläche bauen, dann Web und Worker in zwei Terminals.
 
 ```bash
-DATABASE_URL=postgres://data_town:data_town_dev@127.0.0.1:54320/data_town npm run dev:web
+npm run build
 ```
 
 ```bash
-DATABASE_URL=postgres://data_town:data_town_dev@127.0.0.1:54320/data_town npm run dev:worker
+DATABASE_URL=postgres://data_town:data_town_dev@127.0.0.1:54320/data_town DATA_TOWN_MASTER_KEY=dev-master-key-only-for-local-development-0001 ALLOW_INSECURE_IDP=true npm run dev:web
 ```
 
-Danach: http://localhost:3000/health
+```bash
+DATABASE_URL=postgres://data_town:data_town_dev@127.0.0.1:54320/data_town DATA_TOWN_MASTER_KEY=dev-master-key-only-for-local-development-0001 npm run dev:worker
+```
+
+Danach http://localhost:3000 öffnen. Der Einrichtungscode steht im Log von `dev:web`.
+
+Wer an der Oberfläche arbeitet, startet zusätzlich `npm run dev:ui` und öffnet http://localhost:5173 (Änderungen erscheinen sofort, Schnittstellen gehen an Port 3000).
+
+### Test-Login (Authentik)
+
+```bash
+docker compose -f dev/docker-compose.yml --profile idp up -d
+```
+
+```bash
+node dev/authentik-setup.mjs
+```
+
+Das Skript legt in Authentik die Anwendung `data-town` und zwei Testnutzer an und gibt die Werte für den Einrichtungsassistenten aus:
+
+| Nutzer | Passwort | zweiter Faktor |
+|---|---|---|
+| `anna` | `anna_dev_pw` | statischer Code `11112222` |
+| `ben` | `ben_dev_pw` | keiner |
+
+Authentik-Verwaltung: http://localhost:9000, `akadmin` / `authentik_dev_admin`.
 
 ### Test-Datenquellen
 
@@ -77,6 +107,10 @@ Alle Zugangsdaten in `dev/` sind reine Testwerte für die lokale Umgebung.
 | `APP_VERSION` | nein | `dev` | wird beim Image-Build gesetzt |
 | `LOG_LEVEL` | nein | `info` | `fatal` … `trace`, `silent` |
 | `WORKER_HEARTBEAT_SECONDS` | nein | `30` | Takt des Worker-Lebenszeichens |
+| `DATA_TOWN_MASTER_KEY` | ja | – | Hauptschlüssel des Tresors, mindestens 32 Zeichen. **Nie ändern, gesondert sichern.** |
+| `PUBLIC_URL` | nein | aus der Anfrage | öffentliche Adresse, z.B. `https://data-town.firma.de` |
+| `SESSION_HOURS` | nein | `12` | maximale Dauer einer Anmeldung (nach 2 Stunden ohne Aktivität endet sie früher) |
+| `ALLOW_INSECURE_IDP` | nein | `false` | IdP ohne HTTPS erlauben, **nur für lokale Tests** |
 
 ## Datenbank-Migrationen
 
@@ -110,8 +144,15 @@ GitHub Actions prüft, dass Tag und `package.json` übereinstimmen, testet, baut
    - `DATA_TOWN_IMAGE`, z.B. `ghcr.io/<konto>/data-town`
    - `DATA_TOWN_VERSION`, z.B. `0.2.0`
 
-   Datenbanknutzer, Passwort und Domain erzeugt Coolify selbst.
+   Datenbanknutzer, Passwort, Hauptschlüssel und Domain erzeugt Coolify selbst.
 3. Deployen. Das Image ist öffentlich, Zugangsdaten für die Registry sind nicht nötig.
    Gesundheit prüfen unter `https://<domain>/health`.
+4. **Hauptschlüssel sichern:** In Coolify unter Environment Variables den Wert von `SERVICE_PASSWORD_64_MASTERKEY` kopieren und getrennt von den Datenbank-Backups aufbewahren. Ohne ihn sind die gespeicherten Geheimnisse (z.B. das Client-Secret des IdP) nach einer Wiederherstellung verloren.
+5. **Einrichten:** Im Log des Dienstes `web` steht `Einrichtungscode: XXXX-XXXX-XXXX`. Die Adresse der Instanz öffnen und dem Assistenten folgen:
+   1. Code eingeben,
+   2. beim IdP des Kunden eine OIDC-Anwendung mit der angezeigten Redirect-URI anlegen und Issuer, Client-ID und Secret eintragen,
+   3. als erster Admin anmelden (mit zweitem Faktor).
+
+   Der Code gilt, bis die Einrichtung abgeschlossen ist. Nach 10 Fehlversuchen ist die Eingabe 15 Minuten gesperrt.
 
 **Update:** `DATA_TOWN_VERSION` erhöhen und neu deployen.
