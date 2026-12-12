@@ -44,7 +44,7 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
 
 **Kurswechsel am 12.12.2026:** Zuerst lief der Login über einen externen Login-Dienst (OIDC, Version 0.2.0, lokal mit Authentik getestet). Auf deinen Wunsch hat die App jetzt nur noch eigene Konten, ohne externen Dienst. Die Migration 0003 baut bestehende Instanzen um: Die Einrichtung beginnt neu, Nutzer mit E-Mail-Adresse bleiben erhalten (ohne Passwort).
 
-**Stand 12.12.2026: umgesetzt und lokal getestet, Release 0.3.0 auf Coolify steht noch aus.**
+**Stand 12.12.2026: umgesetzt, lokal getestet und als 0.3.0 auf Coolify ausgerollt. Die Einrichtung dort steht noch aus.**
 - **Erledigt:**
   - Einrichtungsassistent: Einrichtungscode aus dem Log, erster Admin mit Passwort, zweiter Faktor, Wiederherstellungscodes,
   - Admins legen Nutzer an und geben einen Einladungslink weiter (7 Tage gültig, einmal nutzbar),
@@ -63,9 +63,9 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
 - **Lokal geprüft:**
   - 50 automatische Tests, darunter der ganze Ablauf über die Schnittstellen, die TOTP-Werte aus dem Standard (RFC 6238) und der Umbau einer 0.2.0-Datenbank,
   - Durchlauf im Browser: Einrichtung, Nutzer anlegen, Einladung annehmen, Login als Mitarbeiter, Login als Admin mit zweitem Faktor, Protokoll.
-- **Auf Coolify:** 0.2.0 (noch mit OIDC) läuft, die Einrichtung dort ist nicht abgeschlossen.
+- **Auf Coolify:** Release 0.3.0 läuft (CI und Release grün, Image für amd64 und arm64). Das Update von 0.2.0 hat die Migration 0003 eingespielt, `/health` meldet `ok` mit Version 0.3.0 und Schema-Version 3.
 - **Noch offen:**
-  - Release 0.3.0 und Update der Coolify-Instanz, dann Einrichtung dort,
+  - Einrichtung auf der Coolify-Instanz (erster Admin mit zweitem Faktor, dann ein Nutzer per Einladung), am besten mit HTTPS,
   - Wechsel des Hauptschlüssels (das Format ist dafür vorbereitet, die Funktion kommt später),
   - Einladungen und Passwort-Reset per E-Mail, sobald die App E-Mails verschicken kann.
 
