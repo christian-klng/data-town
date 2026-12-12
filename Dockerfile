@@ -14,7 +14,7 @@ FROM node:24-alpine
 ARG APP_VERSION=dev
 ENV NODE_ENV=production \
     APP_VERSION=${APP_VERSION}
-LABEL org.opencontainers.image.title="access-one" \
+LABEL org.opencontainers.image.title="data-town" \
       org.opencontainers.image.version="${APP_VERSION}"
 WORKDIR /app
 COPY --from=build /app/package.json ./

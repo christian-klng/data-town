@@ -1,6 +1,6 @@
 {
-  "name": "access-one",
-  "version": "0.1.0",
+  "name": "data-town",
+  "version": "0.1.1",
   "private": true,
   "description": "Zentrale Steuerung des KI-Zugriffs (MCP) auf Unternehmensdaten",
   "type": "module",

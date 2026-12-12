@@ -1,2 +1,2 @@
 -- Eigene Datenbank für automatische Tests, damit sie die Entwicklungsdaten nicht berühren.
-create database access_one_test owner access_one;
+create database data_town_test owner data_town;

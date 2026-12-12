@@ -1,4 +1,4 @@
-# access-one – Umsetzung in Meilensteinen
+# data-town – Umsetzung in Meilensteinen
 
 Stand: 12.12.2026 · Grundlage: [KONZEPT.md](KONZEPT.md)
 
@@ -23,8 +23,11 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
   - Ausrollen von 0.1.0,
   - Update auf 0.1.1 mit neuer Migration, ohne Datenverlust,
   - Rollback ohne Backup wird verweigert.
+- **Auf GitHub:**
+  - Repo `christian-klng/data-town`, privat.
+  - CI und Release laufen grün.
+  - `v0.1.0` erschien noch unter dem alten Namen `access-one`. Ab `v0.1.1` heißt das Image `ghcr.io/christian-klng/data-town`.
 - **Offen, braucht dich:**
-  - GitHub-Repo anlegen und pushen, ersten Release-Tag setzen,
   - Test-Instanz auf Coolify,
   - GitHub-Test-Organisation.
 - **Verschoben nach M1:** Authentik. Es wird erst mit dem OIDC-Login gebraucht. Für Kunden ohne eigenen IdP lässt es sich in Coolify als eigene Ressource aus der mitgelieferten Coolify-Vorlage anlegen, statt es in `deploy/docker-compose.yml` zu bündeln.

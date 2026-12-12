@@ -1,10 +1,10 @@
-# access-one – Konzept
+# data-town – Konzept
 
 Stand: 12.12.2026 · Status: Konzept vollständig, alle Grundsatzentscheidungen bestätigt
 
 ## 1. Zweck und Abgrenzung
 
-access-one steuert zentral, **was KI über MCP aus den Datenquellen des Unternehmens lesen und schreiben darf**, und protokolliert jeden Zugriff.
+data-town steuert zentral, **was KI über MCP aus den Datenquellen des Unternehmens lesen und schreiben darf**, und protokolliert jeden Zugriff.
 
 Nicht Teil der App:
 - **Logins der Mitarbeiter direkt in die Dienste** (WordPress, Nextcloud, GitHub …). Das übernimmt der Identity Provider (IdP) des Kunden.
@@ -12,14 +12,14 @@ Nicht Teil der App:
 
 **Jeder Kunde erhält eine eigene Instanz** mit eigener Datenbank, eigenem Tresor und eigenem Login (siehe 12).
 
-access-one ist **unabhängig vom KI-Tool**: Jeder MCP-fähige Client (Claude, ChatGPT, Gemini …) kann sich verbinden. Die Kontrolle über die Daten liegt allein in access-one und wird nicht an das KI-Tool abgegeben. Welches KI-Tool genutzt wird, regelt das Unternehmen organisatorisch, nicht die App.
+data-town ist **unabhängig vom KI-Tool**: Jeder MCP-fähige Client (Claude, ChatGPT, Gemini …) kann sich verbinden. Die Kontrolle über die Daten liegt allein in data-town und wird nicht an das KI-Tool abgegeben. Welches KI-Tool genutzt wird, regelt das Unternehmen organisatorisch, nicht die App.
 
 Grundsatz: Identität und Datenzugang sind getrennt. Mitarbeiter weisen sich nur gegenüber der App aus. Zugangsdaten zu den Quellen hält allein die App. Sie ist das einzige Tor zu den Daten.
 
 ```
 Mitarbeiter ──Login──▶ IdP des Kunden (OIDC, z.B. Entra ID, Google, Authentik)
      │
- KI-Client ──MCP/OAuth──▶ access-one ──prüft Rechte & Regeln──▶ Tresor mit Zugängen
+ KI-Client ──MCP/OAuth──▶ data-town ──prüft Rechte & Regeln──▶ Tresor mit Zugängen
                               │
               ┌───────────────┼───────────────┐
           Mailserver      Nextcloud         GitHub
@@ -248,7 +248,7 @@ Leitlinie: so wenige Bausteine wie möglich, denn jeder Baustein muss in jeder K
 ```
                   Coolify (TLS, Domain, Backups)
 ┌──────────────────────────────────────────────────────────┐
-│  access-one Image (eines, in zwei Rollen gestartet)       │
+│  data-town Image (eines, in zwei Rollen gestartet)       │
 │                                                          │
 │  ┌───────── web ─────────┐     ┌──────── worker ───────┐ │
 │  │ Admin-Oberfläche      │     │ Synchronisierung      │ │

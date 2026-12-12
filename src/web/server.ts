@@ -24,8 +24,8 @@ export function buildServer({ sql, config, logger }: WebDeps) {
     return reply
       .type("text/html; charset=utf-8")
       .send(
-        `<!doctype html><html lang="de"><head><meta charset="utf-8"><title>access-one</title></head>` +
-          `<body><h1>access-one</h1><p>Version ${escapeHtml(config.APP_VERSION)}</p>` +
+        `<!doctype html><html lang="de"><head><meta charset="utf-8"><title>data-town</title></head>` +
+          `<body><h1>data-town</h1><p>Version ${escapeHtml(config.APP_VERSION)}</p>` +
           `<p><a href="/health">Gesundheit</a></p></body></html>`,
       );
   });

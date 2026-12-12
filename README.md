@@ -1,4 +1,4 @@
-# access-one
+# data-town
 
 Zentrale Steuerung, was KI über MCP aus den Datenquellen eines Unternehmens lesen und schreiben darf, mit lückenlosem Log.
 
@@ -44,11 +44,11 @@ npm test
 App lokal starten (zwei Terminals):
 
 ```bash
-DATABASE_URL=postgres://access_one:access_one_dev@127.0.0.1:54320/access_one npm run dev:web
+DATABASE_URL=postgres://data_town:data_town_dev@127.0.0.1:54320/data_town npm run dev:web
 ```
 
 ```bash
-DATABASE_URL=postgres://access_one:access_one_dev@127.0.0.1:54320/access_one npm run dev:worker
+DATABASE_URL=postgres://data_town:data_town_dev@127.0.0.1:54320/data_town npm run dev:worker
 ```
 
 Danach: http://localhost:3000/health
@@ -99,7 +99,7 @@ git tag v0.2.0
 git push origin v0.2.0
 ```
 
-GitHub Actions prüft, dass Tag und `package.json` übereinstimmen, testet, baut das Image für `amd64` und `arm64` und legt es als `ghcr.io/<konto>/access-one:0.2.0` ab. Ein `latest` gibt es bewusst nicht.
+GitHub Actions prüft, dass Tag und `package.json` übereinstimmen, testet, baut das Image für `amd64` und `arm64` und legt es als `ghcr.io/<konto>/data-town:0.2.0` ab. Ein `latest` gibt es bewusst nicht.
 
 ## Kundeninstanz auf Coolify
 
@@ -107,11 +107,11 @@ GitHub Actions prüft, dass Tag und `package.json` übereinstimmen, testet, baut
    - **Betreute Instanz:** aus diesem Repo, Datei `deploy/docker-compose.yml`.
    - **Selbst betriebene Instanz:** nur den Inhalt von `deploy/docker-compose.yml` einfügen. Der Kunde braucht keinen Zugriff auf das Repo.
 2. Umgebungsvariablen setzen:
-   - `ACCESS_ONE_IMAGE`, z.B. `ghcr.io/<konto>/access-one`
-   - `ACCESS_ONE_VERSION`, z.B. `0.2.0`
+   - `DATA_TOWN_IMAGE`, z.B. `ghcr.io/<konto>/data-town`
+   - `DATA_TOWN_VERSION`, z.B. `0.2.0`
 
    Datenbanknutzer, Passwort und Domain erzeugt Coolify selbst.
 3. Ist das Image privat, in Coolify Zugangsdaten für `ghcr.io` hinterlegen. Selbst betreibende Kunden bekommen dafür einen eigenen Token.
 4. Deployen. Gesundheit prüfen unter `https://<domain>/health`.
 
-**Update:** `ACCESS_ONE_VERSION` erhöhen und neu deployen.
+**Update:** `DATA_TOWN_VERSION` erhöhen und neu deployen.
