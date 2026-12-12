@@ -1,0 +1,65 @@
+# access-one – Vorlage für eine Kundeninstanz auf Coolify.
+#
+# Pflichtwerte in Coolify (Environment Variables):
+#   ACCESS_ONE_IMAGE    z.B. ghcr.io/<github-konto>/access-one
+#   ACCESS_ONE_VERSION  freigegebene Versionsnummer, z.B. 0.1.0 (niemals "latest")
+#
+# Von Coolify automatisch erzeugt ("magic variables"):
+#   SERVICE_FQDN_WEB_3000       Domain der Instanz, Coolify leitet sie auf Port 3000 von "web"
+#   SERVICE_USER_POSTGRES       Datenbanknutzer
+#   SERVICE_PASSWORD_POSTGRES   Datenbankpasswort
+#
+# Update: ACCESS_ONE_VERSION erhöhen und neu ausrollen. Datenbankänderungen spielt die App beim Start ein.
+
+services:
+  web:
+    image: ${ACCESS_ONE_IMAGE:?ACCESS_ONE_IMAGE fehlt}:${ACCESS_ONE_VERSION:?ACCESS_ONE_VERSION fehlt}
+    command: ["web"]
+    restart: unless-stopped
+    environment:
+      - SERVICE_FQDN_WEB_3000
+      - DATABASE_URL=postgres://${SERVICE_USER_POSTGRES}:${SERVICE_PASSWORD_POSTGRES}@postgres:5432/${POSTGRES_DB:-access_one}
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+
+  worker:
+    image: ${ACCESS_ONE_IMAGE:?ACCESS_ONE_IMAGE fehlt}:${ACCESS_ONE_VERSION:?ACCESS_ONE_VERSION fehlt}
+    command: ["worker"]
+    restart: unless-stopped
+    environment:
+      - DATABASE_URL=postgres://${SERVICE_USER_POSTGRES}:${SERVICE_PASSWORD_POSTGRES}@postgres:5432/${POSTGRES_DB:-access_one}
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    # Mit pgvector von Anfang an, damit für den späteren Index (M9) keine Umstellung nötig ist.
+    image: pgvector/pgvector:pg18
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=${SERVICE_USER_POSTGRES}
+      - POSTGRES_PASSWORD=${SERVICE_PASSWORD_POSTGRES}
+      - POSTGRES_DB=${POSTGRES_DB:-access_one}
+    volumes:
+      - access-one-db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  access-one-db:

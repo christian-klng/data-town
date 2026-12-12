@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg18
+        env:
+          POSTGRES_USER: access_one
+          POSTGRES_PASSWORD: access_one_ci
+          POSTGRES_DB: access_one_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U access_one -d access_one_test"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      TEST_DATABASE_URL: postgres://access_one:access_one_ci@localhost:5432/access_one_test
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - name: Image bauen (ohne Veröffentlichung)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: false
+          build-args: APP_VERSION=ci-${{ github.sha }}

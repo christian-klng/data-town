@@ -1,0 +1,60 @@
+# Lokale Entwicklungs- und Testumgebung. NICHT für den Betrieb beim Kunden (dafür: deploy/).
+#
+# Nur Datenbank:            docker compose -f dev/docker-compose.yml up -d
+# Mit Test-Datenquellen:    docker compose -f dev/docker-compose.yml --profile testenv up -d
+#
+# Alle Zugangsdaten hier sind reine Testwerte für die lokale Umgebung.
+
+name: access-one-dev
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg18
+    environment:
+      POSTGRES_USER: access_one
+      POSTGRES_PASSWORD: access_one_dev
+      POSTGRES_DB: access_one
+    ports:
+      - "127.0.0.1:54320:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U access_one -d access_one"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Test-Datenquelle für den Nextcloud-Connector (M4).
+  nextcloud:
+    image: nextcloud:31-apache
+    profiles: ["testenv"]
+    environment:
+      SQLITE_DATABASE: nextcloud
+      NEXTCLOUD_ADMIN_USER: admin
+      NEXTCLOUD_ADMIN_PASSWORD: nextcloud_dev_admin
+      NEXTCLOUD_TRUSTED_DOMAINS: localhost
+    ports:
+      - "127.0.0.1:8081:80"
+    volumes:
+      - nextcloud-data:/var/www/html
+
+  # Test-Datenquelle für den Mail-Connector (M4): IMAP auf Port 1143.
+  # Jeder Nutzername funktioniert mit dem Testpasswort, das Postfach entsteht beim ersten Login.
+  # Login nur über STARTTLS (selbst signiertes Zertifikat), z.B.:
+  #   curl --ssl-reqd -k imap://127.0.0.1:1143/ --user anna:dovecot_dev_pw
+  # Der zentrale Master-User wird in M4 zusammen mit dem Mail-Connector eingerichtet.
+  dovecot:
+    image: dovecot/dovecot:2.4.5
+    profiles: ["testenv"]
+    environment:
+      USER_PASSWORD: dovecot_dev_pw
+    ports:
+      - "127.0.0.1:1143:31143"
+    volumes:
+      - dovecot-data:/srv/vmail
+
+volumes:
+  postgres-data:
+  nextcloud-data:
+  dovecot-data:

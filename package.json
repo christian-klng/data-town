@@ -1,0 +1,31 @@
+{
+  "name": "access-one",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Zentrale Steuerung des KI-Zugriffs (MCP) auf Unternehmensdaten",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "dev:web": "tsx watch src/main.ts web",
+    "dev:worker": "tsx watch src/main.ts worker",
+    "start:web": "node dist/main.js web",
+    "start:worker": "node dist/main.js worker"
+  },
+  "dependencies": {
+    "fastify": "^5.12.9",
+    "pino": "^10.4.0",
+    "postgres": "^3.4.11",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
