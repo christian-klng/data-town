@@ -1,11 +1,12 @@
 import { AppShell, Badge, Burger, Button, Center, Group, Loader, NavLink, Stack, Text, Title } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
-import { IconHome, IconKey, IconListDetails, IconLogout, IconUsers } from "@tabler/icons-react";
+import { IconHome, IconListDetails, IconLogout, IconUserCircle, IconUsers } from "@tabler/icons-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api, ApiError, type Me, type Role, type Status } from "./api";
+import { AccountPage } from "./pages/AccountPage";
 import { AuditPage } from "./pages/AuditPage";
 import { HomePage } from "./pages/HomePage";
-import { IdpSettingsPage } from "./pages/IdpSettingsPage";
+import { InvitePage } from "./pages/InvitePage";
 import { LoginPage } from "./pages/LoginPage";
 import { SetupPage } from "./pages/SetupPage";
 import { UsersPage } from "./pages/UsersPage";
@@ -22,8 +23,8 @@ interface Page {
 const PAGES: Page[] = [
   { path: "/", label: "Übersicht", icon: <IconHome size={18} />, roles: ["admin", "pruefer", "mitarbeiter"], render: (me) => <HomePage me={me} /> },
   { path: "/admin/nutzer", label: "Nutzer", icon: <IconUsers size={18} />, roles: ["admin"], render: (me) => <UsersPage me={me} /> },
-  { path: "/admin/anmeldung", label: "Login-Dienst", icon: <IconKey size={18} />, roles: ["admin"], render: () => <IdpSettingsPage /> },
   { path: "/protokoll", label: "Protokoll", icon: <IconListDetails size={18} />, roles: ["admin", "pruefer"], render: () => <AuditPage /> },
+  { path: "/konto", label: "Mein Konto", icon: <IconUserCircle size={18} />, roles: ["admin", "pruefer", "mitarbeiter"], render: (me) => <AccountPage me={me} /> },
 ];
 
 export function App() {
@@ -47,9 +48,14 @@ export function App() {
     }
   }, []);
 
+  const inviteToken = path.startsWith("/einladung/") ? path.slice("/einladung/".length) : null;
+
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (!inviteToken) void load();
+  }, [load, inviteToken]);
+
+  // Einladungs- und Rücksetz-Links funktionieren ohne Anmeldung.
+  if (inviteToken) return <InvitePage token={inviteToken} />;
 
   if (error) {
     return (
@@ -77,7 +83,7 @@ function Shell({ me, status, path }: { me: Me; status: Status; path: string }) {
   const current = pages.find((page) => page.path === path) ?? pages[0]!;
 
   const logout = async () => {
-    await api.post("/auth/logout");
+    await api.post("/api/auth/logout");
     window.location.href = "/";
   };
 

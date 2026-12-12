@@ -31,44 +31,43 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
 - **Update auf Coolify:** am 12.12.2026 von 0.1.1 auf 0.2.0 erfolgreich (siehe M1).
 - **Noch offen:**
   - GitHub-Test-Organisation (vor M2),
-  - HTTPS mit eigener Domain (schon für den Entra-ID-Test in M1 nötig, spätestens vor M2, weil OAuth für MCP HTTPS verlangt).
-- **Verschoben nach M1:** Authentik. Es wird erst mit dem OIDC-Login gebraucht. Für Kunden ohne eigenen IdP lässt es sich in Coolify als eigene Ressource aus der mitgelieferten Coolify-Vorlage anlegen, statt es in `deploy/docker-compose.yml` zu bündeln.
+  - HTTPS mit eigener Domain (vor M2, weil OAuth für MCP HTTPS verlangt; für Kundeninstanzen ohnehin Pflicht, weil Passwörter über das Netz gehen).
 
 ## M1 – Login und Grundgerüst (M)
 
-- OIDC-Login, getestet mit Authentik und Microsoft Entra ID
-- Rollen Admin, Prüfer, Mitarbeiter; zweiter Faktor für Admins
-- Einrichtungsassistent: erster Admin, IdP
-- Log der Admin-Änderungen
+- Eigene Konten: Admins legen Nutzer an, Einladungslink, Passwort, zweiter Faktor per Authenticator-App
+- Rollen Admin, Prüfer, Mitarbeiter; zweiter Faktor für Admins Pflicht
+- Einrichtungsassistent: erster Admin mit zweitem Faktor
+- Log der Anmeldungen und Admin-Änderungen
 
-**Testbar, wenn:** du dich über einen IdP anmeldest und die App einrichtest.
+**Testbar, wenn:** du die App einrichtest, Nutzer einlädst und dich mit Passwort und zweitem Faktor anmeldest.
 
-**Stand 12.12.2026: umgesetzt, lokal mit Authentik getestet und als 0.2.0 auf Coolify ausgerollt. Der Login auf Coolify und Entra ID stehen noch aus.**
+**Kurswechsel am 12.12.2026:** Zuerst lief der Login über einen externen Login-Dienst (OIDC, Version 0.2.0, lokal mit Authentik getestet). Auf deinen Wunsch hat die App jetzt nur noch eigene Konten, ohne externen Dienst. Die Migration 0003 baut bestehende Instanzen um: Die Einrichtung beginnt neu, Nutzer mit E-Mail-Adresse bleiben erhalten (ohne Passwort).
+
+**Stand 12.12.2026: umgesetzt und lokal getestet, Release 0.3.0 auf Coolify steht noch aus.**
 - **Erledigt:**
-  - OIDC-Login (Authorization Code mit PKCE) gegen den IdP des Kunden,
-  - Nutzer entstehen beim ersten Login als Mitarbeiter,
-  - Rollen Admin, Prüfer, Mitarbeiter, Zugang deaktivieren,
-  - zweiter Faktor für Admins,
-  - Einrichtungsassistent mit Einrichtungscode aus dem Log,
-  - Einstellungen des Login-Dienstes,
+  - Einrichtungsassistent: Einrichtungscode aus dem Log, erster Admin mit Passwort, zweiter Faktor, Wiederherstellungscodes,
+  - Admins legen Nutzer an und geben einen Einladungslink weiter (7 Tage gültig, einmal nutzbar),
+  - Login mit E-Mail und Passwort, Sperre nach 10 Fehlversuchen für 15 Minuten,
+  - zweiter Faktor per Authenticator-App (TOTP), für Admins Pflicht, sonst freiwillig; jeder Code gilt nur einmal; 10 Wiederherstellungscodes,
+  - Konto zurücksetzen durch einen Admin (neuer Link), „Mein Konto“ mit Passwort ändern und zweitem Faktor,
+  - Rollen Admin, Prüfer, Mitarbeiter, Zugang deaktivieren, letzter Admin geschützt,
   - Log aller Anmeldungen und Admin-Änderungen mit Prüfkette,
   - Oberfläche auf Deutsch.
 - **Aus M2 vorgezogen**, weil M1 sie schon braucht:
-  - der Tresor, für das Client-Secret des IdP,
+  - der Tresor, für die Schlüssel des zweiten Faktors,
   - das nur erweiterbare Log mit Prüfwerten, für die Admin-Änderungen.
 
   In M2 kommt beim Log nur noch das Protokollieren der MCP-Aufrufe dazu.
-- **Wie der zweite Faktor geprüft wird:** über die Angabe des IdP, wie sich jemand angemeldet hat (OIDC-Claim `amr`). Meldet ein IdP das nicht, kann ein Admin die Pflicht abschalten. Das wird protokolliert.
-- **Sitzungen** liegen in der Datenbank. Sie enden nach 12 Stunden oder nach 2 Stunden ohne Aktivität, außerdem sofort, wenn sich Rolle oder Zugang ändern.
+- **Sitzungen** liegen in der Datenbank. Sie enden nach 12 Stunden oder nach 2 Stunden ohne Aktivität, außerdem sofort, wenn sich Rolle oder Zugang ändern oder das Konto zurückgesetzt wird.
 - **Lokal geprüft:**
-  - 41 automatische Tests, darunter der ganze Ablauf gegen einen Test-IdP,
-  - Durchlauf im Browser mit Authentik 2026.11 (erster Admin mit zweitem Faktor, Ablehnung ohne zweiten Faktor, Mitarbeiter, Rollenwechsel, Protokoll),
-  - Update von 0.1.1 auf das neue Image mit der Deploy-Vorlage.
-- **Auf Coolify:** Release 0.2.0 läuft (CI und Release grün). Das Update von 0.1.1 hat die neue Migration eingespielt, `/health` meldet `ok` mit Version 0.2.0 und Schema-Version 2.
+  - 50 automatische Tests, darunter der ganze Ablauf über die Schnittstellen, die TOTP-Werte aus dem Standard (RFC 6238) und der Umbau einer 0.2.0-Datenbank,
+  - Durchlauf im Browser: Einrichtung, Nutzer anlegen, Einladung annehmen, Login als Mitarbeiter, Login als Admin mit zweitem Faktor, Protokoll.
+- **Auf Coolify:** 0.2.0 (noch mit OIDC) läuft, die Einrichtung dort ist nicht abgeschlossen.
 - **Noch offen:**
-  - Test mit Microsoft Entra ID (braucht einen Entra-Mandanten und HTTPS, weil Entra außer für `localhost` nur `https`-Redirect-URIs annimmt),
-  - Einrichtung und Login auf der Coolify-Instanz (braucht einen Login-Dienst, den der Server erreicht, sinnvollerweise mit HTTPS),
-  - Wechsel des Hauptschlüssels (das Format ist dafür vorbereitet, die Funktion kommt später).
+  - Release 0.3.0 und Update der Coolify-Instanz, dann Einrichtung dort,
+  - Wechsel des Hauptschlüssels (das Format ist dafür vorbereitet, die Funktion kommt später),
+  - Einladungen und Passwort-Reset per E-Mail, sobald die App E-Mails verschicken kann.
 
 ## M2 – Erster Durchstich (L)
 
@@ -76,7 +75,7 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
 - Connector-Schnittstelle und Zugangs-Modul, inklusive einheitlichem Dokument-Format (Text plus Metadaten) und optionaler Fähigkeit „Änderungen seit …“
 - GitHub-Connector, nur 👁 Lesen (GitHub App)
 - Synchronisierung der Struktur und Einstufung der Repos
-- MCP-Endpunkt `/mcp/<id>` mit eigenem OAuth-Server, inklusive Selbst-Registrierung der Clients und Weiterleitung zum IdP
+- MCP-Endpunkt `/mcp/<id>` mit eigenem OAuth-Server, inklusive Selbst-Registrierung der Clients und Anmeldung mit dem eigenen Konto
 - Vorlage „Nur lesen“
 - Grund-Log protokolliert jeden MCP-Aufruf (nur erweiterbar und mit Prüfwerten seit M1)
 
@@ -92,7 +91,7 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
 - Schreibziele, ✏️ bei GitHub: Issue, Kommentar, Branch + PR
 - Sperrregeln (Mengen, Schreiblimit, Arbeitszeit)
 - Not-Aus (global, pro Quelle, pro Mitarbeiter), Token-Widerruf
-- Sperre bei Deaktivierung im IdP
+- Sperre aller MCPs, sobald ein Nutzer in der App deaktiviert wird
 
 **Testbar, wenn:** ein MCP Issues anlegen, aber nicht mergen kann und der Not-Aus sofort greift.
 

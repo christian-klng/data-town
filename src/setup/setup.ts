@@ -5,7 +5,7 @@ import type { Logger } from "../logger.js";
 /**
  * Ersteinrichtung: Solange keine Einrichtung abgeschlossen ist, erzeugt die App bei jedem Start einen
  * Einrichtungscode und schreibt ihn ins Log (in Coolify unter "Logs" von "web" sichtbar).
- * Wer den Code kennt, darf den IdP eintragen und sich als erster Admin anmelden.
+ * Wer den Code kennt, darf den ersten Admin anlegen.
  */
 
 const MAX_FAILED_ATTEMPTS = 10;

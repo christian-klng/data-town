@@ -29,10 +29,11 @@ export async function startWorker({ sql, config, logger }: WorkerDeps): Promise<
         insert into worker_heartbeat (worker_id, version, started_at, last_seen)
         values (${workerId}, ${config.APP_VERSION}, ${startedAt}, now())
         on conflict (worker_id) do update set last_seen = now(), version = excluded.version`;
-      // Aufräumen: Einträge alter Container (z.B. nach einem Update), abgelaufene Sitzungen und Anmeldungen.
+      // Aufräumen: Einträge alter Container (z.B. nach einem Update), abgelaufene Sitzungen, Anmeldeschritte und Links.
       await sql`delete from worker_heartbeat where last_seen < now() - interval '1 day'`;
       await purgeExpiredSessions(sql);
-      await sql`delete from oidc_login_requests where created_at < now() - interval '10 minutes'`;
+      await sql`delete from login_challenges where expires_at < now()`;
+      await sql`delete from user_links where expires_at < now()`;
       await sql`delete from setup_sessions where expires_at < now()`;
     } catch (error) {
       logger.error({ err: error }, "Lebenszeichen konnte nicht geschrieben werden");

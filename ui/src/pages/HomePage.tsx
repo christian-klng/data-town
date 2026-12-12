@@ -10,14 +10,18 @@ export function HomePage({ me }: { me: Me }) {
         Sie sind als <b>{me.user.roleLabel}</b> angemeldet
         {me.mfa ? " (mit zweitem Faktor)." : "."}
       </Text>
+      {!me.user.totpEnabled && (
+        <Alert variant="light" color="yellow" title="Tipp: zweiter Faktor">
+          Schützen Sie Ihr Konto zusätzlich mit einer Authenticator-App. Das geht unter „Mein Konto“.
+        </Alert>
+      )}
       {me.user.role === "admin" && (
         <Card withBorder>
           <Title order={4} mb="xs">
             Als Admin können Sie
           </Title>
           <List size="sm">
-            <List.Item>unter „Nutzer“ Rollen vergeben und Zugänge deaktivieren,</List.Item>
-            <List.Item>unter „Login-Dienst“ die Anbindung an Ihren IdP ändern,</List.Item>
+            <List.Item>unter „Nutzer“ Personen anlegen, Rollen vergeben, Konten zurücksetzen und Zugänge deaktivieren,</List.Item>
             <List.Item>unter „Protokoll“ alle Anmeldungen und Änderungen nachvollziehen.</List.Item>
           </List>
         </Card>

@@ -1,6 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { appendAudit, listAudit, stableStringify, verifyAuditChain } from "../src/audit/audit.js";
-import { hasMfa } from "../src/auth/idp.js";
 import { createVault } from "../src/crypto/vault.js";
 import { migrate } from "../src/db/migrate.js";
 import { resetDatabase, TEST_MASTER_KEY, testDb } from "./helpers.js";
@@ -33,16 +32,6 @@ describe("Tresor", () => {
 
   it("lehnt zu kurze Hauptschlüssel ab", () => {
     expect(() => createVault("kurz")).toThrow();
-  });
-});
-
-describe("zweiter Faktor (amr)", () => {
-  it("erkennt MFA-Werte und ignoriert reine Passwort-Anmeldungen", () => {
-    expect(hasMfa(["pwd", "mfa"])).toBe(true);
-    expect(hasMfa(["otp"])).toBe(true);
-    expect(hasMfa(["pwd"])).toBe(false);
-    expect(hasMfa(undefined)).toBe(false);
-    expect(hasMfa("mfa")).toBe(false);
   });
 });
 

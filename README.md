@@ -5,7 +5,7 @@ Zentrale Steuerung, was KI über MCP aus den Datenquellen eines Unternehmens les
 - **Was gebaut wird:** [KONZEPT.md](KONZEPT.md)
 - **In welcher Reihenfolge:** [UMSETZUNG.md](UMSETZUNG.md)
 
-Stand: **M1 (Login und Grundgerüst)**. Anmeldung über den IdP des Kunden (OIDC), Rollen, zweiter Faktor für Admins, Einrichtungsassistent und ein manipulationssicheres Log. Datenquellen und MCP folgen ab M2.
+Stand: **M1 (Login und Grundgerüst)**. Eigene Konten mit Einladungslink, Passwort und zweitem Faktor (Authenticator-App, für Admins Pflicht), Rollen, Einrichtungsassistent und ein manipulationssicheres Log. Ein externer Login-Dienst ist nicht nötig. Datenquellen und MCP folgen ab M2.
 
 ## Aufbau
 
@@ -17,7 +17,7 @@ src/
   db/              Datenbankzugang und Migrations-Runner
   crypto/          Tresor (AES-256-GCM) und Zufallswerte
   audit/           Log: nur erweiterbar, mit Prüfkette
-  auth/            OIDC-Login, Sitzungen, Nutzer und Rollen
+  auth/            Konten, Passwörter, zweiter Faktor (TOTP), Nutzer und Rollen
   setup/           Ersteinrichtung (Einrichtungscode)
   web/             Webserver (API, Auslieferung der Oberfläche, später MCP-Endpunkt)
   worker/          Hintergrundprozess (Aufräumen, später Sync, Prüfungen, Regeln)
@@ -53,7 +53,7 @@ npm run build
 ```
 
 ```bash
-DATABASE_URL=postgres://data_town:data_town_dev@127.0.0.1:54320/data_town DATA_TOWN_MASTER_KEY=dev-master-key-only-for-local-development-0001 ALLOW_INSECURE_IDP=true npm run dev:web
+DATABASE_URL=postgres://data_town:data_town_dev@127.0.0.1:54320/data_town DATA_TOWN_MASTER_KEY=dev-master-key-only-for-local-development-0001 npm run dev:web
 ```
 
 ```bash
@@ -63,25 +63,6 @@ DATABASE_URL=postgres://data_town:data_town_dev@127.0.0.1:54320/data_town DATA_T
 Danach http://localhost:3000 öffnen. Der Einrichtungscode steht im Log von `dev:web`.
 
 Wer an der Oberfläche arbeitet, startet zusätzlich `npm run dev:ui` und öffnet http://localhost:5173 (Änderungen erscheinen sofort, Schnittstellen gehen an Port 3000).
-
-### Test-Login (Authentik)
-
-```bash
-docker compose -f dev/docker-compose.yml --profile idp up -d
-```
-
-```bash
-node dev/authentik-setup.mjs
-```
-
-Das Skript legt in Authentik die Anwendung `data-town` und zwei Testnutzer an und gibt die Werte für den Einrichtungsassistenten aus:
-
-| Nutzer | Passwort | zweiter Faktor |
-|---|---|---|
-| `anna` | `anna_dev_pw` | statischer Code `11112222` |
-| `ben` | `ben_dev_pw` | keiner |
-
-Authentik-Verwaltung: http://localhost:9000, `akadmin` / `authentik_dev_admin`.
 
 ### Test-Datenquellen
 
@@ -110,7 +91,6 @@ Alle Zugangsdaten in `dev/` sind reine Testwerte für die lokale Umgebung.
 | `DATA_TOWN_MASTER_KEY` | ja | – | Hauptschlüssel des Tresors, mindestens 32 Zeichen. **Nie ändern, gesondert sichern.** |
 | `PUBLIC_URL` | nein | aus der Anfrage | öffentliche Adresse, z.B. `https://data-town.firma.de` |
 | `SESSION_HOURS` | nein | `12` | maximale Dauer einer Anmeldung (nach 2 Stunden ohne Aktivität endet sie früher) |
-| `ALLOW_INSECURE_IDP` | nein | `false` | IdP ohne HTTPS erlauben, **nur für lokale Tests** |
 
 ## Datenbank-Migrationen
 
@@ -142,17 +122,22 @@ GitHub Actions prüft, dass Tag und `package.json` übereinstimmen, testet, baut
    - **Selbst betriebene Instanz:** nur den Inhalt von `deploy/docker-compose.yml` einfügen. Der Kunde braucht keinen Zugriff auf das Repo.
 2. Umgebungsvariablen setzen:
    - `DATA_TOWN_IMAGE`, z.B. `ghcr.io/<konto>/data-town`
-   - `DATA_TOWN_VERSION`, z.B. `0.2.0`
+   - `DATA_TOWN_VERSION`, z.B. `0.3.0`
 
    Datenbanknutzer, Passwort, Hauptschlüssel und Domain erzeugt Coolify selbst.
 3. Deployen. Das Image ist öffentlich, Zugangsdaten für die Registry sind nicht nötig.
    Gesundheit prüfen unter `https://<domain>/health`.
-4. **Hauptschlüssel sichern:** In Coolify unter Environment Variables den Wert von `SERVICE_PASSWORD_64_MASTERKEY` kopieren und getrennt von den Datenbank-Backups aufbewahren. Ohne ihn sind die gespeicherten Geheimnisse (z.B. das Client-Secret des IdP) nach einer Wiederherstellung verloren.
+   **Nur mit HTTPS betreiben:** Passwörter gehen über das Netz. In Coolify eine Domain mit `https://` eintragen.
+4. **Hauptschlüssel sichern:** In Coolify unter Environment Variables den Wert von `SERVICE_PASSWORD_64_MASTERKEY` kopieren und getrennt von den Datenbank-Backups aufbewahren. Ohne ihn sind die gespeicherten Geheimnisse (z.B. die Schlüssel des zweiten Faktors) nach einer Wiederherstellung verloren.
 5. **Einrichten:** Im Log des Dienstes `web` steht `Einrichtungscode: XXXX-XXXX-XXXX`. Die Adresse der Instanz öffnen und dem Assistenten folgen:
    1. Code eingeben,
-   2. beim IdP des Kunden eine OIDC-Anwendung mit der angezeigten Redirect-URI anlegen und Issuer, Client-ID und Secret eintragen,
-   3. als erster Admin anmelden (mit zweitem Faktor).
+   2. ersten Admin anlegen (Name, E-Mail-Adresse, Passwort),
+   3. zweiten Faktor mit einer Authenticator-App einrichten und die Wiederherstellungscodes sichern.
+
+   Weitere Nutzer legt der Admin unter „Nutzer“ an und gibt ihnen den Einladungslink weiter.
 
    Der Code gilt, bis die Einrichtung abgeschlossen ist. Nach 10 Fehlversuchen ist die Eingabe 15 Minuten gesperrt.
 
 **Update:** `DATA_TOWN_VERSION` erhöhen und neu deployen.
+
+**Update von 0.2.0 auf 0.3.0:** Der Login über einen externen Dienst entfällt. Die Einrichtung beginnt deshalb neu, mit einem neuen Einrichtungscode im Log.

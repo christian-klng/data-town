@@ -1,10 +1,5 @@
 import { z } from "zod";
 
-const booleanFromEnv = z
-  .enum(["true", "false", "1", "0", "yes", "no"])
-  .default("false")
-  .transform((value) => value === "true" || value === "1" || value === "yes");
-
 const configSchema = z.object({
   DATABASE_URL: z.string().min(1, "DATABASE_URL fehlt"),
   HOST: z.string().default("0.0.0.0"),
@@ -24,8 +19,6 @@ const configSchema = z.object({
     .optional()
     .or(z.literal("").transform(() => undefined))
     .transform((value) => value?.replace(/\/+$/, "")),
-  /** Nur für die lokale Entwicklung: IdP über http statt https erlauben. */
-  ALLOW_INSECURE_IDP: booleanFromEnv,
   /** Höchstdauer einer Sitzung in der Oberfläche. */
   SESSION_HOURS: z.coerce.number().int().min(1).max(72).default(12),
 });

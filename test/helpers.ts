@@ -29,7 +29,6 @@ export function testDeps(sql: Sql, overrides: Partial<AppDeps["config"]> = {}): 
       WORKER_HEARTBEAT_SECONDS: 30,
       PUBLIC_URL: "http://data-town.test",
       SESSION_HOURS: 12,
-      ALLOW_INSECURE_IDP: true,
       ...overrides,
     },
   };

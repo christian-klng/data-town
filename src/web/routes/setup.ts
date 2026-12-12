@@ -1,22 +1,27 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { appendAudit } from "../../audit/audit.js";
-import { getIdpConfig, saveIdpConfig, toPublicIdpConfig } from "../../auth/idp.js";
-import { testIdp } from "../../auth/oidc.js";
+import { createChallenge } from "../../auth/accounts.js";
+import { hashPassword, passwordProblem } from "../../auth/passwords.js";
+import { getUserRowByEmail, type UserRow } from "../../auth/users.js";
 import { hasSetupSession, isSetupComplete, verifySetupCode } from "../../setup/setup.js";
-import { COOKIES, cookieOptions, oidcOptions, redirectUri, type AppDeps } from "../context.js";
+import { COOKIES, cookieOptions, firstIssue, type AppDeps } from "../context.js";
 
-export const idpInputSchema = z.object({
-  displayName: z.string().trim().min(1, "Bitte einen Namen angeben").max(80),
-  issuer: z.url("Bitte eine gültige Adresse angeben").trim(),
-  clientId: z.string().trim().min(1, "Bitte die Client-ID angeben"),
-  /** Leer lassen = bisheriges Secret behalten (nur beim Ändern). */
-  clientSecret: z.string().default(""),
-  scopes: z.string().trim().default("openid email profile"),
-  requireAdminMfa: z.boolean().default(true),
+export const emailSchema = z.email("Bitte eine gültige E-Mail-Adresse angeben.").trim().max(320);
+export const displayNameSchema = z.string().trim().min(1, "Bitte einen Namen angeben.").max(120);
+
+const adminSchema = z.object({
+  displayName: displayNameSchema,
+  email: emailSchema,
+  password: z.string(),
 });
 
-/** Ersteinrichtung: Code prüfen, IdP eintragen. Danach meldet sich der erste Admin über /auth/login?purpose=setup an. */
+/**
+ * Ersteinrichtung:
+ * 1. POST /api/setup/code – Einrichtungscode aus dem Log,
+ * 2. POST /api/setup/admin – ersten Admin mit Passwort anlegen,
+ * 3. zweiten Faktor einrichten (/api/auth/totp-setup/…). Danach ist die Einrichtung abgeschlossen.
+ */
 export function registerSetupRoutes(app: FastifyInstance, deps: AppDeps): void {
   app.post<{ Body: unknown }>("/api/setup/code", async (request, reply) => {
     if (await isSetupComplete(deps.sql)) {
@@ -49,39 +54,43 @@ export function registerSetupRoutes(app: FastifyInstance, deps: AppDeps): void {
     if (!(await hasSetupSession(deps.sql, request.cookies[COOKIES.setup]))) {
       return reply.code(401).send({ error: "setup_session", message: "Bitte zuerst den Einrichtungscode eingeben." });
     }
-    const idp = await getIdpConfig(deps.sql, deps.vault);
-    return reply.send({
-      redirectUri: redirectUri(request, deps),
-      idp: idp ? toPublicIdpConfig(idp) : null,
-    });
+    return reply.send({ ok: true });
   });
 
-  app.post<{ Body: unknown }>("/api/setup/idp", async (request, reply) => {
+  app.post<{ Body: unknown }>("/api/setup/admin", async (request, reply) => {
     if (await isSetupComplete(deps.sql)) return reply.code(409).send({ error: "setup_done" });
     if (!(await hasSetupSession(deps.sql, request.cookies[COOKIES.setup]))) {
-      return reply.code(401).send({ error: "setup_session", message: "Bitte zuerst den Einrichtungscode eingeben." });
+      return reply.code(401).send({ error: "setup_session", message: "Die Einrichtungssitzung ist abgelaufen. Bitte den Code erneut eingeben." });
     }
-    const parsed = idpInputSchema.safeParse(request.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: "invalid", message: parsed.error.issues.map((i) => i.message).join(", ") });
-    }
-    const existing = await getIdpConfig(deps.sql, deps.vault);
-    const clientSecret = parsed.data.clientSecret || existing?.clientSecret || "";
-    if (!clientSecret) return reply.code(400).send({ error: "invalid", message: "Bitte das Client-Secret angeben." });
+    const parsed = adminSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid", message: firstIssue(parsed.error) });
+    const problem = passwordProblem(parsed.data.password);
+    if (problem) return reply.code(400).send({ error: "password", message: problem });
 
-    const idp = { ...parsed.data, clientSecret };
-    const test = await testIdp(idp, oidcOptions(deps));
-    if (!test.ok) {
-      return reply.code(400).send({ error: "idp_unreachable", message: `IdP nicht erreichbar: ${test.error}` });
-    }
-    await saveIdpConfig(deps.sql, deps.vault, idp);
+    const { displayName, email } = parsed.data;
+    const hash = await hashPassword(parsed.data.password);
+    // Gibt es die Adresse schon (z.B. aus einem abgebrochenen Versuch), wird dieses Konto der erste Admin.
+    const existing = await getUserRowByEmail(deps.sql, email);
+    const [user] = existing
+      ? await deps.sql<UserRow[]>`
+          update users set display_name = ${displayName}, role = 'admin', active = true, password_hash = ${hash},
+            password_changed_at = now(), totp_secret_enc = null, totp_pending_enc = null, totp_enabled_at = null,
+            totp_last_step = null, failed_logins = 0, locked_until = null
+          where id = ${existing.id} returning *`
+      : await deps.sql<UserRow[]>`
+          insert into users (email, display_name, role, password_hash, password_changed_at)
+          values (${email}, ${displayName}, 'admin', ${hash}, now()) returning *`;
+
     await appendAudit(deps.sql, {
       category: "admin",
-      action: "setup.idp_configured",
+      action: "setup.admin_created",
       actorLabel: "Einrichtung",
-      targetType: "idp",
-      details: { issuer: idp.issuer, clientId: idp.clientId, requireAdminMfa: idp.requireAdminMfa },
+      targetType: "user",
+      targetId: user!.id,
+      details: { user: displayName, email },
     });
-    return reply.send({ ok: true, idp: toPublicIdpConfig(idp) });
+    const token = await createChallenge(deps.sql, { userId: user!.id, purpose: "totp_setup", setup: true });
+    reply.setCookie(COOKIES.challenge, token, cookieOptions(request, deps, 600));
+    return reply.send({ next: "totp_setup" });
   });
 }

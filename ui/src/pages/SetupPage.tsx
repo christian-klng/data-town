@@ -1,55 +1,66 @@
 import { Alert, Button, Center, Container, Paper, Stack, Stepper, Text, TextInput, Title } from "@mantine/core";
-import { IconLogin } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
-import { api, ApiError, LOGIN_ERRORS, type IdpSettings } from "../api";
-import { queryParam } from "../router";
-import { IdpForm } from "./IdpForm";
-
-interface SetupState {
-  redirectUri: string;
-  idp: IdpSettings | null;
-}
+import { api, ApiError } from "../api";
+import { PasswordFields, passwordFieldsProblem } from "../components/PasswordFields";
+import { TotpSetup } from "../components/TotpSetup";
 
 /**
  * Ersteinrichtung in drei Schritten:
  * 1. Einrichtungscode aus dem Log der Instanz eingeben,
- * 2. Login-Dienst (OIDC) eintragen,
- * 3. als erster Admin anmelden.
+ * 2. ersten Admin mit Passwort anlegen,
+ * 3. zweiten Faktor einrichten. Danach ist man angemeldet.
  */
 export function SetupPage({ version }: { version: string }) {
   const [step, setStep] = useState(0);
-  const [state, setState] = useState<SetupState | null>(null);
   const [code, setCode] = useState("");
+  const [displayName, setDisplayName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [repeat, setRepeat] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const loginError = queryParam("error");
-
-  const loadState = async () => {
-    try {
-      const next = await api.get<SetupState>("/api/setup/state");
-      setState(next);
-      setStep(next.idp ? 2 : 1);
-    } catch (err) {
-      if (!(err instanceof ApiError && err.status === 401)) setError(err instanceof Error ? err.message : String(err));
-    }
-  };
 
   useEffect(() => {
-    void loadState();
+    // Code schon eingegeben (z.B. nach einem Neuladen)? Dann direkt zum zweiten Schritt.
+    api
+      .get("/api/setup/state")
+      .then(() => setStep(1))
+      .catch((err: unknown) => {
+        if (!(err instanceof ApiError && err.status === 401)) setError(err instanceof Error ? err.message : String(err));
+      });
   }, []);
 
-  const submitCode = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const run = async (action: () => Promise<void>) => {
     setBusy(true);
     setError(null);
     try {
-      await api.post("/api/setup/code", { code });
-      await loadState();
+      await action();
     } catch (err) {
+      if (err instanceof ApiError && err.code === "setup_session") setStep(0);
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
     }
+  };
+
+  const submitCode = (event: React.FormEvent) => {
+    event.preventDefault();
+    void run(async () => {
+      await api.post("/api/setup/code", { code });
+      setStep(1);
+    });
+  };
+
+  const problem = passwordFieldsProblem(password, repeat);
+  const submitAdmin = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (problem) return setError(problem);
+    void run(async () => {
+      await api.post("/api/setup/admin", { displayName, email, password });
+      setPassword("");
+      setRepeat("");
+      setStep(2);
+    });
   };
 
   return (
@@ -63,12 +74,7 @@ export function SetupPage({ version }: { version: string }) {
                 Version {version}
               </Text>
             </div>
-            {loginError && (
-              <Alert color="red" title="Anmeldung nicht möglich">
-                {LOGIN_ERRORS[loginError] ?? "Die Anmeldung ist fehlgeschlagen."}
-              </Alert>
-            )}
-            <Stepper active={step} onStepClick={(next) => next < step && setStep(next)} size="sm">
+            <Stepper active={step} size="sm" allowNextStepsSelect={false}>
               <Stepper.Step label="Code" description="aus dem Log">
                 <form onSubmit={submitCode}>
                   <Stack mt="md">
@@ -90,36 +96,41 @@ export function SetupPage({ version }: { version: string }) {
                   </Stack>
                 </form>
               </Stepper.Step>
-              <Stepper.Step label="Login-Dienst" description="OIDC eintragen">
-                {state && (
+              <Stepper.Step label="Erster Admin" description="Konto anlegen">
+                <form onSubmit={submitAdmin}>
                   <Stack mt="md">
-                    <IdpForm
-                      initial={state.idp}
-                      redirectUri={state.redirectUri}
-                      submitLabel="Verbindung prüfen und speichern"
-                      onSubmit={async (values) => {
-                        await api.post("/api/setup/idp", values);
-                        await loadState();
-                      }}
+                    <Text size="sm">
+                      Legen Sie Ihr eigenes Konto an. Es wird der erste Admin von data-town. Weitere Nutzer legen Sie
+                      danach in der App an.
+                    </Text>
+                    <TextInput
+                      label="Name"
+                      autoComplete="name"
+                      required
+                      value={displayName}
+                      onChange={(e) => setDisplayName(e.currentTarget.value)}
                     />
+                    <TextInput
+                      label="E-Mail-Adresse"
+                      description="Damit melden Sie sich an."
+                      type="email"
+                      autoComplete="username"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.currentTarget.value)}
+                    />
+                    <PasswordFields password={password} repeat={repeat} onPassword={setPassword} onRepeat={setRepeat} label="Passwort" />
+                    {error && <Alert color="red">{error}</Alert>}
+                    <Button type="submit" loading={busy} disabled={problem !== null}>
+                      Konto anlegen
+                    </Button>
                   </Stack>
-                )}
+                </form>
               </Stepper.Step>
-              <Stepper.Step label="Erster Admin" description="anmelden">
+              <Stepper.Step label="Zweiter Faktor" description="für Admins Pflicht">
                 <Stack mt="md">
-                  <Text size="sm">
-                    Der Login-Dienst ist eingerichtet. Melden Sie sich jetzt an. Wer sich hier anmeldet, wird{" "}
-                    <b>erster Admin</b> von data-town. Danach ist die Einrichtung abgeschlossen.
-                  </Text>
-                  {state?.idp?.requireAdminMfa && (
-                    <Alert variant="light" color="yellow">
-                      Für Admins ist ein zweiter Faktor verlangt. Meldet der Login-Dienst keinen, schlägt die Anmeldung
-                      fehl. Sie können das im vorigen Schritt abschalten.
-                    </Alert>
-                  )}
-                  <Button leftSection={<IconLogin size={18} />} component="a" href="/auth/login?purpose=setup">
-                    Als erster Admin anmelden
-                  </Button>
+                  {error && <Alert color="red">{error}</Alert>}
+                  <TotpSetup onDone={() => (window.location.href = "/")} doneLabel="Einrichtung abschließen" />
                 </Stack>
               </Stepper.Step>
             </Stepper>

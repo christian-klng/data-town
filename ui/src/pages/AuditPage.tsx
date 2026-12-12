@@ -8,13 +8,19 @@ const ACTION_LABELS: Record<string, string> = {
   logout: "Abmeldung",
   "setup.code_verified": "Einrichtungscode bestätigt",
   "setup.code_failed": "Falscher Einrichtungscode",
-  "setup.idp_configured": "Login-Dienst eingerichtet",
+  "setup.admin_created": "Erster Admin angelegt",
   "setup.completed": "Einrichtung abgeschlossen",
   "user.created": "Nutzer angelegt",
+  "user.invite_renewed": "Neuer Einladungslink",
+  "user.reset": "Konto zurückgesetzt",
   "user.role_changed": "Rolle geändert",
   "user.activated": "Zugang aktiviert",
   "user.deactivated": "Zugang deaktiviert",
-  "idp.updated": "Login-Dienst geändert",
+  "account.password_set": "Passwort festgelegt",
+  "account.password_changed": "Passwort geändert",
+  "account.totp_enabled": "Zweiter Faktor eingerichtet",
+  "account.totp_disabled": "Zweiter Faktor abgeschaltet",
+  "account.recovery_codes_renewed": "Neue Wiederherstellungscodes",
 };
 
 const CATEGORY_COLORS: Record<AuditEntry["category"], string> = { login: "blue", admin: "grape", system: "gray" };
@@ -27,46 +33,35 @@ interface ChainCheck {
 }
 
 const REASONS: Record<string, string> = {
-  mfa_required: "zweiter Faktor fehlt",
-  inactive: "Zugang deaktiviert",
-  idp_error: "Fehler beim Login-Dienst",
-  state_invalid: "Anmeldung abgelaufen oder unterbrochen",
-  setup_open: "Einrichtung noch offen",
-  setup_done: "Einrichtung schon abgeschlossen",
-  invalid: "falscher Code",
+  invalid: "E-Mail oder Passwort falsch",
+  second_factor: "falscher Code (zweiter Faktor)",
   locked: "gesperrt nach Fehlversuchen",
-};
-
-const IDP_FIELDS: Record<string, string> = {
-  displayName: "Anzeigename",
-  issuer: "Issuer-Adresse",
-  clientId: "Client-ID",
-  clientSecret: "Client-Secret",
-  scopes: "Scopes",
-  requireAdminMfa: "Zweiter Faktor für Admins",
+  inactive: "Zugang deaktiviert",
+  completed: "Einrichtung schon abgeschlossen",
 };
 
 /** Details lesbar machen, Rollen und Gründe übersetzen. */
 function describe(entry: AuditEntry): string {
   const d = entry.details;
+  const role = (value: unknown) => ROLE_LABELS[value as Role] ?? String(value ?? "");
   switch (entry.action) {
     case "user.role_changed":
-      return `${String(d.user ?? "")}: ${ROLE_LABELS[d.from as Role] ?? d.from} → ${ROLE_LABELS[d.to as Role] ?? d.to}`;
-    case "login.success":
-      return `${ROLE_LABELS[d.role as Role] ?? ""}${d.mfa ? ", mit zweitem Faktor" : ""}`;
-    case "login.failed":
-    case "setup.code_failed":
-      return typeof d.reason === "string" ? `Grund: ${REASONS[d.reason] ?? d.reason}` : "";
+      return `${String(d.user ?? "")}: ${role(d.from)} → ${role(d.to)}`;
     case "user.created":
-      return `als ${ROLE_LABELS[d.role as Role] ?? String(d.role ?? "")}, beim ersten Login`;
-    case "setup.completed":
-      return "als erster Admin";
-    case "setup.idp_configured":
-      return `${String(d.issuer ?? "")}${d.requireAdminMfa ? ", zweiter Faktor für Admins" : ""}`;
-    case "idp.updated": {
-      const fields = Object.keys(d).map((key) => IDP_FIELDS[key] ?? key);
-      return fields.length ? `Geändert: ${fields.join(", ")}` : "keine Änderung";
+      return `${String(d.user ?? "")} (${String(d.email ?? "")}) als ${role(d.role)}`;
+    case "login.success":
+      return `${role(d.role)}${d.mfa ? ", mit zweitem Faktor" : ""}${d.recoveryCode ? ", mit Wiederherstellungscode" : ""}`;
+    case "login.failed":
+    case "setup.code_failed": {
+      const reason = typeof d.reason === "string" ? `Grund: ${REASONS[d.reason] ?? d.reason}` : "";
+      return typeof d.email === "string" ? `${reason} (${d.email})` : reason;
     }
+    case "setup.admin_created":
+      return `${String(d.user ?? "")} (${String(d.email ?? "")})`;
+    case "setup.completed":
+      return "erster Admin mit zweitem Faktor";
+    case "account.password_set":
+      return typeof d.via === "string" ? `über ${d.via}` : "";
   }
   if (typeof d.user === "string") return d.user;
   return Object.keys(d).length ? JSON.stringify(d) : "";

@@ -1,8 +1,8 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { getIdpConfig } from "../auth/idp.js";
-import type { OidcOptions } from "../auth/oidc.js";
-import { getSession, type Session } from "../auth/sessions.js";
-import type { Role } from "../auth/users.js";
+import { appendAudit } from "../audit/audit.js";
+import { registerSuccessfulLogin } from "../auth/accounts.js";
+import { createSession, getSession, type Session } from "../auth/sessions.js";
+import { userLabel, type Role, type User } from "../auth/users.js";
 import type { Config } from "../config.js";
 import type { Vault } from "../crypto/vault.js";
 import type { Sql } from "../db/client.js";
@@ -10,7 +10,7 @@ import type { Logger } from "../logger.js";
 
 export interface AppDeps {
   sql: Sql;
-  config: Pick<Config, "APP_VERSION" | "WORKER_HEARTBEAT_SECONDS" | "PUBLIC_URL" | "SESSION_HOURS" | "ALLOW_INSECURE_IDP">;
+  config: Pick<Config, "APP_VERSION" | "WORKER_HEARTBEAT_SECONDS" | "PUBLIC_URL" | "SESSION_HOURS">;
   logger: Logger;
   vault: Vault;
 }
@@ -18,20 +18,13 @@ export interface AppDeps {
 export const COOKIES = {
   session: "dt_session",
   setup: "dt_setup",
-  login: "dt_login",
+  /** Zwischenschritt nach richtigem Passwort, bis der zweite Faktor eingegeben oder eingerichtet ist. */
+  challenge: "dt_challenge",
 } as const;
 
 /** Öffentliche Adresse der Instanz: aus PUBLIC_URL oder aus der Anfrage (hinter Coolify über X-Forwarded-*). */
 export function baseUrl(request: FastifyRequest, deps: AppDeps): string {
   return deps.config.PUBLIC_URL ?? `${request.protocol}://${request.host}`;
-}
-
-export function redirectUri(request: FastifyRequest, deps: AppDeps): string {
-  return `${baseUrl(request, deps)}/auth/callback`;
-}
-
-export function oidcOptions(deps: AppDeps): OidcOptions {
-  return { allowInsecure: deps.config.ALLOW_INSECURE_IDP };
 }
 
 export function cookieOptions(request: FastifyRequest, deps: AppDeps, maxAgeSeconds?: number) {
@@ -48,9 +41,31 @@ export async function currentSession(request: FastifyRequest, deps: AppDeps): Pr
   return getSession(deps.sql, request.cookies[COOKIES.session]);
 }
 
+/** Meldet einen Nutzer an: Sitzung anlegen, Cookie setzen, Fehlversuche zurücksetzen, protokollieren. */
+export async function startSession(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  deps: AppDeps,
+  user: User,
+  mfa: boolean,
+  details: Record<string, unknown> = {},
+): Promise<void> {
+  const token = await createSession(deps.sql, { userId: user.id, mfa, hours: deps.config.SESSION_HOURS });
+  await registerSuccessfulLogin(deps.sql, user.id);
+  await appendAudit(deps.sql, {
+    category: "login",
+    action: "login.success",
+    actorUserId: user.id,
+    actorLabel: userLabel(user),
+    details: { role: user.role, mfa, ...details },
+  });
+  reply.clearCookie(COOKIES.challenge, { path: "/" });
+  reply.setCookie(COOKIES.session, token, cookieOptions(request, deps, deps.config.SESSION_HOURS * 3600));
+}
+
 /**
  * Lässt nur angemeldete Nutzer mit einer der Rollen durch. Admins brauchen zusätzlich eine Sitzung mit
- * zweitem Faktor, solange das in den IdP-Einstellungen verlangt wird. Sendet sonst 401/403 und liefert null.
+ * zweitem Faktor. Sendet sonst 401/403 und liefert null.
  */
 export async function requireRole(
   request: FastifyRequest,
@@ -68,14 +83,16 @@ export async function requireRole(
     return null;
   }
   if (session.user.role === "admin" && !session.mfa) {
-    const idp = await getIdpConfig(deps.sql, deps.vault);
-    if (idp?.requireAdminMfa) {
-      await reply.code(403).send({
-        error: "mfa_required",
-        message: "Admins brauchen eine Anmeldung mit zweitem Faktor. Bitte ab- und neu anmelden.",
-      });
-      return null;
-    }
+    await reply.code(403).send({
+      error: "mfa_required",
+      message: "Admins brauchen eine Anmeldung mit zweitem Faktor. Bitte ab- und neu anmelden.",
+    });
+    return null;
   }
   return session;
+}
+
+/** Fehlermeldung aus einer zod-Prüfung. */
+export function firstIssue(error: { issues: { message: string }[] }): string {
+  return error.issues[0]?.message ?? "Ungültige Eingabe.";
 }

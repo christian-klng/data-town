@@ -12,15 +12,14 @@ describe("loadConfig", () => {
       APP_VERSION: "dev",
       LOG_LEVEL: "info",
       SESSION_HOURS: 12,
-      ALLOW_INSECURE_IDP: false,
     });
     expect(config.PUBLIC_URL).toBeUndefined();
   });
 
-  it("wandelt Zahlen und Schalter aus Umgebungsvariablen um", () => {
-    const config = loadConfig({ ...base, PORT: "8080", ALLOW_INSECURE_IDP: "true" });
+  it("wandelt Zahlen aus Umgebungsvariablen um", () => {
+    const config = loadConfig({ ...base, PORT: "8080", SESSION_HOURS: "8" });
     expect(config.PORT).toBe(8080);
-    expect(config.ALLOW_INSECURE_IDP).toBe(true);
+    expect(config.SESSION_HOURS).toBe(8);
   });
 
   it("entfernt den Schrägstrich am Ende der öffentlichen Adresse und behandelt leere Werte als nicht gesetzt", () => {

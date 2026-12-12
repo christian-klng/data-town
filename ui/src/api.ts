@@ -48,33 +48,38 @@ export const ROLE_LABELS: Record<Role, string> = {
 export interface Status {
   version: string;
   setupComplete: boolean;
-  idpName: string | null;
 }
 
 export interface Me {
-  user: { id: string; email: string | null; displayName: string | null; role: Role; roleLabel: string };
+  user: { id: string; email: string; displayName: string | null; role: Role; roleLabel: string; totpEnabled: boolean };
   mfa: boolean;
   expiresAt: string;
 }
 
 export interface User {
   id: string;
-  email: string | null;
+  email: string;
   displayName: string | null;
   role: Role;
   active: boolean;
   createdAt: string;
   lastLoginAt: string | null;
+  hasPassword: boolean;
+  totpEnabled: boolean;
+  lockedUntil: string | null;
+  linkExpiresAt: string | null;
 }
 
-export interface IdpSettings {
-  displayName: string;
-  issuer: string;
-  clientId: string;
-  scopes: string;
-  requireAdminMfa: boolean;
-  hasClientSecret: boolean;
+/** Nächster Schritt nach dem Passwort. */
+export type LoginStep = "done" | "totp" | "totp_setup";
+
+export interface TotpSetupStart {
+  secret: string;
+  uri: string;
+  qr: string;
 }
+
+export const PASSWORD_MIN_LENGTH = 12;
 
 export interface AuditEntry {
   id: number;
@@ -88,22 +93,8 @@ export interface AuditEntry {
   details: Record<string, unknown>;
 }
 
-/** Fehlercodes aus der Weiterleitung nach dem Login (…?error=…). */
-export const LOGIN_ERRORS: Record<string, string> = {
-  state_invalid: "Die Anmeldung ist abgelaufen oder wurde unterbrochen. Bitte erneut versuchen.",
-  idp_error: "Der Login-Dienst hat die Anmeldung abgelehnt oder nicht korrekt beantwortet.",
-  idp_unreachable: "Der Login-Dienst ist nicht erreichbar.",
-  idp_missing: "Es ist noch kein Login-Dienst eingerichtet.",
-  inactive: "Ihr Zugang ist deaktiviert. Bitte wenden Sie sich an einen Admin.",
-  mfa_required:
-    "Admins brauchen eine Anmeldung mit zweitem Faktor. Der Login-Dienst hat keinen zweiten Faktor bestätigt.",
-  setup_open: "Die Einrichtung ist noch nicht abgeschlossen.",
-  setup_done: "Die Einrichtung ist bereits abgeschlossen. Bitte normal anmelden.",
-  setup_session: "Die Einrichtungssitzung ist abgelaufen. Bitte den Einrichtungscode erneut eingeben.",
-};
-
-export function displayName(user: { displayName: string | null; email: string | null }): string {
-  return user.displayName || user.email || "Unbekannt";
+export function displayName(user: { displayName: string | null; email: string }): string {
+  return user.displayName || user.email;
 }
 
 export function formatDateTime(iso: string | null): string {

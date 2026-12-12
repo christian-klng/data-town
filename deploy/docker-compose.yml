@@ -8,7 +8,7 @@
 #   SERVICE_FQDN_WEB_3000       Domain der Instanz, Coolify leitet sie auf Port 3000 von "web"
 #   SERVICE_USER_POSTGRES       Datenbanknutzer
 #   SERVICE_PASSWORD_POSTGRES   Datenbankpasswort
-#   SERVICE_PASSWORD_64_MASTERKEY  Hauptschlüssel für gespeicherte Geheimnisse (z.B. Client-Secret des IdP).
+#   SERVICE_PASSWORD_64_MASTERKEY  Hauptschlüssel für gespeicherte Geheimnisse (z.B. Schlüssel des zweiten Faktors).
 #                                  Nie ändern und gesondert sichern: Ohne ihn sind diese Geheimnisse verloren.
 #
 # Optional:

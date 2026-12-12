@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 
 /**
- * Tresor: verschlüsselt einzelne Geheimnisse (z.B. Client-Secret des IdP, später Zugänge zu Datenquellen)
+ * Tresor: verschlüsselt einzelne Geheimnisse (z.B. Schlüssel für den zweiten Faktor, später Zugänge zu Datenquellen)
  * mit AES-256-GCM. Der Schlüssel wird aus DATA_TOWN_MASTER_KEY abgeleitet und liegt nie in der Datenbank.
  *
  * Format: v1:<iv>:<tag>:<ciphertext>, jeweils base64url. Die Versionsnummer erlaubt später einen Schlüsselwechsel.

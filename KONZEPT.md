@@ -7,7 +7,7 @@ Stand: 12.12.2026 · Status: Konzept vollständig, alle Grundsatzentscheidungen 
 data-town steuert zentral, **was KI über MCP aus den Datenquellen des Unternehmens lesen und schreiben darf**, und protokolliert jeden Zugriff.
 
 Nicht Teil der App:
-- **Logins der Mitarbeiter direkt in die Dienste** (WordPress, Nextcloud, GitHub …). Das übernimmt der Identity Provider (IdP) des Kunden.
+- **Logins der Mitarbeiter direkt in die Dienste** (WordPress, Nextcloud, GitHub …). Die bleiben Sache des Kunden und seiner Dienste.
 - **Kopien der Inhalte.** Die Quelle bleibt die maßgebliche Stelle. Standardmäßig speichert die App nur die Struktur und ruft Inhalte bei jeder Anfrage live ab. Später ist ein freiwilliger Index pro Objekt möglich (siehe 13).
 
 **Jeder Kunde erhält eine eigene Instanz** mit eigener Datenbank, eigenem Tresor und eigenem Login (siehe 12).
@@ -17,7 +17,7 @@ data-town ist **unabhängig vom KI-Tool**: Jeder MCP-fähige Client (Claude, Cha
 Grundsatz: Identität und Datenzugang sind getrennt. Mitarbeiter weisen sich nur gegenüber der App aus. Zugangsdaten zu den Quellen hält allein die App. Sie ist das einzige Tor zu den Daten.
 
 ```
-Mitarbeiter ──Login──▶ IdP des Kunden (OIDC, z.B. Entra ID, Google, Authentik)
+Mitarbeiter ──Login (Passwort + 2. Faktor)──▶ eigenes Konto in data-town
      │
  KI-Client ──MCP/OAuth──▶ data-town ──prüft Rechte & Regeln──▶ Tresor mit Zugängen
                               │
@@ -47,11 +47,14 @@ Mitarbeiter ──Login──▶ IdP des Kunden (OIDC, z.B. Entra ID, Google, Au
 
 ## 4. Identität und Login
 
-- **IdP:** Die App spricht jeden IdP über den Standard **OIDC** an (Microsoft Entra ID, Google, Keycloak, Authentik …). Hat ein Kunde keinen eigenen IdP, wird Authentik mitgeliefert.
-- **Mitarbeiter und Gruppen** übernimmt die App aus dem IdP, beim Login oder per SCIM.
-- **KI-Clients** verbinden sich per OAuth mit dem MCP-Endpunkt der App, wie es der MCP-Standard vorsieht. Die App leitet dafür zum IdP weiter. Feste Tokens gibt es nicht.
+- **Eigene Konten:** Die App verwaltet ihre Nutzer selbst. Einen externen Login-Dienst (IdP) braucht es nicht.
+- **Anlegen:** Admins legen Nutzer an (Name, E-Mail-Adresse, Rolle), eine Selbstregistrierung gibt es nicht. Die Person bekommt einen **Einladungslink** (7 Tage gültig, nur einmal nutzbar) und legt ihr Passwort selbst fest. Den Link gibt der Admin weiter, z.B. per E-Mail oder Chat. Einen Versand durch die App gibt es erst, wenn sie E-Mails verschicken kann.
+- **Passwörter:** mindestens 12 Zeichen, gespeichert nur als Hash (scrypt). Nach 10 Fehlversuchen ist das Konto 15 Minuten gesperrt.
+- **Zweiter Faktor:** über eine Authenticator-App (TOTP). Für Admins Pflicht und schon bei der ersten Anmeldung eingerichtet, für alle anderen freiwillig. Dazu gibt es 10 Wiederherstellungscodes.
+- **Passwort vergessen oder Handy verloren:** Ein Admin setzt das Konto zurück (Passwort und zweiter Faktor) und gibt einen neuen Link weiter. Das eigene Konto setzt ein anderer Admin zurück. Alles wird protokolliert.
+- **KI-Clients** verbinden sich per OAuth mit dem MCP-Endpunkt der App, wie es der MCP-Standard vorsieht. Die Person meldet sich dafür mit ihrem Konto an. Feste Tokens gibt es nicht.
 - **Entscheidend ist die Person, nicht das KI-Tool:** Es gibt keine Liste erlaubter Clients. Den Namen des Clients protokolliert die App nur zur Information.
-- **Wird ein Mitarbeiter im IdP deaktiviert,** sind alle seine MCPs sofort gesperrt.
+- **Wird ein Mitarbeiter in der App deaktiviert,** sind alle seine MCPs sofort gesperrt.
 
 ## 5. Datenquellen und Zugang
 
@@ -219,7 +222,9 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
 
 Die App ist das wertvollste System, weil sie alle Zugänge hält. Deshalb:
 - **Tresor verschlüsselt:** Der Schlüssel liegt nicht in derselben Datenbank.
-- **Zweiter Faktor:** für Admins Pflicht. Die App prüft ihn über die Angabe des IdP, wie sich jemand angemeldet hat (OIDC-Claim `amr`). Meldet ein IdP das nicht, kann ein Admin die Pflicht bewusst abschalten. Das wird protokolliert.
+- **Zweiter Faktor:** für Admins Pflicht, für alle anderen freiwillig (siehe 4).
+- **Schutz vor Passwort-Raten:** Sperre nach Fehlversuchen. Jeder Code aus der Authenticator-App gilt nur einmal.
+- **HTTPS:** Weil Passwörter über das Netz gehen, laufen Kundeninstanzen nur mit HTTPS.
 - **Not-Aus:** global, pro Quelle, pro Mitarbeiter.
 - **Ausfall:** Fällt die App aus, fallen alle MCPs aus. Also Backups der Konfigurationsdatenbank und eine Überwachung der App selbst.
 
@@ -229,8 +234,8 @@ Die App ist das wertvollste System, weil sie alle Zugänge hält. Deshalb:
 - **Betreut:** Die Instanz läuft auf eurem Coolify-Server. Ihr seid Auftragsverarbeiter, mit jedem Kunden braucht es einen AVV.
 - **Selbst betrieben:** Die Instanz läuft auf dem Server des Kunden. Ihr liefert die Vorlage und Updates und habt keinen Zugriff auf Daten.
 
-- **Eine Instanz** besteht aus App, Hintergrundprozess, Datenbank und Tresor. Dazu kommt Authentik, wenn der Kunde keinen eigenen IdP hat.
-- **Ein Vorlage-Paket** (Docker Compose bzw. Coolify-Vorlage) richtet eine neue Instanz in wenigen Minuten ein. Der Rest geschieht über einen Einrichtungsassistenten in der App: erster Admin, IdP, erste Quelle.
+- **Eine Instanz** besteht aus App, Hintergrundprozess, Datenbank und Tresor. Weitere Dienste braucht sie nicht, auch keinen Login-Dienst.
+- **Ein Vorlage-Paket** (Docker Compose bzw. Coolify-Vorlage) richtet eine neue Instanz in wenigen Minuten ein. Der Rest geschieht über einen Einrichtungsassistenten in der App: erster Admin mit zweitem Faktor, erste Quelle.
 - **Ein Repo** enthält den Code und die Coolify-Vorlage (Ordner `deploy/`).
 - **Release:** Ein Versions-Tag lässt GitHub Actions ein Docker-Image mit fester Versionsnummer bauen und in die Registry legen.
 - **Updates bei betreuten Instanzen:** Dein Coolify folgt dem Repo, du spielst neue Versionen ein.
@@ -262,8 +267,8 @@ Leitlinie: so wenige Bausteine wie möglich, denn jeder Baustein muss in jeder K
 │                    PostgreSQL                             │
 │   Konfiguration · Tresor (verschlüsselt) · Log · Jobs    │
 └──────────────────────────────────────────────────────────┘
-        │ Login (OIDC)                │ Connectors
-   IdP des Kunden          Mail · Nextcloud · GitHub · …
+                                      │ Connectors
+                           Mail · Nextcloud · GitHub · …
 ```
 
 **Sprache:** TypeScript für alles (Oberfläche, API, MCP, Worker).
@@ -285,7 +290,7 @@ Leitlinie: so wenige Bausteine wie möglich, denn jeder Baustein muss in jeder K
 
 **OAuth für MCP:**
 - Die App ist selbst der OAuth-Server für die KI-Clients, inklusive Selbst-Registrierung der Clients nach MCP-Standard.
-- Für die Anmeldung leitet sie per OIDC zum IdP des Kunden weiter.
+- Angemeldet wird mit dem eigenen Konto der Person, mit zweitem Faktor, wo er eingerichtet ist.
 - Jedes Token kann sie sofort widerrufen.
 
 **Adressen:** Jeder MCP hat eine eigene Adresse (`/mcp/<id>`). Ein Token gilt nur für genau diesen MCP.
@@ -323,8 +328,7 @@ Die Alarmregeln wertet der Worker danach asynchron aus.
 
 **Deploy-Paket** (`deploy/docker-compose.yml`):
 - `web` und `worker`: dasselbe Image,
-- `postgres` als Image mit pgvector (von Anfang an, damit später keine Umstellung nötig ist),
-- Authentik nicht im Paket: Für Kunden ohne eigenen IdP wird es in Coolify als eigene Ressource aus der mitgelieferten Coolify-Vorlage angelegt.
+- `postgres` als Image mit pgvector (von Anfang an, damit später keine Umstellung nötig ist).
 
 TLS, Domain und tägliche Datenbank-Backups übernimmt Coolify.
 

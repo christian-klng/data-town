@@ -5,6 +5,7 @@ import fastifyStatic from "@fastify/static";
 import Fastify, { type FastifyBaseLogger } from "fastify";
 import { checkHealth } from "../health.js";
 import { baseUrl, type AppDeps } from "./context.js";
+import { registerAccountRoutes } from "./routes/account.js";
 import { registerAdminRoutes } from "./routes/admin.js";
 import { registerAuthRoutes } from "./routes/auth.js";
 import { registerSetupRoutes } from "./routes/setup.js";
@@ -39,6 +40,7 @@ export function buildServer(deps: AppDeps, options: { uiDir?: string } = {}) {
   registerStatusRoutes(app, deps);
   registerAuthRoutes(app, deps);
   registerSetupRoutes(app, deps);
+  registerAccountRoutes(app, deps);
   registerAdminRoutes(app, deps);
 
   const uiDir = options.uiDir ?? defaultUiDir;

@@ -2,8 +2,6 @@
 #
 # Nur Datenbank:            docker compose -f dev/docker-compose.yml up -d
 # Mit Test-Datenquellen:    docker compose -f dev/docker-compose.yml --profile testenv up -d
-# Mit Test-Login (Authentik): docker compose -f dev/docker-compose.yml --profile idp up -d
-#                             danach einmalig: node dev/authentik-setup.mjs
 #
 # Alle Zugangsdaten hier sind reine Testwerte für die lokale Umgebung.
 
@@ -56,56 +54,7 @@ services:
     volumes:
       - dovecot-data:/srv/vmail
 
-  # Test-Login-Dienst (OIDC) für M1: http://localhost:9000, Admin akadmin / authentik_dev_admin.
-  authentik-postgres:
-    image: postgres:17-alpine
-    profiles: ["idp"]
-    environment:
-      POSTGRES_USER: authentik
-      POSTGRES_PASSWORD: authentik_dev_db
-      POSTGRES_DB: authentik
-    volumes:
-      - authentik-db:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U authentik -d authentik"]
-      interval: 2s
-      timeout: 3s
-      retries: 30
-
-  authentik-server:
-    image: ghcr.io/goauthentik/server:2026.11.0
-    profiles: ["idp"]
-    command: server
-    environment: &authentik-env
-      AUTHENTIK_SECRET_KEY: authentik-dev-secret-key-only-for-local-tests-0001
-      AUTHENTIK_WEB__BASE_URL: http://localhost:9000
-      AUTHENTIK_POSTGRESQL__HOST: authentik-postgres
-      AUTHENTIK_POSTGRESQL__USER: authentik
-      AUTHENTIK_POSTGRESQL__PASSWORD: authentik_dev_db
-      AUTHENTIK_POSTGRESQL__NAME: authentik
-      AUTHENTIK_BOOTSTRAP_PASSWORD: authentik_dev_admin
-      AUTHENTIK_BOOTSTRAP_TOKEN: authentik-dev-api-token-0001
-      AUTHENTIK_BOOTSTRAP_EMAIL: akadmin@firma.test
-      AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
-      AUTHENTIK_DISABLE_UPDATE_CHECK: "true"
-      AUTHENTIK_DISABLE_STARTUP_ANALYTICS: "true"
-    ports:
-      - "127.0.0.1:9000:9000"
-    depends_on:
-      authentik-postgres:
-        condition: service_healthy
-
-  authentik-worker:
-    image: ghcr.io/goauthentik/server:2026.11.0
-    profiles: ["idp"]
-    command: worker
-    environment: *authentik-env
-    depends_on:
-      authentik-postgres:
-        condition: service_healthy
-
 volumes:
   postgres-data:
-  authentik-db:
   nextcloud-data:
   dovecot-data:
