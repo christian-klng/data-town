@@ -23,6 +23,8 @@ services:
     image: ${DATA_TOWN_IMAGE:?DATA_TOWN_IMAGE fehlt}:${DATA_TOWN_VERSION:?DATA_TOWN_VERSION fehlt}
     command: ["web"]
     restart: unless-stopped
+    expose:
+      - "3000"
     environment:
       - SERVICE_FQDN_WEB_3000
       - DATABASE_URL=postgres://${SERVICE_USER_POSTGRES}:${SERVICE_PASSWORD_POSTGRES}@postgres:5432/${POSTGRES_DB:-data_town}
