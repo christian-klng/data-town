@@ -138,7 +138,7 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
 
 **Testbar, wenn:** ein MCP Issues anlegen, aber nicht mergen kann, solange ⚡ nicht freigegeben ist, und der Not-Aus sofort greift.
 
-**Stand 13.12.2026: umgesetzt und lokal getestet, noch nicht committet und nicht ausgerollt.** Die Einzelfragen sind vorher bestätigt und in KONZEPT.md eingetragen (Abschnitte 8, 9, 11, 13, 14, 16).
+**Stand 13.12.2026: umgesetzt, lokal getestet und als 0.5.0 auf Coolify ausgerollt. Der Test mit echtem GitHub und Claude steht noch aus.** Die Einzelfragen sind vorher bestätigt und in KONZEPT.md eingetragen (Abschnitte 8, 9, 11, 13, 14, 16).
 - **Erledigt (Backend):**
   - Migration 0006: Einstellung pro Quelle (Nur lesen, Lesen + Entwürfe, Lesen + Entwürfe + Ausführen) mit wartender ⚡-Freigabe, Schalter ⚡ pro Person und Objekt, Vorlage, Quellenauswahl und Regel-Abweichungen pro MCP, Tabellen für Sperrregeln und Not-Aus,
   - effektive Rechte in einer Funktion für MCP-Endpunkt und Ansicht: pro Objekt 👁 ✏️ ⚡ mit der Ebene, die sperrt (Not-Aus, Einstufung, Quelle, Person, Vorlage, MCP-Quellen). Werkzeuge für ✏️ und ⚡ gibt es nur, wenn die Stufe auf mindestens einem Objekt geht,
@@ -162,8 +162,8 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
 - **Lokal geprüft:**
   - 86 automatische Tests gegen echtes Postgres, davon 15 neu für M3 über echtes HTTP mit einem MCP-Client aus dem offiziellen SDK gegen eine nachgebaute GitHub-API: Issue anlegen geht, mergen nicht, solange ⚡ nicht freigegeben ist, ⚡ erst nach Freigabe von Quelle und MCP durch eine zweite Person, Not-Aus für Person, Quelle und global greift bei der nächsten Anfrage, Kürzen, Schreiblimit, Arbeitszeit, Log ohne Inhalte,
   - Durchlauf im Browser mit Demo-Daten als Admin und Prüferin: ⚡ anfragen und freigeben, Schalter, „Rechte ansehen“, Vorlage erweitern, Not-Aus für Person und global mit Band, Seite „Regeln“, Protokoll.
+- **Auf Coolify:** am 13.12.2026 Update von 0.4.0 auf 0.5.0 (CI und Release grün, Image für amd64 und arm64). `/health` meldet `ok` mit Version 0.5.0 und Schema-Version 6, die neuen Schnittstellen antworten.
 - **Noch offen:**
-  - Commit, Release und Update auf Coolify,
   - Test mit echtem GitHub und Claude: Issue anlegen, Entwurfs-PR, Mergen erst mit ⚡. Dafür braucht die bestehende App bei GitHub Schreibrechte (Link im Quellen-Popup) und die Installation muss sie bestätigen.
 
 ## M4 – Mail und Nextcloud (L)
