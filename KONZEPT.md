@@ -1,6 +1,6 @@
 # data-town – Konzept
 
-Stand: 13.12.2026 · Status: Konzept vollständig, alle Grundsatzentscheidungen bestätigt
+Stand: 13.12.2026 · Status: Konzept vollständig, alle Grundsatzentscheidungen und die Einzelfragen zu M3 bestätigt
 
 ## 1. Zweck und Abgrenzung
 
@@ -91,7 +91,7 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
 |---|---|---|
 | **Mailserver (IMAP)** | beides möglich, der Admin wählt beim Einrichten: A (zentraler Master-User, z.B. bei eigenem Dovecot) oder C (App-Passwort pro Mitarbeiter, z.B. bei gehostetem Mail) | IMAP kann nicht senden, dafür wäre SMTP nötig |
 | **Nextcloud** | B: technischer Nutzer, Ordner werden für ihn freigegeben | **Voraussetzung:** Der Kunde hat einen Nextcloud-Admin, der den technischen Nutzer anlegt. Sieht keine privaten Dateien der Mitarbeiter. |
-| **GitHub** | B: GitHub App, Repos einzeln ausgewählt. Installierbar in einer Organisation (empfohlen) oder in einem persönlichen Konto. | `main` muss geschützt sein |
+| **GitHub** | B: GitHub App, Repos einzeln ausgewählt. Installierbar in einer Organisation (empfohlen) oder in einem persönlichen Konto. | Rechte der App je nach Einstellung der Quelle (siehe 8). Für Pull Requests muss der Standard-Branch geschützt sein. |
 
 **Kontozuordnung:** Für jeden Mitarbeiter speichert die App, welches Konto er in welcher Quelle hat (Postfach, GitHub-Nutzer …). Die App schlägt das über die E-Mail-Adresse vor, der Admin bestätigt.
 
@@ -130,19 +130,19 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
 **Aktionen in drei Stufen:**
 - 👁 **Lesen:** ändert nichts.
 - ✏️ **Entwurf:** legt etwas ab, das ein Mensch prüft. Lässt sich rückgängig machen.
-- ⚡ **Ausführen:** wirkt nach außen oder ist endgültig. **In v1 global gesperrt.**
+- ⚡ **Ausführen:** wirkt nach außen oder ist endgültig. **Standardmäßig gesperrt**, pro Quelle freischaltbar (bestätigt am 13.12.2026, siehe „✏️ und ⚡ bei GitHub“).
 
-| Quelle | 👁 Lesen | ✏️ Entwurf | ⚡ Ausführen (v1 gesperrt) |
+| Quelle | 👁 Lesen | ✏️ Entwurf | ⚡ Ausführen (standardmäßig gesperrt) |
 |---|---|---|---|
 | Mail | Ordner auflisten, Mails suchen, Mail lesen, Anhang lesen | Entwurf speichern, markieren, verschieben | Senden (braucht SMTP), Löschen |
 | Nextcloud | Ordner auflisten, Dateien suchen, Datei lesen | Datei in KI-Ablage schreiben | Überschreiben, Löschen, Freigabelink erstellen |
-| GitHub | Repos auflisten, Code lesen, Issues/PRs lesen | Issue/Kommentar anlegen, Branch + PR erstellen | Mergen, auf `main` pushen, Löschen |
+| GitHub | Repos auflisten, Code lesen, Issues/PRs lesen | Issue anlegen, kommentieren, Branch + Entwurfs-PR anlegen, auf Branches außer dem Standard-Branch pushen, Issues/PRs bearbeiten, schließen und wieder öffnen | PR mergen, auf den Standard-Branch pushen, Branch löschen, Kommentar löschen |
 
-**Mitarbeiter-Ebene: Rechte pro Person auf Objekte** (bestätigt am 13.12.2026):
-- Pro Person und Objekt gibt es zwei Schalter: 👁 Lesen und ✏️ Schreiben.
+**Mitarbeiter-Ebene: Rechte pro Person auf Objekte** (bestätigt am 13.12.2026, ⚡ ergänzt am 13.12.2026):
+- Pro Person und Objekt gibt es drei Schalter: 👁 Lesen, ✏️ Schreiben und ⚡ Ausführen.
 - **Standardmäßig gesperrt:** Neue Personen und neue Objekte haben keinen Zugriff, bis ein Admin ihn gibt.
-- Schreiben setzt Lesen voraus. Ohne Lesen gibt es kein Schreiben.
-- Vergeben lässt sich nur, was die Quelle hergibt: Lesen nur bei freigegebener Einstufung (🟢 ⚪ 🟡), Schreiben nur bei einem Schreibziel.
+- Jede Stufe setzt die vorige voraus: Ohne Lesen kein Schreiben, ohne Schreiben kein Ausführen. Wer eine höhere Stufe einschaltet, schaltet die niedrigeren mit ein. Wer eine niedrigere ausschaltet, schaltet die höheren mit aus.
+- Vergeben lässt sich nur, was die Quelle hergibt: Lesen nur bei freigegebener Einstufung (🟢 ⚪ 🟡), Schreiben nur bei einem Schreibziel, Ausführen nur, wenn die Quelle es erlaubt.
 - Jede Änderung wirkt sofort auf alle MCPs der Person und steht einzeln im Log.
 - **Eigene Rechte:** Einschränken darf jeder Admin selbst. Erweitern tut ein anderer Admin. Gibt es keinen, ist das Recht sichtbar markiert und geloggt.
 
@@ -153,17 +153,53 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
 **Schreibziele:** Geschrieben wird nur an feste Orte:
 - Mail: Entwürfe-Ordner
 - Nextcloud: Ordner „KI-Ablage“
-- GitHub: Issues und PRs in freigegebenen Repos
+- GitHub: das Repo selbst, wenn es freigegeben (🟢 ⚪ 🟡), nicht verschwunden und nicht archiviert ist. Pull Requests nur, wenn der Standard-Branch geschützt ist.
+
+**✏️ und ⚡ bei GitHub** (bestätigt am 13.12.2026):
+- **Werkzeuge ✏️:**
+  - Issue anlegen (Titel und Text, ohne Labels, Zuständige, Meilenstein),
+  - Kommentar an ein Issue oder einen PR,
+  - Pull Request: legt in einem Schritt einen Branch `data-town/<kurzname>` vom Standard-Branch an, speichert die übergebenen Dateien als einen Commit und öffnet einen **Entwurfs-PR**,
+  - auf einen bestehenden Branch pushen, nie auf den Standard-Branch,
+  - Issue oder PR bearbeiten (Titel, Text), schließen und wieder öffnen.
+- **Werkzeuge ⚡:** PR mergen, auf den Standard-Branch pushen, Branch löschen, Kommentar löschen. Issues löschen kann eine GitHub App nicht, das bleibt beim Repo-Admin.
+- **Standard-Branch geschützt:** Das PR-Werkzeug lehnt ab, wenn der Standard-Branch weder Branch-Schutz noch Ruleset hat („Standard-Branch nicht geschützt“). Issues und Kommentare gehen trotzdem. Grund: Private Repos in einem kostenlosen persönlichen Konto lassen sich bei GitHub nicht schützen.
+- **Einstellung pro Quelle (globale Ebene):** „Nur lesen“ (Standard), „Lesen + Entwürfe“ oder „Lesen + Entwürfe + Ausführen“.
+  - Ab „Lesen + Entwürfe“ braucht die GitHub App zusätzlich `issues`, `pull_requests` und `contents` mit Schreibrecht. Neue Apps bekommen sie über das Manifest, für bestehende zeigt die App einen Hinweis mit Link: Rechte bei GitHub erweitern und die Installation bestätigen.
+  - ⚡ einschalten braucht eine zweite Person, wie die Freigabe eines MCP (siehe 3).
+  - Die Gesundheitsprüfung vergleicht mit der gewählten Einstellung. Eine Quelle auf „Nur lesen“ mit Schreibrechten bleibt 🔴 „Mehr Rechte als vorgesehen“.
+- **Token pro Aufruf:** Für jeden Aufruf holt data-town ein Token mit genau den nötigen Rechten, gültig nur für das eine Repo. Werkzeuge zum Lesen bekommen ein Token, das nur lesen kann.
+- **Grenze zwischen ✏️ und ⚡:** Branch und PR brauchen bei GitHub schon `contents` mit Schreibrecht, das technisch auch Pushes auf den Standard-Branch erlaubt. Die Grenze setzt deshalb data-town durch. Die zweite Sicherung liegt bei GitHub: Verlangt der Schutz des Standard-Branches ein Review, lehnt GitHub einen Merge durch die KI auch mit ⚡ ab.
+- **Erkennbar, wer es veranlasst hat:** Bei GitHub erscheint alles unter dem Namen der App. data-town hängt deshalb an jeden Text eine Fußzeile: „Über Data Town erstellt für ‹Anzeigename› · MCP ‹Name›“.
+- **Log:** Jeder Schreibvorgang steht mit Repo, Art und Kennung (Issue-Nummer, PR-Nummer, Branch) im Log, ohne Inhalt.
 
 **Grundregel Postfächer:**
 - Der MCP eines Mitarbeiters sieht nur dessen **eigenes Postfach**.
 - Gemeinsame Postfächer (info@, rechnung@) gibt der Admin gezielt frei.
 - Fremde persönliche Postfächer sind nie freigebbar.
 
-**Vorlagen pro MCP:**
-- **Nur lesen:** 👁 ohne „Anhang lesen“
-- **Lesen + Entwürfe:** 👁 + ✏️
-- **Benutzerdefiniert:** eigene Auswahl
+**MCP-Ebene** (bestätigt am 13.12.2026):
+- Ein MCP darf weniger als die Person, nie mehr. Er schränkt auf zwei Arten ein:
+  - **Vorlage (wie):** welche Aktionen er nutzt. Hat die Person ✏️ auf einem Repo, ihr MCP aber „Nur lesen“, schreibt er dort nicht.
+  - **Quellen (wo):** Standard ist „alle Quellen der Person“, wahlweise nur bestimmte Quellen.
+- Einzelne Objekte werden pro MCP **nicht** ausgewählt, das bleibt bei den Schaltern der Person. Kann bei Bedarf nachgerüstet werden.
+- **Vorlagen:**
+  - **Nur lesen:** 👁 ohne „Anhang lesen“
+  - **Lesen + Entwürfe:** 👁 + ✏️
+  - **Lesen + Entwürfe + Ausführen:** 👁 + ✏️ + ⚡
+  - **Benutzerdefiniert:** Häkchen pro Aktion aus dem Katalog, gruppiert nach Quelle und Stufe
+- **Ändern:**
+  - Einschränken darf jeder Admin sofort.
+  - Wer den eigenen MCP erweitert, braucht eine zweite Person, wie bei der Freigabe (siehe 3). Bis dahin gilt die bisherige Vorlage weiter.
+  - Ein MCP mit ⚡ braucht immer die Freigabe durch eine zweite Person, auch wenn ein Admin ihn für jemand anderen anlegt.
+  - Änderungen wirken beim nächsten Aufruf.
+- **Nur anbieten, was geht:** Ein Werkzeug zum Schreiben bekommt die KI nur, wenn alle drei Ebenen es erlauben und die Person auf mindestens einem Objekt ✏️ hat, bei ⚡ entsprechend ⚡. Bei jedem Aufruf wird das Objekt zusätzlich einzeln geprüft.
+- **Ansicht „effektive Rechte“:**
+  - Knopf „Rechte ansehen“ in jeder MCP-Zeile des Personen-Popups.
+  - Zeigt pro Objekt 👁 ✏️ ⚡. Bei jedem gesperrten Feld steht die Ebene, die sperrt: Einstufung, Quelle, Person, Vorlage, Not-Aus.
+  - Darunter die Werkzeuge, genau so, wie die KI sie sieht.
+  - Gerechnet wird mit derselben Funktion wie am MCP-Endpunkt, damit Anzeige und Wirklichkeit nie auseinanderlaufen.
+  - Sichtbar für Admins und Prüfer, für Mitarbeiter bei den eigenen MCPs.
 
 **Viele, verschachtelte und persönliche Objekte** (bestätigt am 13.12.2026):
 - **Viele:**
@@ -180,8 +216,8 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
   - Fremde persönliche Postfächer erscheinen dort nie. In der Gesamtansicht stehen sie nur gesammelt als Anzahl.
 
 **Zwei getrennte Hebel** (bestätigt am 13.12.2026):
-- **Was:** pro Person und Objekt die Schalter 👁 und ✏️ (Mitarbeiter-Ebene).
-- **Wie:** welche Aktionen innerhalb von 👁 und ✏️ erlaubt sind, regelt die Vorlage des MCP, z.B. „Nur lesen“ ohne „Anhang lesen“.
+- **Was:** pro Person und Objekt die Schalter 👁, ✏️ und ⚡ (Mitarbeiter-Ebene).
+- **Wie:** welche Aktionen innerhalb von 👁, ✏️ und ⚡ erlaubt sind, regelt die Vorlage des MCP, z.B. „Nur lesen“ ohne „Anhang lesen“.
 - Eine Auswahl einzelner Aktionen pro Objekt gibt es nicht. Bereiche sind immer echte Objekte der Quelle (Ordner, Postfächer, Repos), nie Aktionen wie „Anhänge“.
 
 ## 9. Regeln und Workflows
@@ -193,13 +229,28 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
 
 | Regel | Art | Standard-Aktion |
 |---|---|---|
-| Höchstens X Datensätze pro Abfrage | Sperre (vor der Abfrage) | blockieren |
+| Höchstens X Datensätze pro Abfrage | Sperre (vor der Abfrage) | kürzen |
 | Höchstens X Schreibvorgänge pro Stunde | Sperre | blockieren |
 | Zugriff nur zu Arbeitszeiten | Sperre | blockieren |
 | Ungewöhnlich viele Abfragen | Alarm (danach/regelmäßig) | E-Mail an Admin |
 | Viele Abfragen auf 🟡 Daten | Alarm | E-Mail + Aufgabe |
 | Mehrere fehlgeschlagene Logins | Alarm | E-Mail, MCP deaktivieren |
 | Quelle steht auf 🔴 | Alarm | E-Mail, ggf. SMS |
+
+**Sperrregeln** (bestätigt am 13.12.2026):
+- **Höchstens X Datensätze pro Abfrage: kürzen statt blockieren.**
+  - Vor der Abfrage wird der Parameter `limit` des Werkzeugs auf höchstens X gesetzt.
+  - Liefert die Quelle trotzdem mehr, gehen nur X Einträge an die KI, mit dem Hinweis „Gekürzt auf X von N Einträgen (Regel)“. Im Log steht „durch Regel gekürzt“.
+  - Grund: Eine Sperre nach der Abfrage hätte die Daten schon abgerufen und der KI gar nichts gegeben.
+- **Höchstens X Schreibvorgänge pro Stunde und MCP:**
+  - ✏️ und ⚡ zählen gemeinsam, über die letzten 60 Minuten aus dem Log.
+  - Ist die Grenze erreicht, wird blockiert. Die KI erfährt, ab wann es wieder geht.
+- **Zugriff nur zu Arbeitszeiten:**
+  - Wochentage und Uhrzeit (z.B. Mo–Fr 07:00–19:00) in der Zeitzone der Instanz, Standard Europe/Berlin.
+  - Außerhalb sind alle Aufrufe gesperrt, auch das Lesen. Feiertage kommen später.
+- **Ebenen:** Die globalen Werte gelten für alle. Pro MCP gibt es eine Abweichung, aber nur strenger (kleinere Grenzen, engere Zeiten). Es gilt der strengste Wert. Eine Stufe pro Mitarbeiter kommt bei Bedarf mit den Alarmregeln (M5).
+- **Einstellen:** auf der Seite „Regeln“ (siehe 14), die Abweichung pro MCP in seiner Zeile im Personen-Popup. Jede Änderung steht im Log. Eine zweite Person braucht es nicht, weil Prüfer jede Änderung sehen.
+- **Der KI wird der Grund genannt,** z.B. „außerhalb der Arbeitszeit“. Anders als bei gesperrten Objekten, deren Existenz verborgen bleibt, würde sie es sonst immer wieder versuchen.
 
 **Mögliche Aktionen:**
 - E-Mail
@@ -254,7 +305,24 @@ Die App ist das wertvollste System, weil sie alle Zugänge hält. Deshalb:
 - **Zweiter Faktor:** für Admins Pflicht, für alle anderen freiwillig (siehe 4).
 - **Schutz vor Passwort-Raten:** Sperre nach Fehlversuchen. Jeder Code aus der Authenticator-App gilt nur einmal.
 - **HTTPS:** Weil Passwörter über das Netz gehen, laufen Kundeninstanzen nur mit HTTPS.
-- **Not-Aus:** global, pro Quelle, pro Mitarbeiter.
+- **Not-Aus:** global, pro Quelle, pro Mitarbeiter (bestätigt am 13.12.2026):
+  - **Wirkung:**
+    - Global: Alle MCPs sind gestoppt.
+    - Pro Quelle: Ihre Werkzeuge werden nicht angeboten, Aufrufe abgelehnt. Synchronisierung und Gesundheitsprüfung pausieren, die App hat keinen Kontakt zur Quelle.
+    - Pro Mitarbeiter: Alle MCPs der Person sind gestoppt. Das Konto bleibt aktiv, anders als beim Deaktivieren.
+    - Pro MCP gibt es schon „Sperren“.
+  - **Sofort:** Geprüft wird bei jeder Anfrage direkt in der Datenbank, ohne Zwischenspeicher, vor den Rechten und ohne die Quelle zu fragen. Laufende Aufrufe dürfen enden. Die KI erfährt „Zugriff durch Not-Aus gestoppt“, ohne Namen. Im Log steht „blockiert: Not-Aus“.
+  - **Pausieren oder trennen:** Standard ist pausieren, die Verbindungen bleiben bestehen. Mit dem Häkchen „zusätzlich alle Verbindungen trennen“ werden alle Tokens im Geltungsbereich widerrufen, und die KI-Clients müssen sich neu verbinden.
+  - **Wer:**
+    - Auslösen darf jeder Admin, ohne zweite Person, Begründung freiwillig.
+    - Aufheben darf jeder Admin, mit Pflicht-Begründung. Eine zweite Person braucht es nicht, damit sich ein einzelner Admin nicht aussperrt.
+    - Prüfer sehen Zustand und Geschichte, lösen aber nichts aus.
+    - Auslösen und Aufheben stehen im Log, die Geschichte bleibt erhalten (wer, wann, Grund, wer aufgehoben hat).
+  - **Oberfläche:**
+    - Global: roter Knopf „Not-Aus“ in der Navigation für Admins, mit Bestätigung. Solange er aktiv ist, zeigt ein rotes Band in der ganzen App „Not-Aus aktiv seit … (‹Admin›)“ mit „Aufheben“. Alle Datenleitungen in der Stadt sind grau.
+    - Quelle: „Quelle stoppen“ im Quellen-Popup. Der Gebäude-Chip zeigt „gestoppt“, die Leitungen dorthin sind grau.
+    - Person: „Alle MCPs stoppen“ im Personen-Popup. Der Haus-Chip zeigt „gestoppt“.
+    - In der Ansicht „effektive Rechte“ erscheint der Not-Aus als sperrende Ebene.
 - **Ausfall:** Fällt die App aus, fallen alle MCPs aus. Also Backups der Konfigurationsdatenbank und eine Überwachung der App selbst.
 
 ## 12. Bereitstellung: eine Instanz pro Kunde
@@ -330,12 +398,14 @@ Leitlinie: so wenige Bausteine wie möglich, denn jeder Baustein muss in jeder K
 
 **Ablauf einer MCP-Anfrage:**
 1. Token prüfen.
-2. Effektive Rechte laden (global ∩ Mitarbeiter ∩ MCP). Sie werden zwischengespeichert und bei jeder Änderung verworfen.
-3. Sperrregeln anwenden.
-4. Connector mit dem Zugang aus dem Tresor ausführen.
-5. 🔴-Objekte und nicht freigegebene Objekte aus dem Ergebnis entfernen.
-6. Log-Eintrag schreiben.
-7. Antwort an den KI-Client.
+2. Not-Aus prüfen.
+3. Arbeitszeit prüfen.
+4. Effektive Rechte laden (global ∩ Mitarbeiter ∩ MCP). Sie werden zwischengespeichert und bei jeder Änderung verworfen.
+5. Schreiblimit prüfen, Menge (`limit`) begrenzen.
+6. Connector mit dem Zugang aus dem Tresor ausführen.
+7. 🔴-Objekte und nicht freigegebene Objekte aus dem Ergebnis entfernen, auf die erlaubte Menge kürzen.
+8. Log-Eintrag schreiben.
+9. Antwort an den KI-Client.
 
 Die Alarmregeln wertet der Worker danach asynchron aus.
 
@@ -365,10 +435,15 @@ TLS, Domain und tägliche Datenbank-Backups übernimmt Coolify.
 
 Grundlage ist das UI-Konzept „Datenstadt“ (Konzept 6). Datenquellen erscheinen als Bürogebäude in einer isometrischen Mini-Stadt, Personen als Wohnhäuser. Wählt man eine Person, zeigen Datenleitungen zu den Gebäuden, auf die sie zugreifen darf: durchgezogen mit ✏️, gestrichelt bei nur 👁. Details stehen in Popups über der Karte. Bestätigte Festlegungen:
 
-- **Rechte, Einstufung und Objekte:** wie in den Abschnitten 7 und 8 festgelegt (eine Stufe pro Objekt, Schalter 👁/✏️ pro Person und Objekt, Aktionen über die Vorlage des MCP).
+- **Rechte, Einstufung und Objekte:** wie in den Abschnitten 7 und 8 festgelegt (eine Stufe pro Objekt, Schalter 👁/✏️/⚡ pro Person und Objekt, Aktionen über die Vorlage des MCP).
+- **Schalter 👁 ✏️ ⚡** (bestätigt am 13.12.2026):
+  - Sie stehen im Quellen-Popup und im Personen-Popup nebeneinander, pro Person und Objekt.
+  - Drei Zustände: **nicht möglich** (gestrichelt, ausgegraut, ein Tooltip nennt den Grund, z.B. „Quelle nur lesend“ oder „archiviert“), **aus** (grauer Rahmen ohne Füllung), **an** (indigo gefüllt mit Haken). So sind aus und an klar zu unterscheiden.
+  - Die Datenleitung ist durchgezogen, sobald die Person bei der Quelle mindestens ein ✏️ hat.
+  - Eigene Rechte erweitert ein anderer Admin, wie bei 👁 (siehe 8).
 - **MCPs** (bestätigt am 13.12.2026):
   - Sie stehen im Personen-Popup als zweiter Reiter „MCPs“ neben „Quellen“.
-  - Pro MCP gibt es eine Zeile mit Name, Vorlage, Status und Verbindungsadresse zum Kopieren, dazu die verbundenen Clients mit „Trennen“.
+  - Pro MCP gibt es eine Zeile mit Name, Vorlage, Status und Verbindungsadresse zum Kopieren, dazu die verbundenen Clients mit „Trennen“ und den Knopf „Rechte ansehen“ (siehe 8, MCP-Ebene).
   - Die Freigabe durch eine zweite Person geschieht dort, angelegt wird ein MCP ebenfalls dort.
   - In der Stadt zeigt der Haus-Chip die Zahl der aktiven Verbindungen und einen Punkt, wenn ein MCP auf Freigabe wartet.
   - Die Datenleitungen zeigen die Rechte der Person, nicht einzelne MCPs.
@@ -388,6 +463,7 @@ Grundlage ist das UI-Konzept „Datenstadt“ (Konzept 6). Datenquellen erschein
   | Stadtplan | alles bedienbar | alles sichtbar, Schalter gesperrt | nur das eigene Haus und die eigenen Rechte |
   | Einstufung (Liste aller Objekte, ⬜ zuerst, mehrere auf einmal) | bedienbar | lesen | – |
   | Nutzer | bedienbar | – | – |
+  | Regeln (Sperrregeln, ab M5 auch Alarmregeln) | bedienbar | lesen | – |
   | Protokoll (mit Filter „MCP“) | ✓ | ✓ | – (eigenes Log ab M6) |
   | Bewohner (Personenliste) | ✓ | ✓ | – |
   | Konto (Fuß: Mein Konto, Abmelden) | ✓ | ✓ | ✓ |
@@ -404,13 +480,13 @@ Grundlage ist das UI-Konzept „Datenstadt“ (Konzept 6). Datenquellen erschein
 
 **v1:**
 - Quellen: Mailserver (IMAP), Nextcloud, GitHub
-- Aktionen: 👁 und ✏️, ⚡ gesperrt
+- Aktionen: 👁 und ✏️; ⚡ standardmäßig gesperrt und pro Quelle freischaltbar, zuerst bei GitHub
 - Regeln: fester Katalog
 - Benachrichtigung per E-Mail und SMS
 - Rollen: Admin, Prüfer, Mitarbeiter
 
 **Später:**
-- ⚡-Aktionen (z.B. Senden über SMTP)
+- weitere ⚡-Aktionen (z.B. Senden über SMTP)
 - weitere Quellen: WordPress, Gmail, MS Teams
 - eigene Regeln
 - Anbindung externer Ticketsysteme
@@ -419,4 +495,4 @@ Grundlage ist das UI-Konzept „Datenstadt“ (Konzept 6). Datenquellen erschein
 
 ## 16. Offene Punkte
 
-Keine. Alle Grundsatzentscheidungen sind bestätigt. Die Reihenfolge der Umsetzung steht in [UMSETZUNG.md](UMSETZUNG.md).
+Keine. Die Einzelfragen zu M3 sind am 13.12.2026 bestätigt: ✏️ und ⚡ bei GitHub und die MCP-Ebene (siehe 8), die Sperrregeln (siehe 9), der Not-Aus (siehe 11). Die Reihenfolge der Umsetzung steht in [UMSETZUNG.md](UMSETZUNG.md).

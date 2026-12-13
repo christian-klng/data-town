@@ -1,9 +1,13 @@
-import { ActionIcon, Badge, Button, CopyButton, Group, Menu, Select, Text, TextInput, Tooltip } from "@mantine/core";
-import { IconCheck, IconChevronRight, IconCopy, IconDots, IconPlus, IconX } from "@tabler/icons-react";
+import { ActionIcon, Alert, Badge, Button, CopyButton, Group, Menu, Text, Tooltip } from "@mantine/core";
+import { IconCheck, IconChevronRight, IconCopy, IconDots, IconEye, IconPlayerStop, IconPlus, IconX } from "@tabler/icons-react";
 import { useState } from "react";
-import { formatRelative, type CitySource, type Grant, type Mcp, type Resident, type Role } from "../api";
+import { formatRelative, grantLevel, type ActionLevel, type City, type CitySource, type Grant, type Mcp, type Resident, type Role } from "../api";
+import { EndStopModal, StartStopModal } from "../components/StopDialogs";
 import { sourceIcon, type Access } from "./CityMap";
-import { AccessBar, ClassDots, type ToggleState } from "./parts";
+import { EffectiveRightsModal } from "./EffectiveRightsModal";
+import { McpEditor, type McpEditorValue } from "./McpEditor";
+import { AccessBar, ClassDots, effectiveState, type ToggleState } from "./parts";
+import { describeHours } from "./rules";
 
 export interface PersonPopupProps {
   person: Resident;
@@ -12,7 +16,7 @@ export interface PersonPopupProps {
   access: Map<string, Access>;
   selectedSourceId: string | null;
   viewer: { id: string; role: Role };
-  templates: Record<string, string>;
+  city: Pick<City, "templates" | "catalog" | "sources">;
   tab: "sources" | "mcps";
   busy: boolean;
   /** Ein Quellen-Popup ist rechts offen: Platz lassen. */
@@ -20,11 +24,15 @@ export interface PersonPopupProps {
   onTab: (tab: "sources" | "mcps") => void;
   onClose: () => void;
   onPickSource: (id: string) => void;
-  onCreateMcp: (name: string, template: string) => Promise<boolean>;
+  onCreateMcp: (value: McpEditorValue) => Promise<boolean>;
+  onUpdateMcp: (mcp: Mcp, value: McpEditorValue) => Promise<boolean>;
   onApprove: (mcp: Mcp) => void;
+  onDiscardChange: (mcp: Mcp) => void;
   onSetStatus: (mcp: Mcp, status: "active" | "disabled") => void;
   onDeleteMcp: (mcp: Mcp) => void;
   onRevoke: (connectionId: string, own: boolean) => void;
+  onStop: (reason: string, revokeConnections: boolean) => Promise<boolean>;
+  onEndStop: (stopId: string, reason: string) => Promise<boolean>;
 }
 
 const STATUS = {
@@ -35,7 +43,10 @@ const STATUS = {
 
 export function PersonPopup(props: PersonPopupProps) {
   const { person, sources, grants, access, viewer, tab } = props;
-  const pending = person.mcps.filter((mcp) => mcp.status === "pending").length;
+  const pending = person.mcps.filter((mcp) => mcp.status === "pending" || mcp.pendingChange).length;
+  const isAdmin = viewer.role === "admin";
+  const [stopping, setStopping] = useState(false);
+  const [ending, setEnding] = useState(false);
 
   return (
     <section className={`dt-popup person${props.beside ? " beside" : ""}`} aria-label={`Zugriff von ${person.name}`}>
@@ -48,6 +59,11 @@ export function PersonPopup(props: PersonPopupProps) {
           {person.roleLabel}
           {!person.active && " · deaktiviert"}
         </span>
+        {person.stop && (
+          <Badge color="red" variant="filled" size="sm">
+            gestoppt
+          </Badge>
+        )}
         <div className="dt-tabs" role="tablist" aria-label="Ansicht">
           <button type="button" role="tab" aria-selected={tab === "sources"} onClick={() => props.onTab("sources")}>
             Quellen
@@ -57,13 +73,59 @@ export function PersonPopup(props: PersonPopupProps) {
             {pending > 0 && <span className="dt-pending-dot" style={{ display: "inline-block", marginLeft: 6, verticalAlign: 1 }} />}
           </button>
         </div>
+        {isAdmin && !person.stop && (
+          <Menu position="bottom-end" shadow="xl">
+            <Menu.Target>
+              <button type="button" className="dt-close" aria-label={`Weitere Aktionen für ${person.name}`}>
+                <IconDots size={15} />
+              </button>
+            </Menu.Target>
+            <Menu.Dropdown>
+              <Menu.Item color="red" leftSection={<IconPlayerStop size={14} />} onClick={() => setStopping(true)}>
+                Alle MCPs stoppen
+              </Menu.Item>
+            </Menu.Dropdown>
+          </Menu>
+        )}
         {viewer.role !== "mitarbeiter" && (
-          <button type="button" className="dt-close" aria-label="Schließen" onClick={props.onClose}>
+          <button type="button" className="dt-close" aria-label="Schließen" onClick={props.onClose} style={isAdmin && !person.stop ? { marginLeft: 0 } : undefined}>
             <IconX size={15} />
           </button>
         )}
       </div>
+      {person.stop && (
+        <Alert color="red" variant="light" radius={0} p="sm" title="Not-Aus: alle MCPs gestoppt">
+          <Text size="sm">
+            Seit {formatRelative(person.stop.startedAt)} ({person.stop.startedByLabel}){person.stop.reason ? `: ${person.stop.reason}` : ""}. Das Konto bleibt aktiv,
+            jeder Aufruf einer KI wird abgelehnt.
+          </Text>
+          {isAdmin && (
+            <Button size="xs" mt="xs" variant="white" color="red" onClick={() => setEnding(true)}>
+              Aufheben
+            </Button>
+          )}
+        </Alert>
+      )}
       <div className="dt-person-body">{tab === "sources" ? sourcesTab() : <McpsTab {...props} />}</div>
+
+      <StartStopModal
+        opened={stopping}
+        title={`Alle MCPs von ${person.name} stoppen?`}
+        description="Jeder Aufruf einer KI für diese Person wird abgelehnt, laufende Aufrufe dürfen enden. Das Konto bleibt aktiv."
+        allowRevoke
+        busy={props.busy}
+        onClose={() => setStopping(false)}
+        onConfirm={async (reason, revoke) => (await props.onStop(reason, revoke)) && setStopping(false)}
+      />
+      {person.stop && (
+        <EndStopModal
+          opened={ending}
+          title={`Not-Aus für ${person.name} aufheben`}
+          busy={props.busy}
+          onClose={() => setEnding(false)}
+          onConfirm={async (reason) => (await props.onEndStop(person.stop!.id, reason)) && setEnding(false)}
+        />
+      )}
     </section>
   );
 
@@ -83,11 +145,13 @@ export function PersonPopup(props: PersonPopupProps) {
           <span>Klassen</span>
           <span>Lesen</span>
           <span>Schreiben</span>
+          <span>Ausführen</span>
           <span />
         </div>
         {sources.map((source) => {
-          const readStates: ToggleState[] = source.objects.filter((o) => !o.missing).map((o) => (grants.get(o.id)?.read && o.canRead ? "on" : o.canRead ? "off" : "na"));
-          const writeStates: ToggleState[] = source.objects.filter((o) => !o.missing).map((o) => (grants.get(o.id)?.write && o.canWrite ? "on" : o.canWrite ? "off" : "na"));
+          // Übersicht: „an“ nur, wo das Recht auch wirkt.
+          const present = source.objects.filter((o) => !o.missing);
+          const column = (level: ActionLevel): ToggleState[] => present.map((o) => effectiveState(o, grantLevel(grants.get(o.id)), level));
           const none = access.get(source.id) === "none";
           return (
             <button
@@ -102,13 +166,19 @@ export function PersonPopup(props: PersonPopupProps) {
                   {sourceIcon(source.kind, 13)}
                 </span>
                 <span className="dt-ellipsis">{source.name}</span>
+                {source.stop && (
+                  <Badge color="red" variant="light" size="xs">
+                    gestoppt
+                  </Badge>
+                )}
               </span>
               <span className="dt-ellipsis" style={{ color: "var(--dt-muted)" }}>
                 {source.connection}
               </span>
               <ClassDots objects={source.objects} />
-              <AccessBar states={readStates} />
-              <AccessBar states={writeStates} />
+              <AccessBar states={column("read")} />
+              <AccessBar states={column("draft")} />
+              <AccessBar states={column("execute")} />
               <IconChevronRight size={14} color="var(--dt-faint)" />
             </button>
           );
@@ -118,136 +188,184 @@ export function PersonPopup(props: PersonPopupProps) {
   }
 }
 
+function rulesSummary(mcp: Mcp): string | null {
+  const parts: string[] = [];
+  if (mcp.maxRecords !== null) parts.push(`höchstens ${mcp.maxRecords} Datensätze`);
+  if (mcp.maxWritesPerHour !== null) parts.push(`höchstens ${mcp.maxWritesPerHour} Schreibvorgänge pro Stunde`);
+  if (mcp.workingHours) parts.push(describeHours(mcp.workingHours));
+  return parts.length ? parts.join(", ") : null;
+}
+
 function McpsTab(props: PersonPopupProps) {
-  const { person, viewer } = props;
+  const { person, viewer, city } = props;
   const isAdmin = viewer.role === "admin";
   const own = person.id === viewer.id;
-  const [name, setName] = useState("");
-  const [template, setTemplate] = useState(Object.keys(props.templates)[0] ?? "read_only");
   const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [viewing, setViewing] = useState<string | null>(null);
+  const sourceName = (id: string) => city.sources.find((source) => source.id === id)?.name ?? "unbekannte Quelle";
 
   return (
     <div>
       {person.mcps.length === 0 && !creating && (
         <Text size="sm" c="dimmed" px={20} py="md">
           {own ? "Für Sie ist noch kein MCP eingerichtet." : "Noch kein MCP eingerichtet."} Ein MCP ist der Zugang, über den ein KI-Werkzeug wie Claude oder ChatGPT
-          die freigegebenen Daten lesen darf.
+          die freigegebenen Daten nutzen darf.
         </Text>
       )}
-      {person.mcps.map((mcp) => (
-        <div key={mcp.id} className="dt-mcp">
-          <Group gap="sm" wrap="nowrap">
-            <span style={{ fontWeight: 600 }}>{mcp.name}</span>
-            <Badge variant="light" color="gray" size="sm">
-              {mcp.templateLabel}
-            </Badge>
-            <Badge variant="light" color={STATUS[mcp.status].color} size="sm">
-              {STATUS[mcp.status].label}
-            </Badge>
-            {mcp.status === "active" && mcp.approvedWithoutSecondPerson && (
-              <Tooltip label="Es gab keine zweite Person, die hätte freigeben können." withArrow>
-                <Badge variant="outline" color="orange" size="sm">
-                  ohne zweite Person
-                </Badge>
-              </Tooltip>
-            )}
-            <span style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
-              {mcp.status === "pending" && (viewer.role === "admin" || viewer.role === "pruefer") && !own && (
-                <Button size="compact-sm" onClick={() => props.onApprove(mcp)} loading={props.busy}>
-                  Freigeben
+      {person.mcps.map((mcp) => {
+        const rules = rulesSummary(mcp);
+        if (editing === mcp.id) {
+          return (
+            <div key={mcp.id} className="dt-mcp">
+              <Text fw={600}>{mcp.name}: Zugriff ändern</Text>
+              <McpEditor
+                initial={{
+                  name: mcp.name,
+                  scope: { template: mcp.template, customActions: mcp.customActions, sourceIds: mcp.sourceIds },
+                  rules: { maxRecords: mcp.maxRecords, maxWritesPerHour: mcp.maxWritesPerHour, workingHours: mcp.workingHours },
+                }}
+                city={city}
+                withName={false}
+                withRules
+                submitLabel="Speichern"
+                busy={props.busy}
+                onCancel={() => setEditing(null)}
+                onSubmit={async (value) => (await props.onUpdateMcp(mcp, value)) && setEditing(null)}
+              />
+            </div>
+          );
+        }
+        return (
+          <div key={mcp.id} className="dt-mcp">
+            <Group gap="sm" wrap="nowrap">
+              <span style={{ fontWeight: 600 }}>{mcp.name}</span>
+              <Badge variant="light" color="gray" size="sm">
+                {mcp.templateLabel}
+              </Badge>
+              <Badge variant="light" color={STATUS[mcp.status].color} size="sm">
+                {STATUS[mcp.status].label}
+              </Badge>
+              {mcp.status === "active" && mcp.approvedWithoutSecondPerson && (
+                <Tooltip label="Es gab keine zweite Person, die hätte freigeben können." withArrow>
+                  <Badge variant="outline" color="orange" size="sm">
+                    ohne zweite Person
+                  </Badge>
+                </Tooltip>
+              )}
+              <span style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
+                <Button size="compact-sm" variant="subtle" leftSection={<IconEye size={14} />} onClick={() => setViewing(mcp.id)}>
+                  Rechte ansehen
                 </Button>
-              )}
-              {isAdmin && (
-                <Menu position="bottom-end" shadow="xl">
-                  <Menu.Target>
-                    <ActionIcon variant="subtle" color="gray" aria-label={`Aktionen für ${mcp.name}`}>
-                      <IconDots size={15} />
-                    </ActionIcon>
-                  </Menu.Target>
-                  <Menu.Dropdown>
-                    {mcp.status === "disabled" ? (
-                      <Menu.Item onClick={() => props.onSetStatus(mcp, "active")}>Wieder aktivieren</Menu.Item>
-                    ) : (
-                      <Menu.Item onClick={() => props.onSetStatus(mcp, "disabled")}>Sperren (trennt alle Verbindungen)</Menu.Item>
-                    )}
-                    <Menu.Item color="red" onClick={() => props.onDeleteMcp(mcp)}>
-                      Löschen
-                    </Menu.Item>
-                  </Menu.Dropdown>
-                </Menu>
-              )}
-            </span>
-          </Group>
-          {mcp.status === "active" && (
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <span style={{ color: "var(--dt-muted)", width: 96, flexShrink: 0 }}>Adresse</span>
-              <div className="dt-url" style={{ flex: 1 }}>
-                <span>{mcp.url}</span>
-                <CopyButton value={mcp.url}>
-                  {({ copied, copy }) => (
-                    <Button size="compact-xs" variant={copied ? "light" : "subtle"} onClick={copy} leftSection={copied ? <IconCheck size={12} /> : <IconCopy size={12} />}>
-                      {copied ? "Kopiert" : "Kopieren"}
+                {(mcp.status === "pending" || mcp.pendingChange) &&
+                  (viewer.role === "admin" || viewer.role === "pruefer") &&
+                  !own &&
+                  mcp.pendingChangeBy !== viewer.id && (
+                    <Button size="compact-sm" onClick={() => props.onApprove(mcp)} loading={props.busy}>
+                      Freigeben
                     </Button>
                   )}
-                </CopyButton>
+                {isAdmin && (
+                  <Menu position="bottom-end" shadow="xl">
+                    <Menu.Target>
+                      <ActionIcon variant="subtle" color="gray" aria-label={`Aktionen für ${mcp.name}`}>
+                        <IconDots size={15} />
+                      </ActionIcon>
+                    </Menu.Target>
+                    <Menu.Dropdown>
+                      <Menu.Item onClick={() => setEditing(mcp.id)}>Zugriff ändern</Menu.Item>
+                      {mcp.status === "disabled" ? (
+                        <Menu.Item onClick={() => props.onSetStatus(mcp, "active")}>Wieder aktivieren</Menu.Item>
+                      ) : (
+                        <Menu.Item onClick={() => props.onSetStatus(mcp, "disabled")}>Sperren (trennt alle Verbindungen)</Menu.Item>
+                      )}
+                      <Menu.Item color="red" onClick={() => props.onDeleteMcp(mcp)}>
+                        Löschen
+                      </Menu.Item>
+                    </Menu.Dropdown>
+                  </Menu>
+                )}
+              </span>
+            </Group>
+            {mcp.pendingChange && (
+              <Alert variant="light" color="orange" p="xs">
+                <Text size="sm">
+                  {mcp.pendingChangeByLabel ?? "Ein Admin"} möchte die Vorlage auf „{mcp.pendingTemplateLabel}“ erweitern
+                  {mcp.pendingChange.sourceIds ? ` (Quellen: ${mcp.pendingChange.sourceIds.map(sourceName).join(", ")})` : ""}. Eine zweite Person gibt das frei,
+                  bis dahin gilt „{mcp.templateLabel}“.
+                </Text>
+                {isAdmin && (
+                  <Button size="compact-xs" variant="default" mt={6} onClick={() => props.onDiscardChange(mcp)} loading={props.busy}>
+                    Verwerfen
+                  </Button>
+                )}
+              </Alert>
+            )}
+            {mcp.status === "active" && (
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span style={{ color: "var(--dt-muted)", width: 96, flexShrink: 0 }}>Adresse</span>
+                <div className="dt-url" style={{ flex: 1 }}>
+                  <span>{mcp.url}</span>
+                  <CopyButton value={mcp.url}>
+                    {({ copied, copy }) => (
+                      <Button size="compact-xs" variant={copied ? "light" : "subtle"} onClick={copy} leftSection={copied ? <IconCheck size={12} /> : <IconCopy size={12} />}>
+                        {copied ? "Kopiert" : "Kopieren"}
+                      </Button>
+                    )}
+                  </CopyButton>
+                </div>
+              </div>
+            )}
+            {mcp.status === "pending" && (
+              <Text size="sm" c="dimmed">
+                {own
+                  ? "Eine zweite Person (ein anderer Admin) muss diesen MCP freigeben, bevor er sich verbinden lässt."
+                  : "Wartet auf die Freigabe durch eine zweite Person."}
+              </Text>
+            )}
+            {(mcp.sourceIds || rules) && (
+              <div style={{ display: "flex", gap: 8 }}>
+                <span style={{ color: "var(--dt-muted)", width: 96, flexShrink: 0 }}>Grenzen</span>
+                <span style={{ color: "var(--dt-text-2)" }}>
+                  {[mcp.sourceIds ? `nur ${mcp.sourceIds.map(sourceName).join(", ")}` : null, rules].filter(Boolean).join(" · ")}
+                </span>
+              </div>
+            )}
+            <div style={{ display: "flex", gap: 8 }}>
+              <span style={{ color: "var(--dt-muted)", width: 96, flexShrink: 0 }}>Verbindungen</span>
+              <div style={{ display: "flex", flexDirection: "column", gap: 4, flex: 1 }}>
+                {mcp.connectionList.length === 0 && <span style={{ color: "var(--dt-muted)" }}>keine</span>}
+                {mcp.connectionList.map((connection) => (
+                  <div key={connection.id} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <span style={{ fontWeight: 500 }}>{connection.clientName ?? "Unbekanntes Werkzeug"}</span>
+                    <span style={{ color: "var(--dt-muted)" }}>zuletzt {formatRelative(connection.lastUsedAt ?? connection.createdAt)}</span>
+                    {(isAdmin || own) && (
+                      <Button size="compact-xs" variant="subtle" color="red" ml="auto" onClick={() => props.onRevoke(connection.id, own)}>
+                        Trennen
+                      </Button>
+                    )}
+                  </div>
+                ))}
               </div>
             </div>
-          )}
-          {mcp.status === "pending" && (
-            <Text size="sm" c="dimmed">
-              {own
-                ? "Eine zweite Person (ein anderer Admin) muss diesen MCP freigeben, bevor er sich verbinden lässt."
-                : "Wartet auf die Freigabe durch eine zweite Person."}
-            </Text>
-          )}
-          <div style={{ display: "flex", gap: 8 }}>
-            <span style={{ color: "var(--dt-muted)", width: 96, flexShrink: 0 }}>Verbindungen</span>
-            <div style={{ display: "flex", flexDirection: "column", gap: 4, flex: 1 }}>
-              {mcp.connectionList.length === 0 && <span style={{ color: "var(--dt-muted)" }}>keine</span>}
-              {mcp.connectionList.map((connection) => (
-                <div key={connection.id} style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <span style={{ fontWeight: 500 }}>{connection.clientName ?? "Unbekanntes Werkzeug"}</span>
-                  <span style={{ color: "var(--dt-muted)" }}>zuletzt {formatRelative(connection.lastUsedAt ?? connection.createdAt)}</span>
-                  {(isAdmin || own) && (
-                    <Button size="compact-xs" variant="subtle" color="red" ml="auto" onClick={() => props.onRevoke(connection.id, own)}>
-                      Trennen
-                    </Button>
-                  )}
-                </div>
-              ))}
-            </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
       {isAdmin &&
         (creating ? (
-          <form
-            className="dt-mcp"
-            style={{ flexDirection: "row", alignItems: "flex-end" }}
-            onSubmit={async (event) => {
-              event.preventDefault();
-              if (await props.onCreateMcp(name, template)) {
-                setName("");
-                setCreating(false);
-              }
-            }}
-          >
-            <TextInput label="Name" placeholder="z.B. Claude Desktop" value={name} onChange={(event) => setName(event.currentTarget.value)} required autoFocus style={{ flex: 1 }} />
-            <Select
-              label="Vorlage"
-              data={Object.entries(props.templates).map(([value, label]) => ({ value, label }))}
-              value={template}
-              onChange={(value) => value && setTemplate(value)}
-              allowDeselect={false}
-              w={160}
+          <div className="dt-mcp">
+            <Text fw={600}>Neuer MCP</Text>
+            <McpEditor
+              initial={{ name: "", scope: { template: "read_only", customActions: [], sourceIds: null }, rules: { maxRecords: null, maxWritesPerHour: null, workingHours: null } }}
+              city={city}
+              withName
+              withRules={false}
+              submitLabel="Anlegen"
+              busy={props.busy}
+              onCancel={() => setCreating(false)}
+              onSubmit={async (value) => (await props.onCreateMcp(value)) && setCreating(false)}
             />
-            <Button type="submit" loading={props.busy}>
-              Anlegen
-            </Button>
-            <Button variant="default" onClick={() => setCreating(false)}>
-              Abbrechen
-            </Button>
-          </form>
+          </div>
         ) : (
           <div style={{ padding: "10px 14px" }}>
             <Button variant="subtle" size="compact-sm" leftSection={<IconPlus size={14} />} onClick={() => setCreating(true)} disabled={!person.active}>
@@ -255,6 +373,7 @@ function McpsTab(props: PersonPopupProps) {
             </Button>
           </div>
         ))}
+      <EffectiveRightsModal mcpId={viewing} onClose={() => setViewing(null)} />
     </div>
   );
 }

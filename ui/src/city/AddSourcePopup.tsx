@@ -1,16 +1,19 @@
-import { Alert, Anchor, Button, Stack, Text, Textarea, TextInput } from "@mantine/core";
+import { Alert, Anchor, Button, SegmentedControl, Stack, Text, Textarea, TextInput } from "@mantine/core";
 import { IconBrandGithub, IconX } from "@tabler/icons-react";
 import { useState } from "react";
 import { api, ApiError } from "../api";
 
 /**
- * Assistent „Quelle anbinden“ im Popup. In M2 gibt es nur GitHub.
+ * Assistent „Quelle anbinden“ im Popup. Bisher gibt es nur GitHub.
+ * Die Einstellung (Nur lesen oder Lesen + Entwürfe) bestimmt die Rechte, die die App bei GitHub verlangt.
+ * ⚡ Ausführen wird erst danach im Quellen-Popup freigeschaltet, mit einer zweiten Person.
  * Weg 1: App per Manifest bei GitHub anlegen lassen (GitHub leitet danach zurück, dann App installieren).
  * Weg 2: Eine vorhandene App mit App-ID und privatem Schlüssel eintragen.
  */
 export function AddSourcePopup({ onClose, onCreated }: { onClose: () => void; onCreated: (sourceId: string) => void }) {
   const [mode, setMode] = useState<"manifest" | "manual">("manifest");
   const [name, setName] = useState("GitHub");
+  const [accessLevel, setAccessLevel] = useState<"read" | "draft">("read");
   const [organization, setOrganization] = useState("");
   const [appId, setAppId] = useState("");
   const [privateKey, setPrivateKey] = useState("");
@@ -24,6 +27,7 @@ export function AddSourcePopup({ onClose, onCreated }: { onClose: () => void; on
     try {
       const { action, manifest } = await api.post<{ action: string; manifest: string }>("/api/admin/sources/github/manifest", {
         name,
+        accessLevel,
         organization: organization.trim() || undefined,
       });
       // GitHub erwartet das Manifest als Formular-POST.
@@ -48,7 +52,7 @@ export function AddSourcePopup({ onClose, onCreated }: { onClose: () => void; on
     setBusy(true);
     setError(null);
     try {
-      const { source } = await api.post<{ source: { id: string } }>("/api/admin/sources/github", { name, appId, privateKey });
+      const { source } = await api.post<{ source: { id: string } }>("/api/admin/sources/github", { name, appId, privateKey, accessLevel });
       onCreated(source.id);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : String(err));
@@ -71,7 +75,7 @@ export function AddSourcePopup({ onClose, onCreated }: { onClose: () => void; on
 
       <div className="dt-props">
         <span className="label">Typ</span>
-        <span>GitHub (nur lesen)</span>
+        <span>GitHub</span>
         <span className="label">Zugang</span>
         <span>eigene GitHub App</span>
       </div>
@@ -81,6 +85,27 @@ export function AddSourcePopup({ onClose, onCreated }: { onClose: () => void; on
           {error}
         </Alert>
       )}
+
+      <div>
+        <Text size="sm" fw={500} mb={4}>
+          Einstellung
+        </Text>
+        <SegmentedControl
+          fullWidth
+          size="xs"
+          value={accessLevel}
+          onChange={(value) => setAccessLevel(value as "read" | "draft")}
+          data={[
+            { value: "read", label: "Nur lesen" },
+            { value: "draft", label: "Lesen + Entwürfe" },
+          ]}
+        />
+        <Text size="xs" c="dimmed" mt={4}>
+          {accessLevel === "read"
+            ? "Die KI kann Code, Issues und Pull Requests lesen."
+            : "Zusätzlich Issues anlegen, kommentieren und Entwurfs-PRs öffnen. Die App braucht dafür bei GitHub Schreibrechte."}
+        </Text>
+      </div>
 
       {mode === "manifest" ? (
         <form onSubmit={startManifest}>
@@ -94,7 +119,8 @@ export function AddSourcePopup({ onClose, onCreated }: { onClose: () => void; on
               onChange={(event) => setOrganization(event.currentTarget.value)}
             />
             <Text size="xs" c="dimmed">
-              GitHub legt eine App an, die nur lesen darf (Inhalte, Issues, Pull Requests). Danach installieren Sie sie und wählen die Repositories aus.
+              GitHub legt eine App mit genau diesen Rechten an (Inhalte, Issues, Pull Requests{accessLevel === "read" ? ", nur lesen" : ", lesen und schreiben"}).
+              Danach installieren Sie sie und wählen die Repositories aus.
             </Text>
             <Button type="submit" loading={busy} leftSection={<IconBrandGithub size={15} />}>
               Bei GitHub anlegen

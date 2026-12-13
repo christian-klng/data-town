@@ -141,6 +141,27 @@ export interface CityObject {
   missing: boolean;
   canRead: boolean;
   canWrite: boolean;
+  canExecute: boolean;
+  readReason: string | null;
+  writeReason: string | null;
+  executeReason: string | null;
+}
+
+/** Stufen einer Aktion: 👁 Lesen, ✏️ Schreiben (Entwurf), ⚡ Ausführen. */
+export type ActionLevel = "read" | "draft" | "execute";
+export const LEVEL_LABELS: Record<ActionLevel, string> = { read: "👁 Lesen", draft: "✏️ Schreiben", execute: "⚡ Ausführen" };
+export const ACCESS_LABELS: Record<ActionLevel, string> = {
+  read: "Nur lesen",
+  draft: "Lesen + Entwürfe",
+  execute: "Lesen + Entwürfe + Ausführen",
+};
+
+/** Ein aktiver Not-Aus, wie die Stadt ihn zeigt. */
+export interface StopView {
+  id: string;
+  startedAt: string;
+  startedByLabel: string;
+  reason: string | null;
 }
 
 export interface CitySource {
@@ -156,6 +177,13 @@ export interface CitySource {
   unclassifiedCount?: number;
   missingCount?: number;
   installUrl?: string | null;
+  accessLevel: ActionLevel;
+  stop: StopView | null;
+  permissionsUrl?: string | null;
+  pendingAccessLevel?: ActionLevel | null;
+  pendingAccessRequestedBy?: string | null;
+  pendingAccessRequestedByLabel?: string | null;
+  accessWithoutSecondPerson?: boolean;
   objects: CityObject[];
 }
 
@@ -169,13 +197,37 @@ export interface Connection {
 
 export type McpStatus = "pending" | "active" | "disabled";
 
+export type McpTemplate = "read_only" | "read_draft" | "read_draft_execute" | "custom";
+
+export interface WorkingHours {
+  days: number[];
+  start: string;
+  end: string;
+}
+
+export interface McpScope {
+  template: McpTemplate;
+  customActions: string[];
+  /** null = alle Quellen der Person. */
+  sourceIds: string[] | null;
+}
+
 export interface Mcp {
   id: string;
   userId: string;
   userLabel: string;
   name: string;
-  template: string;
+  template: McpTemplate;
   templateLabel: string;
+  customActions: string[];
+  sourceIds: string[] | null;
+  pendingChange: McpScope | null;
+  pendingChangeBy: string | null;
+  pendingChangeByLabel: string | null;
+  pendingTemplateLabel: string | null;
+  maxRecords: number | null;
+  maxWritesPerHour: number | null;
+  workingHours: WorkingHours | null;
   status: McpStatus;
   createdAt: string;
   approvedAt: string | null;
@@ -195,6 +247,7 @@ export interface Resident {
   role: Role;
   roleLabel: string;
   active: boolean;
+  stop: StopView | null;
   mcps: Mcp[];
 }
 
@@ -203,6 +256,7 @@ export interface Grant {
   objectId: string;
   read: boolean;
   write: boolean;
+  execute: boolean;
   grantedAt: string;
   grantedByLabel: string | null;
   selfGranted: boolean;
@@ -214,7 +268,61 @@ export interface City {
   sources: CitySource[];
   residents: Resident[];
   grants: Grant[];
-  templates: Record<string, string>;
+  templates: Record<McpTemplate, string>;
+  /** Aktionskatalog für die Vorlage „Benutzerdefiniert“. */
+  catalog: { kind: string; label: string; actions: { key: string; label: string; level: ActionLevel }[] }[];
+  emergency: { global: StopView | null };
+}
+
+export interface RuleSettings {
+  maxRecords: number;
+  maxWritesPerHour: number;
+  workingHoursEnabled: boolean;
+  workingDays: number[];
+  workingStart: string;
+  workingEnd: string;
+  timezone: string;
+  updatedAt: string;
+  updatedByLabel: string | null;
+}
+
+export const WEEKDAY_LABELS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"] as const;
+
+export interface EmergencyStop {
+  id: string;
+  scope: "global" | "source" | "user";
+  sourceId: string | null;
+  userId: string | null;
+  targetLabel: string | null;
+  startedAt: string;
+  startedByLabel: string;
+  startReason: string | null;
+  revokedConnections: number;
+  endedAt: string | null;
+  endedByLabel: string | null;
+  endReason: string | null;
+}
+
+export interface EffectiveCell {
+  allowed: boolean;
+  blockedBy: string | null;
+  blockedByLabel: string | null;
+  reason: string | null;
+}
+
+export interface EffectiveRights {
+  mcp: { id: string; name: string; status: McpStatus; templateLabel: string };
+  stop: { scope: string } | null;
+  inactive: boolean;
+  objects: { objectId: string; object: string; source: string; classification: Classification; read: EffectiveCell; draft: EffectiveCell; execute: EffectiveCell }[];
+  tools: { name: string; title: string; level: ActionLevel; levelLabel: string; action: string; source: string }[];
+  rules: { maxRecords: number; maxWritesPerHour: number; workingHours: string[]; timezone: string };
+}
+
+/** Stufe eines Rechts aus den Schaltern. */
+export function grantLevel(grant: Pick<Grant, "read" | "write" | "execute"> | undefined): ActionLevel | null {
+  if (!grant) return null;
+  return grant.execute ? "execute" : grant.write ? "draft" : grant.read ? "read" : null;
 }
 
 export function formatRelative(iso: string | null | undefined): string {

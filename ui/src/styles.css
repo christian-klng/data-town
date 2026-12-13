@@ -35,6 +35,13 @@ button {
   position: fixed;
   inset: 0;
   display: flex;
+  flex-direction: column;
+}
+
+.dt-app-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
 }
 
 .dt-sidebar {
@@ -408,6 +415,11 @@ button {
   line-height: 16px;
 }
 
+.dt-chip-badge.stop {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
 .dt-chip.on .dt-chip-badge {
   background: rgba(255, 255, 255, 0.25);
   color: #fff;
@@ -738,7 +750,7 @@ button {
 
 .dt-grid-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.3fr) 70px minmax(0, 1fr) minmax(0, 1fr) 20px;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.1fr) 70px minmax(0, 0.8fr) minmax(0, 0.8fr) minmax(0, 0.8fr) 20px;
   gap: 16px;
   align-items: center;
   padding: 0 20px;
@@ -922,4 +934,32 @@ button.dt-grid-row.off {
   border: 1px solid var(--dt-border);
   border-radius: 12px;
   box-shadow: var(--dt-popup-shadow);
+}
+
+/* Not-Aus: rotes Band über der ganzen App */
+
+.dt-stop-band {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 16px;
+  background: #dc2626;
+  color: #fff;
+  font-weight: 500;
+}
+
+.dt-stop-band button {
+  margin-left: auto;
+}
+
+.dt-nav.stop {
+  color: #b91c1c;
+}
+
+.dt-nav.stop svg {
+  color: #dc2626;
+}
+
+.dt-nav.stop:hover {
+  background: #fee2e2;
 }

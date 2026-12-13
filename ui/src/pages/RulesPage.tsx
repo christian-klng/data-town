@@ -1,0 +1,204 @@
+import { Alert, Badge, Button, Center, Checkbox, Group, Loader, NumberInput, Select, Stack, Table, Text } from "@mantine/core";
+import { notifications } from "@mantine/notifications";
+import { useCallback, useEffect, useState } from "react";
+import { api, ApiError, formatDateTime, type EmergencyStop, type Me, type RuleSettings } from "../api";
+import { HoursInput } from "../city/McpEditor";
+import { useCity } from "../shell";
+
+/**
+ * Seite „Regeln“ (KONZEPT.md, Abschnitte 9, 11 und 14): globale Sperrregeln (Admins bedienen, Prüfer lesen) und
+ * die Geschichte des Not-Aus. Abweichungen pro MCP stehen in seiner Zeile im Personen-Popup.
+ */
+
+const TIMEZONES = ["Europe/Berlin", "Europe/Vienna", "Europe/Zurich", "Europe/London", "UTC"];
+const SCOPE_LABELS: Record<EmergencyStop["scope"], string> = { global: "Global", source: "Quelle", user: "Person" };
+
+type RuleInput = Omit<RuleSettings, "updatedAt" | "updatedByLabel">;
+
+export function RulesPage({ me }: { me: Me }) {
+  const canEdit = me.user.role === "admin";
+  const [rules, setRules] = useState<RuleSettings | null>(null);
+  const [draft, setDraft] = useState<RuleInput | null>(null);
+  const [stops, setStops] = useState<{ active: EmergencyStop[]; history: EmergencyStop[] } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const { city } = useCity();
+  // Not-Aus wird auch außerhalb dieser Seite ausgelöst und aufgehoben (Band, Popups): dann die Geschichte neu laden.
+  const stopKey = city
+    ? [city.emergency.global?.id, ...city.sources.map((source) => source.stop?.id), ...city.residents.map((resident) => resident.stop?.id)]
+        .filter(Boolean)
+        .join(",")
+    : "";
+
+  const load = useCallback(async () => {
+    try {
+      const [ruleResult, stopResult] = await Promise.all([
+        api.get<{ rules: RuleSettings }>("/api/admin/rules"),
+        api.get<{ active: EmergencyStop[]; history: EmergencyStop[] }>("/api/admin/emergency"),
+      ]);
+      setRules(ruleResult.rules);
+      const { updatedAt: _at, updatedByLabel: _by, ...input } = ruleResult.rules;
+      setDraft(input);
+      setStops(stopResult);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : String(err));
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load, stopKey]);
+
+  if (error) return <Alert color="red">{error}</Alert>;
+  if (!rules || !draft || !stops) {
+    return (
+      <Center py="xl">
+        <Loader />
+      </Center>
+    );
+  }
+
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      await api.put("/api/admin/rules", draft);
+      notifications.show({ color: "brand", message: "Regeln gespeichert. Sie gelten ab dem nächsten Aufruf." });
+      await load();
+    } catch (err) {
+      notifications.show({ color: "red", message: err instanceof ApiError ? err.message : String(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const set = (patch: Partial<RuleInput>) => setDraft({ ...draft, ...patch });
+
+  return (
+    <Stack gap="xl">
+      <section>
+        <Text fw={600} size="lg">
+          Sperrregeln
+        </Text>
+        <Text size="sm" c="dimmed" mb="md">
+          Gelten für alle MCPs. Pro MCP gibt es nur strengere Abweichungen (im Personen-Popup unter „Zugriff ändern“). Es gilt immer der strengste Wert.
+          {rules.updatedByLabel ? ` Zuletzt geändert ${formatDateTime(rules.updatedAt)} von ${rules.updatedByLabel}.` : ""}
+        </Text>
+        <form onSubmit={save}>
+          <Stack gap="md" maw={560}>
+            <NumberInput
+              label="Höchstens Datensätze pro Abfrage"
+              description="Mehr wird gekürzt, die KI erfährt es („Gekürzt auf X von N Einträgen“)."
+              min={1}
+              max={1000}
+              value={draft.maxRecords}
+              onChange={(value) => typeof value === "number" && set({ maxRecords: value })}
+              disabled={!canEdit}
+            />
+            <NumberInput
+              label="Höchstens Schreibvorgänge pro Stunde und MCP"
+              description="✏️ und ⚡ zählen gemeinsam, über die letzten 60 Minuten. 0 sperrt das Schreiben ganz."
+              min={0}
+              max={10000}
+              value={draft.maxWritesPerHour}
+              onChange={(value) => typeof value === "number" && set({ maxWritesPerHour: value })}
+              disabled={!canEdit}
+            />
+            <Checkbox
+              label="Zugriff nur zu Arbeitszeiten"
+              description="Außerhalb sind alle Aufrufe gesperrt, auch das Lesen."
+              checked={draft.workingHoursEnabled}
+              onChange={(event) => set({ workingHoursEnabled: event.currentTarget.checked })}
+              disabled={!canEdit}
+            />
+            {draft.workingHoursEnabled && (
+              <HoursInput
+                value={{ days: draft.workingDays, start: draft.workingStart, end: draft.workingEnd }}
+                onChange={(hours) => set({ workingDays: hours.days, workingStart: hours.start, workingEnd: hours.end })}
+                disabled={!canEdit}
+              />
+            )}
+            <Select
+              label="Zeitzone"
+              data={TIMEZONES.includes(draft.timezone) ? TIMEZONES : [draft.timezone, ...TIMEZONES]}
+              value={draft.timezone}
+              onChange={(value) => value && set({ timezone: value })}
+              allowDeselect={false}
+              disabled={!canEdit}
+              w={240}
+            />
+            {canEdit && (
+              <Group>
+                <Button type="submit" loading={busy}>
+                  Speichern
+                </Button>
+              </Group>
+            )}
+          </Stack>
+        </form>
+      </section>
+
+      <section>
+        <Text fw={600} size="lg">
+          Not-Aus
+        </Text>
+        <Text size="sm" c="dimmed" mb="md">
+          Global über den roten Knopf in der Navigation, pro Quelle im Quellen-Popup, pro Person im Personen-Popup. Wirkt bei der nächsten Anfrage.
+        </Text>
+        {stops.history.length === 0 ? (
+          <Text size="sm" c="dimmed">
+            Noch nie ausgelöst.
+          </Text>
+        ) : (
+          <Table verticalSpacing={6} fz="sm">
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>Bereich</Table.Th>
+                <Table.Th>Ausgelöst</Table.Th>
+                <Table.Th>Aufgehoben</Table.Th>
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {stops.history.map((stop) => (
+                <Table.Tr key={stop.id}>
+                  <Table.Td>
+                    <Group gap={6} wrap="nowrap">
+                      {!stop.endedAt && (
+                        <Badge color="red" size="xs" variant="filled">
+                          aktiv
+                        </Badge>
+                      )}
+                      <span>
+                        {SCOPE_LABELS[stop.scope]}
+                        {stop.targetLabel ? `: ${stop.targetLabel}` : ""}
+                      </span>
+                    </Group>
+                  </Table.Td>
+                  <Table.Td>
+                    {formatDateTime(stop.startedAt)} · {stop.startedByLabel}
+                    {stop.startReason && <Text size="xs" c="dimmed">{stop.startReason}</Text>}
+                    {stop.revokedConnections > 0 && (
+                      <Text size="xs" c="dimmed">
+                        {stop.revokedConnections} Verbindungen getrennt
+                      </Text>
+                    )}
+                  </Table.Td>
+                  <Table.Td>
+                    {stop.endedAt ? (
+                      <>
+                        {formatDateTime(stop.endedAt)} · {stop.endedByLabel}
+                        {stop.endReason && <Text size="xs" c="dimmed">{stop.endReason}</Text>}
+                      </>
+                    ) : (
+                      "–"
+                    )}
+                  </Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        )}
+      </section>
+    </Stack>
+  );
+}

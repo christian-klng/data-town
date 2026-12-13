@@ -1,0 +1,205 @@
+import { Button, Checkbox, Chip, Group, NumberInput, Radio, Select, Stack, Text, TextInput } from "@mantine/core";
+import { useState } from "react";
+import { WEEKDAY_LABELS, type ActionLevel, type City, type McpScope, type McpTemplate, type WorkingHours } from "../api";
+import { LevelIcon } from "./parts";
+
+/**
+ * Zugriff eines MCP (KONZEPT.md, Abschnitt 8, MCP-Ebene): Vorlage (wie), Quellen (wo) und Abweichungen von den
+ * Sperrregeln (nur strenger als global). Wird beim Anlegen ohne Regeln und beim Ändern mit Regeln gezeigt.
+ */
+
+export interface McpRulesInput {
+  maxRecords: number | null;
+  maxWritesPerHour: number | null;
+  workingHours: WorkingHours | null;
+}
+
+export interface McpEditorValue {
+  name: string;
+  scope: McpScope;
+  rules: McpRulesInput;
+}
+
+const LEVEL_ORDER: ActionLevel[] = ["read", "draft", "execute"];
+const LEVEL_TEXT: Record<ActionLevel, string> = { read: "Lesen", draft: "Schreiben (Entwurf)", execute: "Ausführen" };
+
+export function McpEditor({
+  initial,
+  city,
+  withName,
+  withRules,
+  submitLabel,
+  busy,
+  onSubmit,
+  onCancel,
+}: {
+  initial: McpEditorValue;
+  city: Pick<City, "templates" | "catalog" | "sources">;
+  withName: boolean;
+  withRules: boolean;
+  submitLabel: string;
+  busy: boolean;
+  onSubmit: (value: McpEditorValue) => void;
+  onCancel: () => void;
+}) {
+  const [name, setName] = useState(initial.name);
+  const [template, setTemplate] = useState<McpTemplate>(initial.scope.template);
+  const [actions, setActions] = useState<string[]>(initial.scope.customActions);
+  const [sourceIds, setSourceIds] = useState<string[] | null>(initial.scope.sourceIds);
+  const [maxRecords, setMaxRecords] = useState<number | null>(initial.rules.maxRecords);
+  const [maxWrites, setMaxWrites] = useState<number | null>(initial.rules.maxWritesPerHour);
+  const [hours, setHours] = useState<WorkingHours | null>(initial.rules.workingHours);
+
+  const toggleAction = (key: string, on: boolean) => setActions((current) => (on ? [...current, key] : current.filter((entry) => entry !== key)));
+
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSubmit({
+          name,
+          scope: { template, customActions: template === "custom" ? actions : [], sourceIds },
+          rules: { maxRecords, maxWritesPerHour: maxWrites, workingHours: hours },
+        });
+      }}
+    >
+      <Stack gap="sm">
+        {withName && <TextInput label="Name" placeholder="z.B. Claude Desktop" value={name} onChange={(event) => setName(event.currentTarget.value)} required autoFocus />}
+        <Select
+          label="Vorlage"
+          description="Welche Aktionen der MCP nutzt. Er darf nie mehr als die Person."
+          data={(Object.entries(city.templates) as [McpTemplate, string][]).map(([value, label]) => ({ value, label }))}
+          value={template}
+          onChange={(value) => value && setTemplate(value as McpTemplate)}
+          allowDeselect={false}
+        />
+        {template === "custom" && (
+          <Stack gap={6}>
+            {city.catalog.map((connector) => (
+              <div key={connector.kind}>
+                <Text size="xs" fw={600} mb={4}>
+                  {connector.label}
+                </Text>
+                {LEVEL_ORDER.map((level) => {
+                  const entries = connector.actions.filter((action) => action.level === level);
+                  if (entries.length === 0) return null;
+                  return (
+                    <Group key={level} gap={6} mb={6} align="flex-start" wrap="nowrap">
+                      <span title={LEVEL_TEXT[level]} style={{ color: "var(--dt-muted)", paddingTop: 2 }}>
+                        <LevelIcon level={level} size={13} />
+                      </span>
+                      <Group gap={6}>
+                        {entries.map((action) => (
+                          <Checkbox
+                            key={action.key}
+                            size="xs"
+                            label={action.label}
+                            checked={actions.includes(action.key)}
+                            onChange={(event) => toggleAction(action.key, event.currentTarget.checked)}
+                          />
+                        ))}
+                      </Group>
+                    </Group>
+                  );
+                })}
+              </div>
+            ))}
+          </Stack>
+        )}
+        <Radio.Group
+          label="Quellen"
+          value={sourceIds === null ? "all" : "some"}
+          onChange={(value) => setSourceIds(value === "all" ? null : (sourceIds ?? city.sources.map((source) => source.id)))}
+        >
+          <Group gap="md" mt={4}>
+            <Radio value="all" label="Alle Quellen der Person" />
+            <Radio value="some" label="Nur bestimmte" />
+          </Group>
+        </Radio.Group>
+        {sourceIds !== null && (
+          <Group gap={6}>
+            {city.sources.map((source) => (
+              <Chip
+                key={source.id}
+                size="xs"
+                checked={sourceIds.includes(source.id)}
+                onChange={(checked) => setSourceIds(checked ? [...sourceIds, source.id] : sourceIds.filter((id) => id !== source.id))}
+              >
+                {source.name}
+              </Chip>
+            ))}
+          </Group>
+        )}
+        {withRules && (
+          <>
+            <Text size="sm" fw={500} mt={4}>
+              Sperrregeln für diesen MCP
+            </Text>
+            <Text size="xs" c="dimmed" mt={-8}>
+              Leer lassen für die globalen Werte. Pro MCP nur strenger als global.
+            </Text>
+            <Group grow>
+              <NumberInput
+                label="Höchstens Datensätze pro Abfrage"
+                placeholder="global"
+                min={1}
+                max={1000}
+                value={maxRecords ?? ""}
+                onChange={(value) => setMaxRecords(typeof value === "number" ? value : null)}
+              />
+              <NumberInput
+                label="Höchstens Schreibvorgänge pro Stunde"
+                placeholder="global"
+                min={0}
+                max={10000}
+                value={maxWrites ?? ""}
+                onChange={(value) => setMaxWrites(typeof value === "number" ? value : null)}
+              />
+            </Group>
+            <Checkbox
+              label="Eigene Arbeitszeit (zusätzlich zur globalen)"
+              checked={hours !== null}
+              onChange={(event) => setHours(event.currentTarget.checked ? { days: [1, 2, 3, 4, 5], start: "07:00", end: "19:00" } : null)}
+            />
+            {hours && <HoursInput value={hours} onChange={setHours} />}
+          </>
+        )}
+        <Group gap="xs">
+          <Button type="submit" loading={busy} disabled={withName && !name.trim()}>
+            {submitLabel}
+          </Button>
+          <Button variant="default" onClick={onCancel}>
+            Abbrechen
+          </Button>
+        </Group>
+      </Stack>
+    </form>
+  );
+}
+
+/** Wochentage und Uhrzeit. */
+export function HoursInput({ value, onChange, disabled }: { value: WorkingHours; onChange: (value: WorkingHours) => void; disabled?: boolean }) {
+  return (
+    <Stack gap={6}>
+      <Chip.Group
+        multiple
+        value={value.days.map(String)}
+        onChange={(days) => onChange({ ...value, days: days.map(Number).sort((a, b) => a - b) })}
+      >
+        <Group gap={4}>
+          {WEEKDAY_LABELS.map((label, index) => (
+            <Chip key={label} value={String(index + 1)} size="xs" disabled={disabled}>
+              {label}
+            </Chip>
+          ))}
+        </Group>
+      </Chip.Group>
+      <Group gap="xs" align="center">
+        <TextInput type="time" aria-label="Beginn" value={value.start} onChange={(event) => onChange({ ...value, start: event.currentTarget.value })} disabled={disabled} w={110} />
+        <span>bis</span>
+        <TextInput type="time" aria-label="Ende" value={value.end} onChange={(event) => onChange({ ...value, end: event.currentTarget.value })} disabled={disabled} w={110} />
+        <span style={{ color: "var(--dt-muted)" }}>Uhr</span>
+      </Group>
+    </Stack>
+  );
+}

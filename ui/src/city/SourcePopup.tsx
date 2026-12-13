@@ -1,9 +1,20 @@
-import { Alert, Button, Group, Menu, Text, TextInput } from "@mantine/core";
-import { IconCheck, IconDots, IconExternalLink, IconRefresh, IconSearch, IconX } from "@tabler/icons-react";
+import { Alert, Badge, Button, Group, Menu, Select, Text, TextInput, Tooltip } from "@mantine/core";
+import { IconCheck, IconDots, IconExternalLink, IconPlayerStop, IconRefresh, IconSearch, IconX } from "@tabler/icons-react";
 import { useMemo, useState } from "react";
-import { formatRelative, type Classification, type CitySource, type Grant, type Resident } from "../api";
+import {
+  ACCESS_LABELS,
+  formatRelative,
+  grantLevel,
+  type ActionLevel,
+  type Classification,
+  type CitySource,
+  type Grant,
+  type Resident,
+  type Role,
+} from "../api";
+import { EndStopModal, StartStopModal } from "../components/StopDialogs";
 import { HEALTH_COLORS, sourceIcon } from "./CityMap";
-import { ClassDots, ClassPicker, RightToggle, unavailableReason } from "./parts";
+import { ClassDots, ClassPicker, nextLevel, reasonFor, RightToggle, ToggleHeads, toggleStates } from "./parts";
 
 const HEALTH_LABELS = { green: "in Ordnung", yellow: "Hinweis", red: "gestört", unknown: "noch nicht geprüft" } as const;
 
@@ -16,8 +27,14 @@ export interface SourcePopupProps {
   full: boolean;
   installHint: boolean;
   busy: boolean;
+  viewer: { id: string; role: Role };
   onClose: () => void;
-  onSetGrant: (objectId: string, read: boolean) => void;
+  onSetGrant: (objectId: string, level: ActionLevel | null) => void;
+  onSetAccess: (level: ActionLevel) => void;
+  onApproveAccess: () => void;
+  onDiscardAccess: () => void;
+  onStop: (reason: string) => Promise<boolean>;
+  onEndStop: (stopId: string, reason: string) => Promise<boolean>;
   onClassify: (ids: string[], classification: Classification) => void;
   onSync: () => void;
   onRename: (name: string) => void;
@@ -29,6 +46,8 @@ export function SourcePopup(props: SourcePopupProps) {
   const [query, setQuery] = useState("");
   const [renaming, setRenaming] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const [ending, setEnding] = useState(false);
 
   const objects = useMemo(() => {
     const order = (c: Classification) => (c === "unclassified" ? 0 : c === "blocked" ? 2 : 1);
@@ -65,6 +84,11 @@ export function SourcePopup(props: SourcePopupProps) {
         ) : (
           <h2 className="dt-popup-title">{source.name}</h2>
         )}
+        {source.stop && renaming === null && (
+          <Badge color="red" variant="filled" size="sm">
+            gestoppt
+          </Badge>
+        )}
         {canEdit && renaming === null && (
           <Menu position="bottom-end" shadow="xl">
             <Menu.Target>
@@ -74,6 +98,11 @@ export function SourcePopup(props: SourcePopupProps) {
             </Menu.Target>
             <Menu.Dropdown>
               <Menu.Item onClick={() => setRenaming(source.name)}>Umbenennen</Menu.Item>
+              {!source.stop && (
+                <Menu.Item color="red" leftSection={<IconPlayerStop size={14} />} onClick={() => setStopping(true)}>
+                  Quelle stoppen
+                </Menu.Item>
+              )}
               <Menu.Item color="red" onClick={() => setConfirmDelete(true)}>
                 Quelle entfernen
               </Menu.Item>
@@ -101,11 +130,39 @@ export function SourcePopup(props: SourcePopupProps) {
         </Alert>
       )}
 
+      {source.stop && (
+        <Alert color="red" variant="light" p="sm" title="Not-Aus: Quelle gestoppt">
+          <Text size="sm">
+            Seit {formatRelative(source.stop.startedAt)} ({source.stop.startedByLabel}){source.stop.reason ? `: ${source.stop.reason}` : ""}. Keine KI erreicht
+            diese Quelle, Synchronisierung und Prüfung pausieren.
+          </Text>
+          {canEdit && (
+            <Button size="xs" mt="xs" variant="white" color="red" onClick={() => setEnding(true)}>
+              Aufheben
+            </Button>
+          )}
+        </Alert>
+      )}
+
       <div className="dt-props">
         <span className="label">Verbindung</span>
         <span className="dt-ellipsis">{source.connection}</span>
         <span className="label">Datenklassen</span>
         <ClassDots objects={source.objects} large />
+        <span className="label">Einstellung</span>
+        {canEdit ? (
+          <Select
+            size="xs"
+            aria-label="Einstellung der Quelle"
+            data={(Object.keys(ACCESS_LABELS) as ActionLevel[]).map((value) => ({ value, label: ACCESS_LABELS[value] }))}
+            value={source.accessLevel}
+            onChange={(value) => value && value !== source.accessLevel && props.onSetAccess(value as ActionLevel)}
+            allowDeselect={false}
+            disabled={props.busy}
+          />
+        ) : (
+          <span>{ACCESS_LABELS[source.accessLevel]}</span>
+        )}
         <span className="label">Ansicht</span>
         <span>{person ? `Rechte von ${person.name}` : full ? "Einstufung" : "Eigene Rechte"}</span>
         {full && (
@@ -128,6 +185,35 @@ export function SourcePopup(props: SourcePopupProps) {
         )}
       </div>
 
+      {full && source.accessWithoutSecondPerson && source.accessLevel === "execute" && (
+        <Tooltip label="Es gab keine zweite Person, die ⚡ hätte freigeben können." withArrow>
+          <Badge variant="outline" color="orange" size="sm" style={{ alignSelf: "flex-start" }}>
+            ⚡ ohne zweite Person
+          </Badge>
+        </Tooltip>
+      )}
+
+      {full && source.pendingAccessLevel && (
+        <Alert variant="light" color="orange" p="sm" title="⚡ Ausführen wartet auf Freigabe">
+          <Text size="sm" mb="xs">
+            {source.pendingAccessRequestedByLabel ?? "Ein Admin"} möchte diese Quelle auf „{ACCESS_LABELS[source.pendingAccessLevel]}“ stellen. Eine zweite Person
+            gibt das frei. Bis dahin bleibt es bei „{ACCESS_LABELS[source.accessLevel]}“.
+          </Text>
+          <Group gap="xs">
+            {source.pendingAccessRequestedBy !== props.viewer.id && (
+              <Button size="xs" onClick={props.onApproveAccess} loading={props.busy}>
+                Freigeben
+              </Button>
+            )}
+            {canEdit && (
+              <Button size="xs" variant="default" onClick={props.onDiscardAccess} loading={props.busy}>
+                Verwerfen
+              </Button>
+            )}
+          </Group>
+        </Alert>
+      )}
+
       {full && (props.installHint || notInstalled) && source.installUrl && (
         <Alert variant="light" p="sm" title={notInstalled ? "App noch nicht installiert" : "Letzter Schritt"}>
           <Text size="sm" mb="xs">
@@ -146,6 +232,14 @@ export function SourcePopup(props: SourcePopupProps) {
               <span className="dt-dot large" style={{ background: HEALTH_COLORS[check.status], marginTop: 5 }} />
               <span>
                 <b style={{ fontWeight: 500 }}>{check.label}:</b> <span style={{ color: "var(--dt-text-2)" }}>{check.message}</span>
+                {check.id === "permissions" && source.permissionsUrl && canEdit && (
+                  <>
+                    {" "}
+                    <a href={source.permissionsUrl} target="_blank" rel="noreferrer" style={{ color: "var(--dt-accent)", whiteSpace: "nowrap" }}>
+                      Rechte bei GitHub anpassen <IconExternalLink size={11} style={{ verticalAlign: -1 }} />
+                    </a>
+                  </>
+                )}
               </span>
             </div>
           ))}
@@ -171,12 +265,7 @@ export function SourcePopup(props: SourcePopupProps) {
         )}
         <div className="dt-table-head">
           <span>Bereich</span>
-          {person && (
-            <span className="dt-toggles">
-              <span style={{ width: 28, textAlign: "center" }}>L</span>
-              <span style={{ width: 28, textAlign: "center" }}>S</span>
-            </span>
-          )}
+          {person && <ToggleHeads />}
         </div>
         {objects.length === 0 && (
           <Text size="sm" c="dimmed" py="sm">
@@ -184,7 +273,8 @@ export function SourcePopup(props: SourcePopupProps) {
           </Text>
         )}
         {objects.map((object) => {
-          const grant = grants.get(object.id);
+          const level = grantLevel(grants.get(object.id));
+          const states = toggleStates(object, level);
           const greyed = object.classification === "blocked" || object.missing;
           return (
             <div key={object.id} className="dt-area-row" style={{ opacity: greyed ? 0.45 : 1 }}>
@@ -200,15 +290,17 @@ export function SourcePopup(props: SourcePopupProps) {
               </span>
               {person && (
                 <span className="dt-toggles">
-                  <RightToggle
-                    kind="read"
-                    objectName={object.name}
-                    state={!object.canRead ? (grant?.read ? "on" : "na") : grant?.read ? "on" : "off"}
-                    reason={unavailableReason(object, "read")}
-                    disabled={!canEdit || (!object.canRead && !grant?.read)}
-                    onToggle={() => props.onSetGrant(object.id, !grant?.read)}
-                  />
-                  <RightToggle kind="write" objectName={object.name} state={object.canWrite ? (grant?.write ? "on" : "off") : "na"} reason={unavailableReason(object, "write")} disabled onToggle={() => undefined} />
+                  {(["read", "draft", "execute"] as const).map((target) => (
+                    <RightToggle
+                      key={target}
+                      level={target}
+                      objectName={object.name}
+                      state={states[target]}
+                      reason={reasonFor(object, target)}
+                      disabled={!canEdit || props.busy}
+                      onToggle={() => props.onSetGrant(object.id, nextLevel(level, target))}
+                    />
+                  ))}
                 </span>
               )}
             </div>
@@ -220,6 +312,25 @@ export function SourcePopup(props: SourcePopupProps) {
           </Text>
         )}
       </div>
+
+      <StartStopModal
+        opened={stopping}
+        title={`Quelle „${source.name}“ stoppen?`}
+        description="Ihre Werkzeuge werden keiner KI mehr angeboten, laufende Aufrufe dürfen enden. Synchronisierung und Gesundheitsprüfung pausieren."
+        allowRevoke={false}
+        busy={props.busy}
+        onClose={() => setStopping(false)}
+        onConfirm={async (reason) => (await props.onStop(reason)) && setStopping(false)}
+      />
+      {source.stop && (
+        <EndStopModal
+          opened={ending}
+          title={`Not-Aus für „${source.name}“ aufheben`}
+          busy={props.busy}
+          onClose={() => setEnding(false)}
+          onConfirm={async (reason) => (await props.onEndStop(source.stop!.id, reason)) && setEnding(false)}
+        />
+      )}
     </section>
   );
 }

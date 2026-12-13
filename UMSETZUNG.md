@@ -1,6 +1,6 @@
 # data-town – Umsetzung in Meilensteinen
 
-Stand: 12.12.2026 · Grundlage: [KONZEPT.md](KONZEPT.md)
+Stand: 13.12.2026 · Grundlage: [KONZEPT.md](KONZEPT.md)
 
 **Leitlinie:** so früh wie möglich ein echter Durchstich. Ein KI-Client liest über einen MCP echte Daten, und das wird geloggt. Danach wird in die Breite gebaut. Jeder Meilenstein endet mit etwas Testbarem.
 
@@ -124,19 +124,47 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
 - **Noch offen (für später):**
   - Test mit ChatGPT,
   - Test mit einem 🔴 gesperrten Repo auf der echten Instanz (lokal automatisch getestet),
-  - Schalter 👁 deutlicher machen (siehe oben).
+  - ~~Schalter 👁 deutlicher machen (siehe oben)~~ in M3 erledigt: „an“ ist jetzt indigo gefüllt mit Haken.
 
 ## M3 – Rechtemodell vollständig (M)
 
 - drei Ebenen (global → Mitarbeiter → MCP); die Mitarbeiter-Ebene mit 👁 pro Objekt ist schon in M2
-- Aktionskatalog mit Stufen 👁 ✏️ ⚡ (⚡ gesperrt)
+- Aktionskatalog mit Stufen 👁 ✏️ ⚡ (⚡ standardmäßig gesperrt, pro Quelle freischaltbar)
 - Vorlagen und Ansicht „effektive Rechte“
-- Schreibziele, ✏️ bei GitHub: Issue, Kommentar, Branch + PR
+- Schreibziele, ✏️ und ⚡ bei GitHub (siehe KONZEPT.md, Abschnitt 8)
 - Sperrregeln (Mengen, Schreiblimit, Arbeitszeit)
 - Not-Aus (global, pro Quelle, pro Mitarbeiter), Token-Widerruf
-- Sperre aller MCPs, sobald ein Nutzer in der App deaktiviert wird
+- ~~Sperre aller MCPs, sobald ein Nutzer in der App deaktiviert wird~~ in M2 umgesetzt
 
-**Testbar, wenn:** ein MCP Issues anlegen, aber nicht mergen kann und der Not-Aus sofort greift.
+**Testbar, wenn:** ein MCP Issues anlegen, aber nicht mergen kann, solange ⚡ nicht freigegeben ist, und der Not-Aus sofort greift.
+
+**Stand 13.12.2026: umgesetzt und lokal getestet, noch nicht committet und nicht ausgerollt.** Die Einzelfragen sind vorher bestätigt und in KONZEPT.md eingetragen (Abschnitte 8, 9, 11, 13, 14, 16).
+- **Erledigt (Backend):**
+  - Migration 0006: Einstellung pro Quelle (Nur lesen, Lesen + Entwürfe, Lesen + Entwürfe + Ausführen) mit wartender ⚡-Freigabe, Schalter ⚡ pro Person und Objekt, Vorlage, Quellenauswahl und Regel-Abweichungen pro MCP, Tabellen für Sperrregeln und Not-Aus,
+  - effektive Rechte in einer Funktion für MCP-Endpunkt und Ansicht: pro Objekt 👁 ✏️ ⚡ mit der Ebene, die sperrt (Not-Aus, Einstufung, Quelle, Person, Vorlage, MCP-Quellen). Werkzeuge für ✏️ und ⚡ gibt es nur, wenn die Stufe auf mindestens einem Objekt geht,
+  - Ablauf jedes Aufrufs: Token → Not-Aus → Arbeitszeit → Rechte → Schreiblimit und Menge → Connector → Kürzen → Log,
+  - GitHub ✏️: Issue anlegen, kommentieren, Branch `data-town/<kurzname>` mit Entwurfs-PR (nur bei geschütztem Standard-Branch), auf Branches pushen (nie auf den Standard-Branch), Issues und PRs bearbeiten, schließen, wieder öffnen,
+  - GitHub ⚡: PR mergen, auf den Standard-Branch pushen, Branch löschen, Kommentar löschen,
+  - pro Aufruf ein Token nur für das eine Repo und mit genau den nötigen Rechten, Fußzeile „Über Data Town erstellt für ‹Person› · MCP ‹Name›“, im Log Kennung und Art des Geschriebenen, aber kein Inhalt (Titel, Text und Dateien nur mit ihrer Länge),
+  - Gesundheitsprüfung vergleicht mit der Einstellung der Quelle, bei fehlenden Rechten ein Link zu den App-Rechten bei GitHub,
+  - Vorlagen „Nur lesen“, „Lesen + Entwürfe“, „Lesen + Entwürfe + Ausführen“, „Benutzerdefiniert“. Einschränken sofort, den eigenen MCP erweitern und jedes ⚡ nur mit zweiter Person (bis dahin gilt die alte Vorlage),
+  - Sperrregeln global und pro MCP (nur strenger): kürzen auf höchstens X Datensätze mit Hinweis an die KI, Schreiblimit pro Stunde aus dem Log mit Uhrzeit, ab wann es wieder geht, Arbeitszeit in der Zeitzone der Instanz,
+  - Not-Aus global, pro Quelle (Werkzeuge weg, Synchronisierung pausiert) und pro Person, geprüft bei jeder Anfrage in der Datenbank. Wahlweise werden alle Verbindungen im Geltungsbereich getrennt. Aufheben nur mit Begründung, die Geschichte bleibt,
+  - Schnittstellen: `PUT /api/admin/sources/:id/access` mit Freigabe und Verwerfen, `GET /api/mcps/:id/effective`, `GET|POST /api/admin/emergency` und `POST …/:id/end`, `GET|PUT /api/admin/rules`.
+- **Erledigt (Oberfläche):**
+  - Schalter 👁 ✏️ ⚡ im Quellen-Popup: „nicht möglich“ gestrichelt mit Grund, „aus“ mit grauem Rahmen, „an“ indigo mit Haken. Höhere Stufen schalten die niedrigeren mit ein,
+  - Quellen-Popup: Einstellung der Quelle, wartende ⚡-Freigabe mit „Freigeben“ (nicht für den, der angefragt hat) und „Verwerfen“, „Quelle stoppen“ und „Aufheben“,
+  - Personen-Popup: Spalte „Ausführen“, „Alle MCPs stoppen“, pro MCP „Rechte ansehen“ (Ansicht effektive Rechte mit den Werkzeugen, wie die KI sie sieht) und „Zugriff ändern“ (Vorlage, Aktionen bei „Benutzerdefiniert“, Quellen, Regel-Abweichungen), wartende Erweiterung mit Freigabe,
+  - „Quelle anbinden“ mit Wahl „Nur lesen“ oder „Lesen + Entwürfe“,
+  - roter Knopf „Not-Aus“ in der Navigation (Admins), rotes Band in der ganzen App mit „Aufheben“, graue Datenleitungen, Chips „gestoppt“,
+  - Seite „Regeln“: Sperrregeln (Admins bedienen, Prüfer lesen) und die Geschichte des Not-Aus,
+  - Protokoll mit lesbaren Einträgen für die neuen Ereignisse.
+- **Lokal geprüft:**
+  - 86 automatische Tests gegen echtes Postgres, davon 15 neu für M3 über echtes HTTP mit einem MCP-Client aus dem offiziellen SDK gegen eine nachgebaute GitHub-API: Issue anlegen geht, mergen nicht, solange ⚡ nicht freigegeben ist, ⚡ erst nach Freigabe von Quelle und MCP durch eine zweite Person, Not-Aus für Person, Quelle und global greift bei der nächsten Anfrage, Kürzen, Schreiblimit, Arbeitszeit, Log ohne Inhalte,
+  - Durchlauf im Browser mit Demo-Daten als Admin und Prüferin: ⚡ anfragen und freigeben, Schalter, „Rechte ansehen“, Vorlage erweitern, Not-Aus für Person und global mit Band, Seite „Regeln“, Protokoll.
+- **Noch offen:**
+  - Commit, Release und Update auf Coolify,
+  - Test mit echtem GitHub und Claude: Issue anlegen, Entwurfs-PR, Mergen erst mit ⚡. Dafür braucht die bestehende App bei GitHub Schreibrechte (Link im Quellen-Popup) und die Installation muss sie bestätigen.
 
 ## M4 – Mail und Nextcloud (L)
 

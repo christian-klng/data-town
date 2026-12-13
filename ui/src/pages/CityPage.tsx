@@ -2,10 +2,11 @@ import { Alert, Button, Center, Loader } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { IconBuildingCommunity, IconList, IconPlus } from "@tabler/icons-react";
 import { useEffect, useMemo, useState } from "react";
-import { api, ApiError, formatRelative, type Classification, type CitySource, type Grant, type Mcp, type Me } from "../api";
+import { ACCESS_LABELS, api, ApiError, formatRelative, grantLevel, type ActionLevel, type Classification, type CitySource, type Grant, type Mcp, type Me } from "../api";
 import { AddSourcePopup } from "../city/AddSourcePopup";
 import { CityMap, HEALTH_COLORS, sourceIcon, type Access } from "../city/CityMap";
-import { AccessBar, ClassDots, type ToggleState } from "../city/parts";
+import type { McpEditorValue } from "../city/McpEditor";
+import { AccessBar, ClassDots, effectiveState, type ToggleState } from "../city/parts";
 import { PersonPopup } from "../city/PersonPopup";
 import { SourcePopup } from "../city/SourcePopup";
 import { navigate, useLocation } from "../router";
@@ -61,9 +62,9 @@ export function CityPage({ me }: { me: Me }) {
     for (const s of city?.sources ?? []) {
       let level: Access = "none";
       for (const object of s.objects) {
-        const grant = grants.get(object.id);
-        if (grant?.write && object.canWrite) level = "write";
-        else if (grant?.read && object.canRead && level === "none") level = "read";
+        const granted = grantLevel(grants.get(object.id));
+        if (effectiveState(object, granted, "draft") === "on") level = "write";
+        else if (effectiveState(object, granted, "read") === "on" && level === "none") level = "read";
       }
       map.set(s.id, level);
     }
@@ -90,21 +91,24 @@ export function CityPage({ me }: { me: Me }) {
 
   const full = me.user.role !== "mitarbeiter";
 
-  const run = async (action: () => Promise<unknown>, success?: string) => {
+  /** Führt eine Änderung aus, zeigt Erfolg oder Fehler und lädt die Stadt neu. Liefert, ob es geklappt hat. */
+  const run = async (action: () => Promise<unknown>, success?: string): Promise<boolean> => {
     setBusy(true);
     try {
       await action();
       if (success) notifications.show({ message: success, color: "brand" });
+      return true;
     } catch (err) {
       notifications.show({ color: "red", message: err instanceof ApiError ? err.message : String(err) });
+      return false;
     } finally {
       await reload();
       setBusy(false);
     }
   };
 
-  const setGrant = (objectId: string, read: boolean) =>
-    run(() => api.put("/api/admin/grants", { userId: personId, objectId, read, write: read ? (grants.get(objectId)?.write ?? false) : false }));
+  const setGrant = (objectId: string, level: ActionLevel | null) =>
+    run(() => api.put("/api/admin/grants", { userId: personId, objectId, level: level ?? "none" }));
   const classify = (ids: string[], classification: Classification) => run(() => api.post("/api/admin/objects/classify", { ids, classification }));
 
   const sourceActions = (s: CitySource) => ({
@@ -115,21 +119,59 @@ export function CityPage({ me }: { me: Me }) {
         await api.delete(`/api/admin/sources/${s.id}`);
         select({ quelle: null });
       }, "Quelle entfernt."),
+    onSetAccess: (level: ActionLevel) =>
+      run(async () => {
+        const result = await api.put<{ pending: boolean }>(`/api/admin/sources/${s.id}/access`, { level });
+        notifications.show({
+          color: "brand",
+          message: result.pending
+            ? "⚡ Ausführen wartet auf die Freigabe durch eine zweite Person."
+            : `Einstellung: ${ACCESS_LABELS[level]}.${level !== "read" && s.kind === "github" ? " Die App braucht bei GitHub die passenden Rechte." : ""}`,
+        });
+      }),
+    onApproveAccess: () => run(() => api.post(`/api/admin/sources/${s.id}/access/approve`), "⚡ Ausführen freigegeben."),
+    onDiscardAccess: () => run(() => api.post(`/api/admin/sources/${s.id}/access/discard`), "Anfrage verworfen."),
+    onStop: (reason: string) => run(() => api.post("/api/admin/emergency", { scope: "source", sourceId: s.id, reason: reason || undefined }), "Quelle gestoppt."),
+    onEndStop: (stopId: string, reason: string) => run(() => api.post(`/api/admin/emergency/${stopId}/end`, { reason }), "Not-Aus aufgehoben."),
+  });
+
+  const scopeBody = (value: McpEditorValue) => ({
+    template: value.scope.template,
+    customActions: value.scope.customActions,
+    sourceIds: value.scope.sourceIds,
   });
 
   const mcpActions = {
-    onCreateMcp: async (name: string, template: string) => {
-      let ok = false;
-      await run(async () => {
-        const { mcp } = await api.post<{ mcp: Mcp }>("/api/admin/mcps", { userId: personId, name, template });
-        ok = true;
+    onCreateMcp: (value: McpEditorValue) =>
+      run(async () => {
+        const { mcp } = await api.post<{ mcp: Mcp }>("/api/admin/mcps", { userId: personId, name: value.name, ...scopeBody(value) });
         notifications.show({
           color: "brand",
           message: mcp.status === "pending" ? "MCP angelegt. Er wartet auf die Freigabe durch eine zweite Person." : "MCP angelegt.",
         });
-      });
-      return ok;
-    },
+      }),
+    onUpdateMcp: (mcp: Mcp, value: McpEditorValue) =>
+      run(async () => {
+        const scope = scopeBody(value);
+        const scopeChanged =
+          scope.template !== mcp.template ||
+          JSON.stringify([...scope.customActions].sort()) !== JSON.stringify([...mcp.customActions].sort()) ||
+          JSON.stringify(scope.sourceIds && [...scope.sourceIds].sort()) !== JSON.stringify(mcp.sourceIds && [...mcp.sourceIds].sort());
+        const rulesChanged =
+          value.rules.maxRecords !== mcp.maxRecords ||
+          value.rules.maxWritesPerHour !== mcp.maxWritesPerHour ||
+          JSON.stringify(value.rules.workingHours) !== JSON.stringify(mcp.workingHours);
+        if (!scopeChanged && !rulesChanged) return;
+        const { mcp: updated } = await api.patch<{ mcp: Mcp }>(`/api/admin/mcps/${mcp.id}`, {
+          ...(scopeChanged ? scope : {}),
+          ...(rulesChanged ? { rules: value.rules } : {}),
+        });
+        notifications.show({
+          color: "brand",
+          message: updated.pendingChange ? "Gespeichert. Die Erweiterung wartet auf die Freigabe durch eine zweite Person." : "Gespeichert. Gilt ab dem nächsten Aufruf.",
+        });
+      }),
+    onDiscardChange: (mcp: Mcp) => run(() => api.post(`/api/admin/mcps/${mcp.id}/discard-change`), "Erweiterung verworfen."),
     onApprove: (mcp: Mcp) => run(() => api.post(`/api/admin/mcps/${mcp.id}/approve`), "MCP freigegeben."),
     onSetStatus: (mcp: Mcp, status: "active" | "disabled") => run(() => api.patch(`/api/admin/mcps/${mcp.id}`, { status })),
     onDeleteMcp: (mcp: Mcp) => {
@@ -137,6 +179,9 @@ export function CityPage({ me }: { me: Me }) {
     },
     onRevoke: (connectionId: string, own: boolean) =>
       run(() => api.post(own ? `/api/my/connections/${connectionId}/revoke` : `/api/admin/connections/${connectionId}/revoke`), "Verbindung getrennt."),
+    onStop: (reason: string, revokeConnections: boolean) =>
+      run(() => api.post("/api/admin/emergency", { scope: "user", userId: personId, reason: reason || undefined, revokeConnections }), "Alle MCPs gestoppt."),
+    onEndStop: (stopId: string, reason: string) => run(() => api.post(`/api/admin/emergency/${stopId}/end`, { reason }), "Not-Aus aufgehoben."),
   };
 
   return (
@@ -185,6 +230,7 @@ export function CityPage({ me }: { me: Me }) {
           selectedSourceId={adding ? null : sourceId}
           selectedPersonId={personId}
           access={access}
+          globalStop={city.emergency.global !== null}
           addingSource={adding}
           onPickSource={(id) => {
             setAdding(false);
@@ -225,6 +271,7 @@ export function CityPage({ me }: { me: Me }) {
           canEdit={city.canEdit}
           full={full}
           installHint={installHint}
+          viewer={city.viewer}
           busy={busy}
           onClose={() => select({ quelle: null })}
           onSetGrant={setGrant}
@@ -240,7 +287,7 @@ export function CityPage({ me }: { me: Me }) {
           access={access}
           selectedSourceId={sourceId}
           viewer={city.viewer}
-          templates={city.templates}
+          city={city}
           tab={tab}
           busy={busy}
           beside={(source !== null || adding) && view === "city"}
@@ -290,9 +337,7 @@ function SourceList({
         </thead>
         <tbody>
           {sources.map((source) => {
-            const states: ToggleState[] = source.objects
-              .filter((o) => !o.missing)
-              .map((o) => (grants.get(o.id)?.read && o.canRead ? "on" : o.canRead ? "off" : "na"));
+            const states: ToggleState[] = source.objects.filter((o) => !o.missing).map((o) => effectiveState(o, grantLevel(grants.get(o.id)), "read"));
             return (
               <tr
                 key={source.id}
@@ -308,6 +353,7 @@ function SourceList({
                       {sourceIcon(source.kind, 13)}
                     </span>
                     {source.name}
+                    {source.stop && <span className="dt-chip-badge stop">gestoppt</span>}
                     {(source.unclassifiedCount ?? 0) > 0 && <span className="dt-chip-badge">{source.unclassifiedCount} neu</span>}
                   </span>
                 </td>

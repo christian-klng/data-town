@@ -25,6 +25,10 @@ const ACTION_LABELS: Record<string, string> = {
   "source.renamed": "Quelle umbenannt",
   "source.deleted": "Quelle entfernt",
   "source.synced": "Quelle synchronisiert",
+  "source.access_changed": "Einstellung der Quelle geändert",
+  "source.access_requested": "⚡ für Quelle angefragt",
+  "source.access_approved": "⚡ für Quelle freigegeben",
+  "source.access_discarded": "Anfrage ⚡ verworfen",
   "object.classified": "Objekt eingestuft",
   "grant.changed": "Recht geändert",
   "mcp.created": "MCP angelegt",
@@ -33,6 +37,14 @@ const ACTION_LABELS: Record<string, string> = {
   "mcp.enabled": "MCP aktiviert",
   "mcp.enable_requested": "MCP wartet auf Freigabe",
   "mcp.approved": "MCP freigegeben",
+  "mcp.scope_changed": "Zugriff des MCP geändert",
+  "mcp.scope_requested": "Erweiterung des MCP angefragt",
+  "mcp.scope_approved": "Erweiterung des MCP freigegeben",
+  "mcp.scope_discarded": "Erweiterung des MCP verworfen",
+  "mcp.rules_changed": "Regeln des MCP geändert",
+  "emergency.started": "Not-Aus ausgelöst",
+  "emergency.ended": "Not-Aus aufgehoben",
+  "rules.changed": "Sperrregeln geändert",
   "mcp.deleted": "MCP gelöscht",
   "mcp.connected": "KI-Werkzeug verbunden",
   "mcp.disconnected": "Verbindung getrennt",
@@ -55,12 +67,29 @@ const REASONS_MCP: Record<string, string> = {
   source_message: "Meldung der Quelle",
   access_error: "Zugang zur Quelle gestört",
   source_error: "Fehler der Quelle",
+  source_not_in_mcp: "Quelle nicht für diesen MCP",
+  level_not_granted: "Stufe fehlt",
+  emergency_stop: "Not-Aus",
+  outside_working_hours: "außerhalb der Arbeitszeit",
+  write_limit: "Schreiblimit erreicht",
 };
 
+const ACCESS_TEXT: Record<string, string> = { read: "Nur lesen", draft: "Lesen + Entwürfe", execute: "Lesen + Entwürfe + Ausführen" };
+const RULE_TEXT: Record<string, string> = {
+  maxRecords: "Datensätze pro Abfrage",
+  maxWritesPerHour: "Schreibvorgänge pro Stunde",
+  workingHoursEnabled: "Arbeitszeit",
+  workingDays: "Tage",
+  workingStart: "Beginn",
+  workingEnd: "Ende",
+  timezone: "Zeitzone",
+};
+const SCOPE_TEXT: Record<string, string> = { global: "global", source: "Quelle", user: "Person" };
+
 function rights(value: unknown): string {
-  const r = value as { read?: boolean; write?: boolean } | null;
+  const r = value as { read?: boolean; write?: boolean; execute?: boolean } | null;
   if (!r || (!r.read && !r.write)) return "kein Recht";
-  return r.write ? "Lesen und Schreiben" : "Lesen";
+  return r.execute ? "Lesen, Schreiben, Ausführen" : r.write ? "Lesen und Schreiben" : "Lesen";
 }
 
 const CATEGORY_COLORS: Record<AuditEntry["category"], string> = { login: "blue", admin: "grape", mcp: "brand", system: "gray" };
@@ -111,6 +140,23 @@ function describe(entry: AuditEntry): string {
       const reason = REASONS_MCP[String(d.reason)] ?? String(d.reason ?? "");
       const outcome = d.outcome === "allowed" ? "erlaubt" : d.outcome === "blocked" ? `abgelehnt: ${reason}` : `Fehler: ${reason}`;
       return `${String(d.mcp ?? "")} · ${String(d.client ?? "")}: ${String(d.tool ?? "")}${target} (${outcome})`;
+    }
+    case "source.access_changed":
+    case "source.access_requested":
+    case "source.access_approved":
+      return `${String(d.source ?? "")}: ${ACCESS_TEXT[String(d.from)] ?? ""} → ${ACCESS_TEXT[String(d.to)] ?? ""}${d.withoutSecondPerson ? " (ohne zweite Person)" : ""}`;
+    case "rules.changed": {
+      const changes = (d.changes ?? {}) as Record<string, { from: unknown; to: unknown }>;
+      const show = (value: unknown) => (typeof value === "boolean" ? (value ? "an" : "aus") : Array.isArray(value) ? value.join(",") : String(value));
+      return Object.entries(changes)
+        .map(([key, change]) => `${RULE_TEXT[key] ?? key}: ${show(change.from)} → ${show(change.to)}`)
+        .join(" · ");
+    }
+    case "emergency.started":
+    case "emergency.ended": {
+      const scope = `${SCOPE_TEXT[String(d.scope)] ?? ""}${typeof d.target === "string" ? `: ${d.target}` : ""}`;
+      const revoked = typeof d.revokedConnections === "number" && d.revokedConnections > 0 ? `, ${d.revokedConnections} Verbindungen getrennt` : "";
+      return `${scope}${typeof d.reason === "string" ? ` · ${d.reason}` : ""}${revoked}`;
     }
     case "mcp.connected":
     case "mcp.disconnected":

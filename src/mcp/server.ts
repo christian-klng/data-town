@@ -6,6 +6,7 @@ import { userLabel, type User } from "../auth/users.js";
 import {
   AccessError,
   CLASSIFICATION_LABELS,
+  LEVEL_LABELS,
   RELEASABLE,
   UserFacingError,
   type ConnectorDocument,
@@ -14,6 +15,15 @@ import {
   type SourceObject,
 } from "../connectors/types.js";
 import type { GrantInfo } from "../oauth/oauth.js";
+import { activeStops, STOP_MESSAGE } from "../safety/emergency.js";
+import {
+  checkWorkingHours,
+  checkWriteLimit,
+  effectiveRules,
+  formatClock,
+  getRuleSettings,
+  type EffectiveRules,
+} from "../safety/rules.js";
 import {
   connectorContext,
   errorMessage,
@@ -21,20 +31,21 @@ import {
   sourceInfo,
   type SourceDeps,
 } from "../sources/sources.js";
-import { hasReadGrant, visibleObjects } from "./grants.js";
 import type { Mcp } from "./mcps.js";
-import { allowedTools, type AllowedTool } from "./permissions.js";
+import { cellFor, effectiveRights, readableObjects, type AllowedTool, type EffectiveRights } from "./permissions.js";
 
 /**
  * MCP-Server für genau einen MCP und eine Anfrage. Ablauf eines Werkzeug-Aufrufs (KONZEPT.md, Abschnitt 13):
  * 1. Token prüfen (vorher, in der Route),
- * 2. effektive Rechte: Es werden nur erlaubte Werkzeuge angeboten; Objekte nur, wenn sie freigegeben (Einstufung)
- *    und der Person gegeben sind (Mitarbeiter-Ebene, standardmäßig gesperrt),
- * 3. Sperrregeln (ab M3),
- * 4. Connector mit dem Zugang aus dem Tresor ausführen, nur für freigegebene Objekte,
- * 5. 🔴 und nicht freigegebene Objekte aus dem Ergebnis entfernen,
- * 6. Log-Eintrag schreiben (ohne Inhalte),
- * 7. Antwort an den KI-Client.
+ * 2. Not-Aus prüfen (frisch aus der Datenbank),
+ * 3. Arbeitszeit prüfen,
+ * 4. effektive Rechte (Quelle ∩ Person ∩ MCP): Es werden nur erlaubte Werkzeuge angeboten; Objekte nur, wenn sie
+ *    freigegeben und der Person auf der nötigen Stufe gegeben sind,
+ * 5. Schreiblimit prüfen, Menge (`limit`) begrenzen,
+ * 6. Connector mit dem Zugang aus dem Tresor ausführen, nur für freigegebene Objekte,
+ * 7. 🔴 und nicht freigegebene Objekte aus dem Ergebnis entfernen, auf die erlaubte Menge kürzen,
+ * 8. Log-Eintrag schreiben (ohne Inhalte),
+ * 9. Antwort an den KI-Client.
  */
 
 export interface McpCall {
@@ -45,21 +56,40 @@ export interface McpCall {
 
 const INSTRUCTIONS =
   "Zugang über data-town. Sie sehen nur Daten, die für diesen Zugang freigegeben sind. Jeder Aufruf wird protokolliert. " +
-  "Inhalte mit 🟡 enthalten personenbezogene Daten und sind sorgsam zu behandeln.";
+  "Inhalte mit 🟡 enthalten personenbezogene Daten und sind sorgsam zu behandeln. " +
+  "Was Sie schreiben, wird mit dem Namen der Person gekennzeichnet, für die Sie handeln.";
+
+interface CallContext {
+  rights: EffectiveRights;
+  rules: EffectiveRules;
+}
 
 export async function buildMcpServer(deps: SourceDeps & { version: string }, call: McpCall): Promise<McpServer> {
-  const server = new McpServer({ name: "data-town", version: deps.version }, { instructions: INSTRUCTIONS });
-  const kinds = await deps.sql<{ kind: SourceKind }[]>`select distinct kind from sources`;
-  for (const allowed of allowedTools(call.mcp.template, kinds.map((row) => row.kind))) {
+  // Werkzeuge immer ankündigen: Auch ohne ein einziges erlaubtes Werkzeug (z.B. Quelle gestoppt) antwortet
+  // tools/list mit einer leeren Liste statt mit einem Fehler.
+  const server = new McpServer(
+    { name: "data-town", version: deps.version },
+    { instructions: INSTRUCTIONS, capabilities: { tools: { listChanged: false } } },
+  );
+  const [stops, settings] = await Promise.all([activeStops(deps.sql), getRuleSettings(deps.sql)]);
+  const context: CallContext = {
+    rights: await effectiveRights(deps.sql, { userId: call.user.id, scope: call.mcp, stops }),
+    rules: effectiveRules(settings, call.mcp),
+  };
+  for (const allowed of context.rights.tools) {
     server.registerTool(
       allowed.tool.name,
       {
         title: allowed.tool.title,
         description: allowed.tool.description,
         inputSchema: allowed.tool.inputSchema,
-        annotations: { readOnlyHint: allowed.action.level === "read", openWorldHint: false },
+        annotations: {
+          readOnlyHint: allowed.action.level === "read",
+          destructiveHint: allowed.action.level === "execute",
+          openWorldHint: false,
+        },
       },
-      (args: Record<string, unknown>) => runTool(deps, call, allowed, args),
+      (args: Record<string, unknown>) => runTool(deps, call, allowed, args, context),
     );
   }
   return server;
@@ -71,9 +101,12 @@ async function runTool(
   deps: SourceDeps,
   call: McpCall,
   allowed: AllowedTool,
-  args: Record<string, unknown>,
+  input: Record<string, unknown>,
+  context: CallContext,
 ): Promise<CallToolResult> {
   const { tool, connector, action } = allowed;
+  const { rights, rules } = context;
+  const args = { ...input };
   const log = async (outcome: Outcome, extra: Record<string, unknown>) => {
     await appendAudit(deps.sql, {
       category: "mcp",
@@ -95,41 +128,96 @@ async function runTool(
     });
   };
 
-  // Objekt prüfen, bevor die Quelle überhaupt gefragt wird.
+  // 2. Not-Aus für die ganze Person (global oder persönlich).
+  if (rights.stop) {
+    await log("blocked", { reason: "emergency_stop", stopScope: rights.stop.scope, results: 0 });
+    return errorResult(STOP_MESSAGE);
+  }
+  // 3. Arbeitszeit.
+  const hours = checkWorkingHours(rules);
+  if (!hours.allowed) {
+    await log("blocked", { reason: "outside_working_hours", results: 0 });
+    return errorResult(hours.message);
+  }
+
+  // 4. Objekt prüfen, bevor die Quelle überhaupt gefragt wird.
   let targets: { object: SourceObject } | { objects: SourceObject[] };
   if (tool.objectParam) {
     const name = String(args[tool.objectParam] ?? "");
     const object = await findObjectByName(deps.sql, connector.kind, name);
-    const released = object && !object.missingSince && RELEASABLE.includes(object.classification);
-    const granted = released && (await hasReadGrant(deps.sql, call.user.id, object.id));
-    if (!object || !released || !granted) {
+    const read = object ? cellFor(rights, object.id, "read") : null;
+    if (!object || !read || (!read.allowed && read.blockedBy !== "not_aus")) {
+      const released = object && !object.missingSince && RELEASABLE.includes(object.classification);
       await log("blocked", {
         object: name,
         ...(object ? { objectId: object.id, classification: object.classification } : {}),
-        reason: !object ? "object_unknown" : !released ? "object_not_released" : "not_granted",
+        reason: !object
+          ? "object_unknown"
+          : !released
+            ? "object_not_released"
+            : read?.blockedBy === "mcp_quellen"
+              ? "source_not_in_mcp"
+              : "not_granted",
         results: 0,
       });
       // Für die KI identisch, ob es das Objekt nicht gibt, ob es gesperrt oder nicht gegeben ist: 🔴 bleibt unsichtbar.
       return errorResult(`Nicht gefunden: ${name}. Die freigegebenen Objekte zeigt das Werkzeug zum Auflisten.`);
     }
+    if (!read.allowed) {
+      await log("blocked", { object: object.name, objectId: object.id, reason: "emergency_stop", stopScope: "source", results: 0 });
+      return errorResult(STOP_MESSAGE);
+    }
+    if (action.level !== "read") {
+      const cell = cellFor(rights, object.id, action.level)!;
+      if (!cell.allowed) {
+        await log("blocked", { object: object.name, objectId: object.id, reason: "level_not_granted", blockedBy: cell.blockedBy, results: 0 });
+        return errorResult(
+          cell.blockedBy === "not_aus"
+            ? STOP_MESSAGE
+            : `Für ${object.name} fehlt das Recht ${LEVEL_LABELS[action.level]} (${cell.reason ?? "nicht vergeben"}).`,
+        );
+      }
+    }
     targets = { object };
   } else {
-    targets = { objects: await visibleObjects(deps.sql, connector.kind, call.user.id) };
+    targets = { objects: readableObjects(rights, connector.kind) };
   }
 
+  // 5. Schreiblimit und Menge.
+  if (action.level !== "read") {
+    const limit = await checkWriteLimit(deps.sql, call.mcp.id, rules.maxWritesPerHour);
+    if (!limit.allowed) {
+      await log("blocked", { ...objectDetails(targets), reason: "write_limit", limit: rules.maxWritesPerHour, results: 0 });
+      return errorResult(
+        rules.maxWritesPerHour === 0
+          ? "Gesperrt durch Regel: Für diesen Zugang ist Schreiben gesperrt (Schreiblimit 0)."
+          : `Gesperrt durch Regel: Schreiblimit erreicht (${rules.maxWritesPerHour} pro Stunde), wieder möglich ab ${formatClock(limit.retryAt, rules.timezone)} Uhr.`,
+      );
+    }
+  }
+  if ("limit" in tool.inputSchema) {
+    const requested = typeof args.limit === "number" ? args.limit : rules.maxRecords;
+    args.limit = Math.min(requested, rules.maxRecords);
+  }
+
+  // 6. Connector ausführen.
   const groups = new Map<string, SourceObject[]>();
   for (const object of "object" in targets ? [targets.object] : targets.objects) {
     groups.set(object.sourceId, [...(groups.get(object.sourceId) ?? []), object]);
   }
 
-  const documents: Document[] = [];
+  let documents: Document[] = [];
   let currentSource: string | null = null;
   try {
     for (const [sourceId, objects] of groups) {
       currentSource = sourceId;
       const source = await sourceInfo(deps.sql, sourceId);
       if (!source) continue;
-      const ctx = connectorContext(deps, source);
+      const ctx = {
+        ...connectorContext(deps, source),
+        actor: { label: userLabel(call.user), mcp: call.mcp.name },
+        maxRecords: rules.maxRecords,
+      };
       const raw = await tool.run(ctx, args, "object" in targets ? { object: objects[0]! } : { objects });
       documents.push(...toDocuments(source.name, source.kind, objects, raw));
     }
@@ -152,9 +240,25 @@ async function runTool(
     );
   }
 
-  await log("allowed", { ...objectDetails(targets), results: documents.length });
+  // 7. Auf die erlaubte Menge kürzen.
+  const inner = documents.find((document) => typeof document.metadata.truncatedFrom === "number");
+  const total = inner ? (inner.metadata.truncatedFrom as number) : documents.length;
+  const truncated = action.level === "read" && (inner !== undefined || documents.length > rules.maxRecords);
+  if (truncated) documents = documents.slice(0, rules.maxRecords);
+
+  // 8. Log: bei Schreibvorgängen Ziel und Kennung (z.B. issue#12), nie Inhalte.
+  await log("allowed", {
+    ...objectDetails(targets),
+    results: documents.length,
+    ...(truncated ? { truncated: true, total } : {}),
+    ...(action.level !== "read" ? { written: documents.map((document) => document.metadata.id) } : {}),
+  });
   if (documents.length === 0) return { content: [{ type: "text", text: "Keine Ergebnisse." }] };
-  return { content: documents.map((document) => ({ type: "text", text: renderDocument(document) })) };
+  const content: CallToolResult["content"] = documents.map((document) => ({ type: "text", text: renderDocument(document) }));
+  if (truncated) {
+    content.push({ type: "text", text: `Gekürzt auf ${rules.maxRecords} von ${total} Einträgen (Regel: höchstens ${rules.maxRecords} pro Abfrage).` });
+  }
+  return { content };
 }
 
 /** Schritt 5: Nur Dokumente aus freigegebenen Objekten, ergänzt um Quelle, Objekt und Einstufung. */
@@ -207,12 +311,21 @@ function errorResult(text: string): CallToolResult {
   return { isError: true, content: [{ type: "text", text }] };
 }
 
-/** Parameter fürs Log: kurz, ohne verschachtelte Inhalte. */
+/** Parameter, die Inhalte tragen (Text eines Issues, Dateien, Commit-Nachricht): im Log nur ihre Länge. */
+const CONTENT_PARAMS = new Set(["title", "body", "message", "files", "content"]);
+
+/** Parameter fürs Log: kurz, ohne Inhalte und ohne verschachtelte Werte. */
 function loggableParams(args: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(
-    Object.entries(args).map(([key, value]) => [
-      key,
-      typeof value === "string" ? value.slice(0, 200) : typeof value === "number" || typeof value === "boolean" ? value : null,
-    ]),
+    Object.entries(args).map(([key, value]) => {
+      if (CONTENT_PARAMS.has(key)) {
+        const size = typeof value === "string" ? `${value.length} Zeichen` : Array.isArray(value) ? `${value.length} Einträge` : null;
+        return [key, size ? `(Inhalt, ${size})` : null];
+      }
+      return [
+        key,
+        typeof value === "string" ? value.slice(0, 200) : typeof value === "number" || typeof value === "boolean" ? value : null,
+      ];
+    }),
   );
 }

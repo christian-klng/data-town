@@ -2,40 +2,105 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { appendAuditTx } from "../../audit/audit.js";
 import { getUser, userLabel, type User } from "../../auth/users.js";
+import { CONNECTORS } from "../../connectors/registry.js";
+import { LEVEL_LABELS } from "../../connectors/types.js";
 import {
   activationFor,
+  applyScope,
   approvalDenied,
   createMcp,
   getMcp,
   listMcps,
+  requestScope,
+  setMcpRules,
   setMcpStatus,
   TEMPLATE_LABELS,
+  TEMPLATES,
   type Mcp,
+  type McpRules,
+  type McpScope,
   type McpTemplate,
 } from "../../mcp/mcps.js";
+import { actionKey, BLOCKER_LABELS, effectiveRights, scopeExpands, templateHasExecute } from "../../mcp/permissions.js";
+import { describeHours, effectiveRules, getRuleSettings } from "../../safety/rules.js";
 import { listConnections, revokeGrant } from "../../oauth/oauth.js";
 import { baseUrl, currentSession, firstIssue, requireRole, type AppDeps } from "../context.js";
 import { mcpUrl } from "./oauth.js";
 
 /**
  * MCPs verwalten (Admins), einsehen (Prüfer) und die eigenen MCPs mit Verbindungsadresse (alle).
+ *
+ * MCP-Ebene (KONZEPT.md, Abschnitt 8): Vorlage und Quellen schränken ein. Einschränken geht sofort. Wer den eigenen
+ * MCP erweitert, braucht eine zweite Person; ⚡ braucht immer eine zweite Person. Bis zur Freigabe gilt die alte
+ * Einstellung weiter.
  */
+
+const ALL_ACTION_KEYS = Object.values(CONNECTORS).flatMap((connector) => connector.actions.map((action) => actionKey(connector.kind, action.id)));
+
+const templateSchema = z.enum(TEMPLATES as [McpTemplate, ...McpTemplate[]], "Unbekannte Vorlage.");
+const customActionsSchema = z
+  .array(z.string().refine((key) => ALL_ACTION_KEYS.includes(key), "Unbekannte Aktion."))
+  .max(500)
+  .transform((keys) => [...new Set(keys)].sort());
+const sourceIdsSchema = z.array(z.uuid()).max(500).nullable();
+
+const timeSchema = z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$|^24:00$/, "Uhrzeit als HH:MM.");
+export const workingHoursSchema = z
+  .object({
+    days: z.array(z.number().int().min(1).max(7)).min(1, "Mindestens ein Wochentag.").max(7),
+    start: timeSchema,
+    end: timeSchema,
+  })
+  .refine((value) => value.start < value.end, "Das Ende muss nach dem Beginn liegen.");
+
+const rulesSchema = z.object({
+  maxRecords: z.number().int().min(1).max(1000).nullable(),
+  maxWritesPerHour: z.number().int().min(0).max(10000).nullable(),
+  workingHours: workingHoursSchema.nullable(),
+});
 
 const createSchema = z.object({
   userId: z.uuid("Bitte eine Person auswählen."),
   name: z.string().trim().min(1, "Bitte einen Namen angeben.").max(100, "Der Name ist zu lang."),
-  template: z.enum(Object.keys(TEMPLATE_LABELS) as [McpTemplate, ...McpTemplate[]]).default("read_only"),
+  template: templateSchema.default("read_only"),
+  customActions: customActionsSchema.default([]),
+  sourceIds: sourceIdsSchema.default(null),
 });
 
 const patchSchema = z
   .object({
     name: z.string().trim().min(1).max(100).optional(),
     status: z.enum(["active", "disabled"]).optional(),
+    template: templateSchema.optional(),
+    customActions: customActionsSchema.optional(),
+    sourceIds: sourceIdsSchema.optional(),
+    rules: rulesSchema.optional(),
   })
-  .refine((value) => value.name !== undefined || value.status !== undefined, "Keine Änderung angegeben.");
+  .refine(
+    (value) => Object.values(value).some((entry) => entry !== undefined),
+    "Keine Änderung angegeben.",
+  );
+
+function scopeOf(mcp: Pick<Mcp, "template" | "customActions" | "sourceIds">): McpScope {
+  return { template: mcp.template, customActions: mcp.customActions, sourceIds: mcp.sourceIds };
+}
 
 function withUrl(request: FastifyRequest, deps: AppDeps, mcp: Mcp) {
-  return { ...mcp, url: mcpUrl(baseUrl(request, deps), mcp.id), templateLabel: TEMPLATE_LABELS[mcp.template] };
+  return {
+    ...mcp,
+    url: mcpUrl(baseUrl(request, deps), mcp.id),
+    templateLabel: TEMPLATE_LABELS[mcp.template],
+    pendingTemplateLabel: mcp.pendingChange ? TEMPLATE_LABELS[mcp.pendingChange.template] : null,
+  };
+}
+
+class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
 }
 
 function actorOf(user: User) {
@@ -63,9 +128,15 @@ export function registerMcpAdminRoutes(app: FastifyInstance, deps: AppDeps): voi
     const owner = await getUser(deps.sql, parsed.data.userId);
     if (!owner || !owner.active) return reply.code(400).send({ error: "invalid", message: "Diese Person gibt es nicht oder sie ist deaktiviert." });
 
+    const scope: McpScope = {
+      template: parsed.data.template,
+      customActions: parsed.data.template === "custom" ? parsed.data.customActions : [],
+      sourceIds: parsed.data.sourceIds,
+    };
+    const execute = templateHasExecute(scope);
     const id = await deps.sql.begin(async (tx) => {
-      const activation = await activationFor(tx, session.user, owner.id);
-      const id = await createMcp(tx, { ...parsed.data, createdBy: session.user.id, activation });
+      const activation = await activationFor(tx, session.user, owner.id, { execute });
+      const id = await createMcp(tx, { ...scope, userId: owner.id, name: parsed.data.name, createdBy: session.user.id, activation });
       await appendAuditTx(tx, {
         category: "admin",
         action: "mcp.created",
@@ -76,6 +147,9 @@ export function registerMcpAdminRoutes(app: FastifyInstance, deps: AppDeps): voi
           mcp: parsed.data.name,
           user: userLabel(owner),
           template: parsed.data.template,
+          ...(scope.template === "custom" ? { customActions: scope.customActions } : {}),
+          ...(scope.sourceIds ? { sourceIds: scope.sourceIds } : {}),
+          ...(execute ? { execute: true } : {}),
           status: activation.status,
           ...(activation.status === "active" && activation.withoutSecondPerson ? { withoutSecondPerson: true } : {}),
         },
@@ -94,7 +168,7 @@ export function registerMcpAdminRoutes(app: FastifyInstance, deps: AppDeps): voi
     const mcp = z.uuid().safeParse(request.params.id).success ? await getMcp(deps.sql, request.params.id) : null;
     if (!mcp) return reply.code(404).send({ error: "not_found", message: "MCP nicht gefunden." });
 
-    await deps.sql.begin(async (tx) => {
+    const failed = await deps.sql.begin(async (tx) => {
       if (parsed.data.name && parsed.data.name !== mcp.name) {
         await tx`update mcps set name = ${parsed.data.name} where id = ${mcp.id}`;
         await appendAuditTx(tx, {
@@ -118,8 +192,8 @@ export function registerMcpAdminRoutes(app: FastifyInstance, deps: AppDeps): voi
         });
       }
       if (parsed.data.status === "active" && mcp.status === "disabled") {
-        // Wieder einschalten ist eine neue Freigabe: den eigenen MCP gibt eine zweite Person frei.
-        const activation = await activationFor(tx, session.user, mcp.userId);
+        // Wieder einschalten ist eine neue Freigabe: den eigenen MCP und jeden mit ⚡ gibt eine zweite Person frei.
+        const activation = await activationFor(tx, session.user, mcp.userId, { execute: templateHasExecute(mcp) });
         await setMcpStatus(tx, mcp.id, activation);
         await appendAuditTx(tx, {
           category: "admin",
@@ -134,7 +208,71 @@ export function registerMcpAdminRoutes(app: FastifyInstance, deps: AppDeps): voi
           },
         });
       }
+      if (parsed.data.template !== undefined || parsed.data.customActions !== undefined || parsed.data.sourceIds !== undefined) {
+        const template = parsed.data.template ?? mcp.template;
+        const next: McpScope = {
+          template,
+          customActions: template === "custom" ? (parsed.data.customActions ?? mcp.customActions) : [],
+          sourceIds: parsed.data.sourceIds !== undefined ? parsed.data.sourceIds : mcp.sourceIds,
+        };
+        const { expands, addsExecute } = scopeExpands(scopeOf(mcp), next);
+        const details = { mcp: mcp.name, user: mcp.userLabel, from: scopeOf(mcp), to: next };
+        if (!expands) {
+          await applyScope(tx, mcp.id, next);
+          await appendAuditTx(tx, { category: "admin", action: "mcp.scope_changed", ...actorOf(session.user), targetType: "mcp", targetId: mcp.id, details });
+        } else {
+          // Erweitern: der eigene MCP und alles mit ⚡ braucht eine zweite Person.
+          const outcome =
+            mcp.userId === session.user.id || addsExecute
+              ? await activationFor(tx, session.user, mcp.userId, { execute: true })
+              : ({ status: "active", approvedBy: session.user.id, withoutSecondPerson: false } as const);
+          if (outcome.status === "pending") {
+            await requestScope(tx, mcp.id, next, session.user.id);
+            await appendAuditTx(tx, { category: "admin", action: "mcp.scope_requested", ...actorOf(session.user), targetType: "mcp", targetId: mcp.id, details });
+          } else {
+            await applyScope(tx, mcp.id, next);
+            if (outcome.withoutSecondPerson) await tx`update mcps set approved_without_second_person = true where id = ${mcp.id}`;
+            await appendAuditTx(tx, {
+              category: "admin",
+              action: "mcp.scope_changed",
+              ...actorOf(session.user),
+              targetType: "mcp",
+              targetId: mcp.id,
+              details: { ...details, ...(outcome.withoutSecondPerson ? { withoutSecondPerson: true } : {}) },
+            });
+          }
+        }
+      }
+      if (parsed.data.rules) {
+        const settings = await getRuleSettings(tx);
+        const rules: McpRules = parsed.data.rules;
+        // Pro MCP nur strenger als global.
+        if (rules.maxRecords !== null && rules.maxRecords > settings.maxRecords) {
+          throw new HttpError(400, `Pro MCP nur strenger als global: höchstens ${settings.maxRecords} Datensätze.`);
+        }
+        if (rules.maxWritesPerHour !== null && rules.maxWritesPerHour > settings.maxWritesPerHour) {
+          throw new HttpError(400, `Pro MCP nur strenger als global: höchstens ${settings.maxWritesPerHour} Schreibvorgänge pro Stunde.`);
+        }
+        await setMcpRules(tx, mcp.id, rules);
+        await appendAuditTx(tx, {
+          category: "admin",
+          action: "mcp.rules_changed",
+          ...actorOf(session.user),
+          targetType: "mcp",
+          targetId: mcp.id,
+          details: {
+            mcp: mcp.name,
+            user: mcp.userLabel,
+            from: { maxRecords: mcp.maxRecords, maxWritesPerHour: mcp.maxWritesPerHour, workingHours: mcp.workingHours },
+            to: rules,
+          },
+        });
+      }
+    }).catch((error: unknown) => {
+      if (error instanceof HttpError) return error;
+      throw error;
     });
+    if (failed instanceof HttpError) return reply.code(failed.status).send({ error: "invalid", message: failed.message });
     return reply.send({ mcp: withUrl(request, deps, (await getMcp(deps.sql, mcp.id))!) });
   });
 
@@ -147,15 +285,28 @@ export function registerMcpAdminRoutes(app: FastifyInstance, deps: AppDeps): voi
     const denied = await approvalDenied(deps.sql, session.user, mcp);
     if (denied) return reply.code(403).send({ error: "forbidden", message: denied });
     await deps.sql.begin(async (tx) => {
-      await setMcpStatus(tx, mcp.id, { status: "active", approvedBy: session.user.id, withoutSecondPerson: false });
-      await appendAuditTx(tx, {
-        category: "admin",
-        action: "mcp.approved",
-        ...actorOf(session.user),
-        targetType: "mcp",
-        targetId: mcp.id,
-        details: { mcp: mcp.name, user: mcp.userLabel, role: session.user.role },
-      });
+      if (mcp.pendingChange) {
+        await applyScope(tx, mcp.id, mcp.pendingChange);
+        await appendAuditTx(tx, {
+          category: "admin",
+          action: "mcp.scope_approved",
+          ...actorOf(session.user),
+          targetType: "mcp",
+          targetId: mcp.id,
+          details: { mcp: mcp.name, user: mcp.userLabel, role: session.user.role, from: scopeOf(mcp), to: mcp.pendingChange },
+        });
+      }
+      if (mcp.status === "pending") {
+        await setMcpStatus(tx, mcp.id, { status: "active", approvedBy: session.user.id, withoutSecondPerson: false });
+        await appendAuditTx(tx, {
+          category: "admin",
+          action: "mcp.approved",
+          ...actorOf(session.user),
+          targetType: "mcp",
+          targetId: mcp.id,
+          details: { mcp: mcp.name, user: mcp.userLabel, role: session.user.role },
+        });
+      }
     });
     return reply.send({ mcp: withUrl(request, deps, (await getMcp(deps.sql, mcp.id))!) });
   });
@@ -177,6 +328,76 @@ export function registerMcpAdminRoutes(app: FastifyInstance, deps: AppDeps): voi
       });
     });
     return reply.send({ ok: true });
+  });
+
+  /** Wartende Erweiterung verwerfen (jeder Admin): Es bleibt bei der bisherigen Einstellung. */
+  app.post<{ Params: { id: string } }>("/api/admin/mcps/:id/discard-change", async (request, reply) => {
+    const session = await requireRole(request, reply, deps, ["admin"]);
+    if (!session) return;
+    const mcp = z.uuid().safeParse(request.params.id).success ? await getMcp(deps.sql, request.params.id) : null;
+    if (!mcp?.pendingChange) return reply.code(404).send({ error: "not_found", message: "Keine wartende Änderung." });
+    await deps.sql.begin(async (tx) => {
+      await applyScope(tx, mcp.id, scopeOf(mcp));
+      await appendAuditTx(tx, {
+        category: "admin",
+        action: "mcp.scope_discarded",
+        ...actorOf(session.user),
+        targetType: "mcp",
+        targetId: mcp.id,
+        details: { mcp: mcp.name, user: mcp.userLabel, discarded: mcp.pendingChange },
+      });
+    });
+    return reply.send({ mcp: withUrl(request, deps, (await getMcp(deps.sql, mcp.id))!) });
+  });
+
+  /**
+   * Ansicht „effektive Rechte“: pro Objekt 👁 ✏️ ⚡ mit der Ebene, die sperrt, und die Werkzeuge, wie die KI sie sieht.
+   * Gerechnet mit derselben Funktion wie am MCP-Endpunkt. Für Admins, Prüfer und die Person selbst.
+   */
+  app.get<{ Params: { id: string } }>("/api/mcps/:id/effective", async (request, reply) => {
+    const session = await currentSession(request, deps);
+    if (!session) return reply.code(401).send({ error: "not_authenticated", message: "Bitte anmelden." });
+    const mcp = z.uuid().safeParse(request.params.id).success ? await getMcp(deps.sql, request.params.id) : null;
+    const allowed = mcp && (session.user.role === "admin" || session.user.role === "pruefer" || mcp.userId === session.user.id);
+    if (!mcp || !allowed) return reply.code(404).send({ error: "not_found", message: "MCP nicht gefunden." });
+    const [rights, settings] = await Promise.all([
+      effectiveRights(deps.sql, { userId: mcp.userId, scope: scopeOf(mcp) }),
+      getRuleSettings(deps.sql),
+    ]);
+    const rules = effectiveRules(settings, mcp);
+    const cell = (value: { allowed: boolean; blockedBy: keyof typeof BLOCKER_LABELS | null; reason: string | null }) => ({
+      ...value,
+      blockedByLabel: value.blockedBy ? BLOCKER_LABELS[value.blockedBy] : null,
+    });
+    return reply.send({
+      mcp: { id: mcp.id, name: mcp.name, status: mcp.status, templateLabel: TEMPLATE_LABELS[mcp.template] },
+      stop: rights.stop,
+      // Ein MCP, der nicht aktiv ist, verbindet sich gar nicht erst.
+      inactive: mcp.status !== "active",
+      objects: rights.objects.map((entry) => ({
+        objectId: entry.object.id,
+        object: entry.object.name,
+        source: entry.sourceName,
+        classification: entry.object.classification,
+        read: cell(entry.read),
+        draft: cell(entry.draft),
+        execute: cell(entry.execute),
+      })),
+      tools: rights.tools.map(({ tool, action, connector }) => ({
+        name: tool.name,
+        title: tool.title,
+        level: action.level,
+        levelLabel: LEVEL_LABELS[action.level],
+        action: action.label,
+        source: connector.label,
+      })),
+      rules: {
+        maxRecords: rules.maxRecords,
+        maxWritesPerHour: rules.maxWritesPerHour,
+        workingHours: rules.windows.map((window) => `${describeHours(window.hours)} (${window.label})`),
+        timezone: rules.timezone,
+      },
+    });
   });
 
   /** Verbindung eines KI-Clients trennen (Admin). Alle Tokens dieser Verbindung gelten sofort nicht mehr. */

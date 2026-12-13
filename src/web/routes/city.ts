@@ -1,9 +1,12 @@
 import type { FastifyInstance } from "fastify";
 import { ROLE_LABELS, userLabel } from "../../auth/users.js";
-import { connectorFor } from "../../connectors/registry.js";
+import { appPermissionsUrl } from "../../connectors/github/setup.js";
+import { CONNECTORS, connectorFor } from "../../connectors/registry.js";
 import { RELEASABLE } from "../../connectors/types.js";
 import { listGrants, objectCapabilities } from "../../mcp/grants.js";
 import { listMcps, TEMPLATE_LABELS } from "../../mcp/mcps.js";
+import { actionKey } from "../../mcp/permissions.js";
+import { activeStops } from "../../safety/emergency.js";
 import { listConnections } from "../../oauth/oauth.js";
 import { listObjects, listSources, type Source } from "../../sources/sources.js";
 import { baseUrl, currentSession, type AppDeps } from "../context.js";
@@ -39,12 +42,15 @@ export function registerCityRoutes(app: FastifyInstance, deps: AppDeps): void {
     }
     const base = baseUrl(request, deps);
 
-    const [sources, grants, mcps, connections] = await Promise.all([
+    const [sources, grants, mcps, connections, stops] = await Promise.all([
       listSources(deps.sql),
       listGrants(deps.sql, full ? {} : { userId: viewer.id }),
       listMcps(deps.sql, full ? {} : { userId: viewer.id }),
       listConnections(deps.sql, full ? {} : { userId: viewer.id }),
+      activeStops(deps.sql),
     ]);
+    const stopView = (stop: (typeof stops)[number] | undefined) =>
+      stop ? { id: stop.id, startedAt: stop.startedAt, startedByLabel: stop.startedByLabel, reason: stop.startReason } : null;
     const ownGranted = new Set(grants.filter((grant) => grant.read).map((grant) => grant.objectId));
 
     const sourceViews = [];
@@ -58,7 +64,7 @@ export function registerCityRoutes(app: FastifyInstance, deps: AppDeps): void {
           parentId: null as string | null,
           classification: object.classification,
           missing: object.missingSince !== null,
-          ...objectCapabilities(object, source.kind),
+          ...objectCapabilities(object, source),
         }));
       // Mitarbeiter sehen nur Quellen, in denen sie etwas dürfen.
       if (!full && objects.length === 0) continue;
@@ -68,6 +74,8 @@ export function registerCityRoutes(app: FastifyInstance, deps: AppDeps): void {
         name: source.name,
         connection: connectionLabel(source),
         health: source.healthStatus,
+        accessLevel: source.accessLevel,
+        stop: stopView(stops.find((stop) => stop.scope === "source" && stop.sourceId === source.id)),
         ...(full
           ? {
               healthChecks: source.healthChecks,
@@ -77,6 +85,11 @@ export function registerCityRoutes(app: FastifyInstance, deps: AppDeps): void {
               unclassifiedCount: source.counts.unclassified,
               missingCount: source.missingCount,
               installUrl: typeof source.config.htmlUrl === "string" ? `${source.config.htmlUrl}/installations/new` : null,
+              permissionsUrl: source.kind === "github" ? appPermissionsUrl(source.config) : null,
+              pendingAccessLevel: source.pendingAccessLevel,
+              pendingAccessRequestedBy: source.pendingAccessRequestedBy,
+              pendingAccessRequestedByLabel: source.pendingAccessRequestedByLabel,
+              accessWithoutSecondPerson: source.accessWithoutSecondPerson,
             }
           : {}),
         objects,
@@ -100,12 +113,14 @@ export function registerCityRoutes(app: FastifyInstance, deps: AppDeps): void {
         role: user.role,
         roleLabel: ROLE_LABELS[user.role],
         active: user.active,
+        stop: stopView(stops.find((stop) => stop.scope === "user" && stop.userId === user.id)),
         mcps: mcps
           .filter((mcp) => mcp.userId === user.id)
           .map((mcp) => ({
             ...mcp,
             url: mcpUrl(base, mcp.id),
             templateLabel: TEMPLATE_LABELS[mcp.template],
+            pendingTemplateLabel: mcp.pendingChange ? TEMPLATE_LABELS[mcp.pendingChange.template] : null,
             connectionList: connections.filter((connection) => connection.mcpId === mcp.id),
           })),
       };
@@ -118,6 +133,13 @@ export function registerCityRoutes(app: FastifyInstance, deps: AppDeps): void {
       residents,
       grants,
       templates: TEMPLATE_LABELS,
+      // Aktionskatalog für die Vorlage „Benutzerdefiniert“.
+      catalog: Object.values(CONNECTORS).map((connector) => ({
+        kind: connector.kind,
+        label: connector.label,
+        actions: connector.actions.map((action) => ({ key: actionKey(connector.kind, action.id), label: action.label, level: action.level })),
+      })),
+      emergency: { global: stopView(stops.find((stop) => stop.scope === "global")) },
     });
   });
 }

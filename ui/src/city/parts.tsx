@@ -1,6 +1,6 @@
 import { Menu, Tooltip } from "@mantine/core";
-import { IconEye, IconPencil } from "@tabler/icons-react";
-import { CLASSIFICATION_HINTS, CLASSIFICATION_LABELS, CLASSIFICATIONS, type Classification, type CityObject } from "../api";
+import { IconBolt, IconCheck, IconEye, IconPencil } from "@tabler/icons-react";
+import { CLASSIFICATION_HINTS, CLASSIFICATION_LABELS, CLASSIFICATIONS, type ActionLevel, type Classification, type CityObject } from "../api";
 
 /** Kleine Bausteine der Stadt-Oberfläche: Einstufungspunkte, Rechte-Schalter, Anteilsbalken. */
 
@@ -88,23 +88,34 @@ export function ClassPicker({
 
 export type ToggleState = "on" | "off" | "na";
 
-/** Schalter 👁 Lesen oder ✏️ Schreiben. „na“: lässt sich für dieses Objekt nicht vergeben (gestrichelt). */
+const TOGGLE_LABELS: Record<ActionLevel, string> = { read: "Lesen", draft: "Schreiben", execute: "Ausführen" };
+
+export function LevelIcon({ level, size = 14 }: { level: ActionLevel; size?: number }) {
+  if (level === "read") return <IconEye size={size} stroke={1.8} />;
+  if (level === "draft") return <IconPencil size={size} stroke={1.8} />;
+  return <IconBolt size={size} stroke={1.8} />;
+}
+
+/**
+ * Schalter 👁 Lesen, ✏️ Schreiben oder ⚡ Ausführen (KONZEPT.md, Abschnitt 14):
+ * „na“ = nicht möglich (gestrichelt, Grund im Tooltip), „off“ = grauer Rahmen, „on“ = indigo gefüllt mit Haken.
+ */
 export function RightToggle({
-  kind,
+  level,
   objectName,
   state,
   disabled,
   reason,
   onToggle,
 }: {
-  kind: "read" | "write";
+  level: ActionLevel;
   objectName: string;
   state: ToggleState;
   disabled: boolean;
-  reason?: string;
+  reason?: string | null;
   onToggle: () => void;
 }) {
-  const label = kind === "read" ? "Lesen" : "Schreiben";
+  const label = TOGGLE_LABELS[level];
   const title = state === "na" ? `${label}: ${reason ?? "nicht möglich"}` : `${label}: ${state === "on" ? "erlaubt" : "nicht erlaubt"}`;
   return (
     <Tooltip label={title} withArrow openDelay={300}>
@@ -116,19 +127,57 @@ export function RightToggle({
         disabled={disabled || state === "na"}
         onClick={onToggle}
       >
-        {kind === "read" ? <IconEye size={14} stroke={1.8} /> : <IconPencil size={14} stroke={1.8} />}
+        {state === "on" ? <IconCheck size={14} stroke={2.4} /> : <LevelIcon level={level} />}
       </button>
     </Tooltip>
   );
 }
 
-/** Warum sich ein Objekt nicht vergeben lässt. */
-export function unavailableReason(object: CityObject, kind: "read" | "write"): string {
-  if (object.missing) return "in der Quelle verschwunden";
-  if (object.classification === "unclassified") return "erst einstufen";
-  if (object.classification === "blocked") return "gesperrt, für die KI unsichtbar";
-  if (kind === "write") return "für diese Quelle noch nicht verfügbar";
-  return "nicht möglich";
+/** Kopfzeile über den Schaltern. */
+export function ToggleHeads() {
+  return (
+    <span className="dt-toggles" aria-hidden="true">
+      {(["read", "draft", "execute"] as const).map((level) => (
+        <Tooltip key={level} label={TOGGLE_LABELS[level]} withArrow openDelay={300}>
+          <span style={{ width: 28, display: "inline-flex", justifyContent: "center" }}>
+            <LevelIcon level={level} size={13} />
+          </span>
+        </Tooltip>
+      ))}
+    </span>
+  );
+}
+
+/**
+ * Zustand der drei Schalter für ein Objekt. Ein vergebenes Recht bleibt sichtbar (und lässt sich ausschalten),
+ * auch wenn es gerade nicht wirkt.
+ */
+export function toggleStates(object: CityObject, level: ActionLevel | null): Record<ActionLevel, ToggleState> {
+  const rank = level ? LEVEL_RANK[level] : 0;
+  const state = (target: ActionLevel, possible: boolean): ToggleState =>
+    rank >= LEVEL_RANK[target] ? "on" : possible ? "off" : "na";
+  return { read: state("read", object.canRead), draft: state("draft", object.canWrite), execute: state("execute", object.canExecute) };
+}
+
+/** Für Übersichten: „an“ nur, wenn das Recht vergeben ist und auch wirkt. */
+export function effectiveState(object: CityObject, level: ActionLevel | null, target: ActionLevel): ToggleState {
+  const possible = target === "read" ? object.canRead : target === "draft" ? object.canWrite : object.canExecute;
+  if (!possible) return "na";
+  return level && LEVEL_RANK[level] >= LEVEL_RANK[target] ? "on" : "off";
+}
+
+/** Neue Stufe nach einem Klick: Einschalten schaltet die niedrigeren mit ein, Ausschalten die höheren mit aus. */
+export function nextLevel(current: ActionLevel | null, clicked: ActionLevel): ActionLevel | null {
+  const on = current !== null && LEVEL_RANK[current] >= LEVEL_RANK[clicked];
+  if (!on) return clicked;
+  if (clicked === "read") return null;
+  return clicked === "draft" ? "read" : "draft";
+}
+
+export const LEVEL_RANK: Record<ActionLevel, number> = { read: 1, draft: 2, execute: 3 };
+
+export function reasonFor(object: CityObject, level: ActionLevel): string | null {
+  return level === "read" ? object.readReason : level === "draft" ? object.writeReason : object.executeReason;
 }
 
 /** Segmente für bis zu 12 Objekte, darüber ein Anteilsbalken („4 von 80“). */

@@ -32,8 +32,16 @@ export const CLASSIFICATION_LABELS: Record<Classification, string> = {
   blocked: "🔴 Gesperrt",
 };
 
-/** 👁 Lesen · ✏️ Entwurf · ⚡ Ausführen (in v1 global gesperrt). */
+/** 👁 Lesen · ✏️ Entwurf · ⚡ Ausführen (standardmäßig gesperrt, pro Quelle freischaltbar). */
 export type ActionLevel = "read" | "draft" | "execute";
+export const ACTION_LEVELS: readonly ActionLevel[] = ["read", "draft", "execute"];
+export const LEVEL_RANK: Record<ActionLevel, number> = { read: 1, draft: 2, execute: 3 };
+export const LEVEL_LABELS: Record<ActionLevel, string> = { read: "👁 Lesen", draft: "✏️ Schreiben", execute: "⚡ Ausführen" };
+
+/** Lässt eine Höchststufe (z.B. die Einstellung der Quelle) die Stufe einer Aktion zu? */
+export function levelAllows(max: ActionLevel, level: ActionLevel): boolean {
+  return LEVEL_RANK[level] <= LEVEL_RANK[max];
+}
 
 export type HealthStatus = "green" | "yellow" | "red";
 
@@ -50,6 +58,8 @@ export interface SourceInfo {
   kind: SourceKind;
   name: string;
   config: Record<string, unknown>;
+  /** Globale Ebene: was die Quelle hergibt (Nur lesen, + Entwürfe, + Ausführen). */
+  accessLevel: ActionLevel;
 }
 
 /** Ein eingestuftes Objekt (Repo, Ordner …), wie es in der Datenbank steht. */
@@ -84,6 +94,10 @@ export interface ConnectorContext {
   credentials: CredentialAccess;
   fetch: typeof fetch;
   logger: Logger;
+  /** Wer über welchen MCP handelt. Für die Kennzeichnung geschriebener Inhalte („erstellt für …“). */
+  actor?: { label: string; mcp: string };
+  /** Sperrregel „höchstens X Datensätze pro Abfrage“, für Listen innerhalb eines Dokuments (z.B. Verzeichnisse). */
+  maxRecords?: number;
 }
 
 /**
@@ -125,6 +139,12 @@ export interface ActionDefinition {
   excludedFromReadOnly?: boolean;
 }
 
+/** Fügt an einen Text, den die KI schreibt, die Kennzeichnung an, wer es veranlasst hat (KONZEPT.md, Abschnitt 8). */
+export function attributionFooter(ctx: ConnectorContext): string {
+  const actor = ctx.actor;
+  return actor ? `Über Data Town erstellt für ${actor.label} · MCP ${actor.mcp}` : "Über Data Town erstellt";
+}
+
 /** Werkzeug, das dem KI-Client angeboten wird. Jedes gehört zu genau einer Aktion. */
 export interface ToolDefinition {
   name: string;
@@ -160,6 +180,8 @@ export interface Connector {
   listObjects?(ctx: ConnectorContext): Promise<DiscoveredObject[]>;
   /** Optional: Was hat sich in einem Objekt seit einem Zeitpunkt geändert? */
   changesSince?(ctx: ConnectorContext, object: SourceObject, since: Date): Promise<Change[]>;
+  /** Warum ein freigegebenes Objekt kein Schreibziel ist (z.B. „archiviert“), sonst null. */
+  writeTargetProblem?(object: Pick<SourceObject, "metadata">): string | null;
 }
 
 /** Fehler beim Zugang (ungültige Zugangsdaten, fehlende Rechte). Das Zugangs-Modul meldet ihn an die Gesundheitsprüfung. */

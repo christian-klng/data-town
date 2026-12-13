@@ -29,14 +29,34 @@ function repo(id: number, name: string, description: string) {
 
 const user = (login: string) => ({ login });
 
+/** Ein Schreib-Token: nur für bestimmte Repos und mit genau diesen Rechten. */
+export interface IssuedToken {
+  repositoryIds: number[];
+  permissions: Record<string, string>;
+}
+
+/** Eine schreibende Anfrage, wie sie bei GitHub angekommen ist. */
+export interface FakeWrite {
+  method: string;
+  path: string;
+  body: Record<string, unknown>;
+  token: IssuedToken;
+}
+
 export interface FakeGitHub {
   url: string;
   /** Pfade aller Anfragen, um zu prüfen, was data-town abgefragt hat. */
   requests: string[];
+  /** Alle schreibenden Anfragen mit dem Token, mit dem sie kamen. */
+  writes: FakeWrite[];
   state: {
     repos: ReturnType<typeof repo>[];
     permissions: Record<string, string>;
     selection: "all" | "selected";
+    /** Ist der Standard-Branch geschützt (Branch-Schutz)? Pro Repo-Name. */
+    protectedBranches: Set<string>;
+    /** Antwortet der Merge-Endpunkt mit 405 (z.B. weil der Branch-Schutz es verbietet)? */
+    mergeBlocked: boolean;
   };
   close(): Promise<void>;
 }
@@ -50,8 +70,14 @@ export async function startFakeGitHub(): Promise<FakeGitHub> {
     ],
     permissions: { metadata: "read", contents: "read", issues: "read", pull_requests: "read" },
     selection: "selected",
+    protectedBranches: new Set(["website"]),
+    mergeBlocked: false,
   };
   const requests: string[] = [];
+  const writes: FakeWrite[] = [];
+  const writeTokens = new Map<string, IssuedToken>();
+  const tokenOf = new Map<string, IssuedToken>();
+  const rank = (level: string | undefined) => (level === "write" ? 2 : level === "read" ? 1 : 0);
   const app = Fastify();
 
   const verifyJwt = (authorization: string | undefined): boolean => {
@@ -71,9 +97,29 @@ export async function startFakeGitHub(): Promise<FakeGitHub> {
       if (!verifyJwt(request.headers.authorization)) await reply.code(401).send({ message: "Bad credentials" });
       return;
     }
-    if (request.headers.authorization !== `Bearer ${INSTALLATION_TOKEN}`) {
+    const token = request.headers.authorization?.replace(/^Bearer /, "") ?? "";
+    const issued = writeTokens.get(token);
+    if (token !== INSTALLATION_TOKEN && !issued) {
       await reply.code(401).send({ message: "Bad credentials" });
+      return;
     }
+    if (request.method === "GET") return;
+    // Schreiben nur mit einem Schreib-Token für genau dieses Repo und mit dem passenden Recht.
+    const repoName = /^\/repos\/acme\/([^/]+)\//.exec(path)?.[1];
+    const repoId = state.repos.find((entry) => entry.full_name === `acme/${repoName}`)?.id;
+    const needed = path.includes("/git/") || path.endsWith("/merge") ? "contents" : path.includes("/pulls") ? "pull_requests" : "issues";
+    if (!issued || repoId === undefined || !issued.repositoryIds.includes(repoId) || issued.permissions[needed] !== "write") {
+      await reply.code(403).send({ message: "Resource not accessible by integration" });
+      return;
+    }
+    tokenOf.set(request.id, issued);
+  });
+  // Der Inhalt ist erst nach onRequest gelesen.
+  app.addHook("preHandler", async (request) => {
+    const token = tokenOf.get(request.id);
+    if (!token) return;
+    tokenOf.delete(request.id);
+    writes.push({ method: request.method, path: request.url.split("?")[0]!, body: (request.body ?? {}) as Record<string, unknown>, token });
   });
 
   const app_ = { id: Number(TEST_APP_ID), slug: "data-town-test", name: "data-town test", html_url: "https://github.com/apps/data-town-test", owner: user("acme") };
@@ -91,10 +137,21 @@ export async function startFakeGitHub(): Promise<FakeGitHub> {
       suspended_at: null,
     },
   ]);
-  app.post("/app/installations/1/access_tokens", async () => ({
-    token: INSTALLATION_TOKEN,
-    expires_at: new Date(Date.now() + 3600_000).toISOString(),
-  }));
+  app.post<{ Body: { permissions?: Record<string, string>; repository_ids?: number[] } | undefined }>(
+    "/app/installations/1/access_tokens",
+    async (request, reply) => {
+      const expires_at = new Date(Date.now() + 3600_000).toISOString();
+      const permissions = request.body?.permissions ?? state.permissions;
+      // Wie GitHub: Mehr Rechte als installiert gibt es nicht.
+      if (Object.entries(permissions).some(([key, level]) => rank(level) > rank(state.permissions[key]))) {
+        return reply.code(422).send({ message: "The permissions requested are not granted to this application." });
+      }
+      if (!request.body?.repository_ids) return { token: INSTALLATION_TOKEN, expires_at };
+      const token = `ghs_write_${writeTokens.size + 1}`;
+      writeTokens.set(token, { repositoryIds: request.body.repository_ids, permissions });
+      return { token, expires_at, permissions };
+    },
+  );
   app.get("/installation/repositories", async () => ({ total_count: state.repos.length, repositories: state.repos }));
 
   const issue = {
@@ -124,7 +181,7 @@ export async function startFakeGitHub(): Promise<FakeGitHub> {
   app.get("/repos/acme/website/issues", async () => [issue, pull]);
   app.get("/repos/acme/website/issues/1", async () => issue);
   app.get("/repos/acme/website/issues/1/comments", async () => [
-    { user: user("ben"), body: "Erledige ich morgen.", created_at: "2026-12-02T09:00:00Z" },
+    { id: 77, user: user("ben"), body: "Erledige ich morgen.", created_at: "2026-12-02T09:00:00Z" },
   ]);
   app.get("/repos/acme/website/pulls", async () => [pull]);
   app.get("/repos/acme/website/contents/", async () => [
@@ -140,13 +197,54 @@ export async function startFakeGitHub(): Promise<FakeGitHub> {
     content: Buffer.from("# Website\nHallo Welt\n").toString("base64"),
     html_url: "https://github.com/acme/website/blob/main/README.md",
   }));
+  // Schreiben (✏️ und ⚡). Antworten nur so weit, wie data-town sie auswertet.
+  let nextNumber = 10;
+  let nextComment = 500;
+  app.post<{ Body: { title: string } }>("/repos/acme/:repo/issues", async (request, reply) =>
+    reply.code(201).send({
+      ...issue,
+      number: nextNumber,
+      title: request.body.title,
+      html_url: `https://github.com/acme/${(request.params as { repo: string }).repo}/issues/${nextNumber++}`,
+    }),
+  );
+  app.post("/repos/acme/:repo/issues/:number/comments", async (_request, reply) => {
+    const id = nextComment++;
+    return reply.code(201).send({ id, html_url: `https://github.com/acme/website/issues/1#issuecomment-${id}` });
+  });
+  app.patch<{ Body: Record<string, string> }>("/repos/acme/:repo/issues/:number", async (request) => ({
+    ...issue,
+    ...request.body,
+    number: Number((request.params as { number: string }).number),
+  }));
+  app.delete("/repos/acme/:repo/issues/comments/:id", async (_request, reply) => reply.code(204).send());
+  app.get<{ Params: { repo: string; branch: string } }>("/repos/acme/:repo/branches/:branch", async (request) => ({
+    name: request.params.branch,
+    protected: state.protectedBranches.has(request.params.repo),
+  }));
+  app.get("/repos/acme/:repo/rules/branches/:branch", async () => []);
+  app.get("/repos/acme/:repo/git/ref/heads/*", async () => ({ object: { sha: "a".repeat(40) } }));
+  app.get("/repos/acme/:repo/git/commits/:sha", async () => ({ tree: { sha: "b".repeat(40) } }));
+  app.post("/repos/acme/:repo/git/trees", async (_request, reply) => reply.code(201).send({ sha: "c".repeat(40) }));
+  app.post("/repos/acme/:repo/git/commits", async (_request, reply) => reply.code(201).send({ sha: "d".repeat(40) }));
+  app.post("/repos/acme/:repo/git/refs", async (_request, reply) => reply.code(201).send({ ref: "x" }));
+  app.patch("/repos/acme/:repo/git/refs/heads/*", async () => ({ ref: "x" }));
+  app.delete("/repos/acme/:repo/git/refs/heads/*", async (_request, reply) => reply.code(204).send());
+  app.post<{ Body: { title: string; draft?: boolean } }>("/repos/acme/:repo/pulls", async (request, reply) =>
+    reply.code(201).send({ ...pull, number: nextNumber++, title: request.body.title, draft: request.body.draft ?? false }),
+  );
+  app.put("/repos/acme/:repo/pulls/:number/merge", async (_request, reply) => {
+    if (state.mergeBlocked) return reply.code(405).send({ message: "Base branch was modified. Review and try the merge again." });
+    return { sha: "e".repeat(40), merged: true, message: "Pull Request successfully merged" };
+  });
+
   // Darf nie abgefragt werden, solange das Repo gesperrt ist.
   app.get("/repos/acme/gehaelter/*", async () => [{ number: 99, title: "GEHEIM" }]);
 
   await app.listen({ host: "127.0.0.1", port: 0 });
   const address = app.server.address();
   const url = `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
-  return { url, requests, state, close: () => app.close() };
+  return { url, requests, writes, state, close: () => app.close() };
 }
 
 /** fetch, das Anfragen an api.github.com auf die nachgebaute API umlenkt. */

@@ -9,6 +9,7 @@ import {
   type Classification,
   type ConnectorContext,
   type HealthCheck,
+  type ActionLevel,
   type HealthStatus,
   type SourceInfo,
   type SourceKind,
@@ -39,6 +40,13 @@ export interface Source {
   lastSyncAt: string | null;
   lastSyncError: string | null;
   createdAt: string;
+  /** Globale Ebene: was die Quelle hergibt. */
+  accessLevel: ActionLevel;
+  /** ⚡ angefragt, wartet auf eine zweite Person. */
+  pendingAccessLevel: ActionLevel | null;
+  pendingAccessRequestedBy: string | null;
+  pendingAccessRequestedByLabel: string | null;
+  accessWithoutSecondPerson: boolean;
   /** Anzahl der vorhandenen Objekte je Einstufung (ohne verschwundene). */
   counts: Record<Classification, number>;
   missingCount: number;
@@ -55,6 +63,11 @@ interface SourceRow {
   last_sync_at: Date | null;
   last_sync_error: string | null;
   created_at: Date;
+  access_level: ActionLevel;
+  pending_access_level: ActionLevel | null;
+  pending_access_requested_by: string | null;
+  pending_access_requested_by_label: string | null;
+  access_without_second_person: boolean;
   counts: Partial<Record<Classification, number>> | null;
   missing_count: number | null;
 }
@@ -71,6 +84,11 @@ function toSource(row: SourceRow): Source {
     lastSyncAt: row.last_sync_at?.toISOString() ?? null,
     lastSyncError: row.last_sync_error,
     createdAt: row.created_at.toISOString(),
+    accessLevel: row.access_level,
+    pendingAccessLevel: row.pending_access_level,
+    pendingAccessRequestedBy: row.pending_access_requested_by,
+    pendingAccessRequestedByLabel: row.pending_access_requested_by_label,
+    accessWithoutSecondPerson: row.access_without_second_person,
     counts: { unclassified: 0, public: 0, internal: 0, personal: 0, blocked: 0, ...(row.counts ?? {}) },
     missingCount: row.missing_count ?? 0,
   };
@@ -78,7 +96,10 @@ function toSource(row: SourceRow): Source {
 
 const SOURCE_SELECT = (sql: AnySql) => sql`
   select s.id, s.kind, s.name, s.config, s.health_status, s.health_checks, s.health_checked_at, s.last_sync_at,
-    s.last_sync_error, s.created_at,
+    s.last_sync_error, s.created_at, s.access_level, s.pending_access_level, s.pending_access_requested_by,
+    (select coalesce(u.display_name, u.email) from users u where u.id = s.pending_access_requested_by)
+      as pending_access_requested_by_label,
+    s.access_without_second_person,
     (select jsonb_object_agg(classification, n) from (
        select classification, count(*)::int as n from source_objects
        where source_id = s.id and missing_since is null group by classification) c) as counts,
@@ -98,12 +119,20 @@ export async function getSource(sql: AnySql, id: string): Promise<Source | null>
 export async function createSource(
   tx: AnySql,
   vault: Vault,
-  input: { id?: string; kind: SourceKind; name: string; config: Record<string, unknown>; credentials: unknown },
+  input: {
+    id?: string;
+    kind: SourceKind;
+    name: string;
+    config: Record<string, unknown>;
+    credentials: unknown;
+    accessLevel?: ActionLevel;
+  },
 ): Promise<string> {
   const [row] = await tx<{ id: string }[]>`
-    insert into sources (id, kind, name, config, credentials_enc)
+    insert into sources (id, kind, name, config, credentials_enc, access_level)
     values (coalesce(${input.id ?? null}::uuid, gen_random_uuid()), ${input.kind}, ${input.name},
-      ${tx.json(input.config as postgres.JSONValue)}, ${encryptCredentials(vault, input.credentials)})
+      ${tx.json(input.config as postgres.JSONValue)}, ${encryptCredentials(vault, input.credentials)},
+      ${input.accessLevel ?? "read"})
     returning id`;
   return row!.id;
 }
@@ -202,7 +231,8 @@ export function connectorContext(deps: SourceDeps, source: SourceInfo): Connecto
 }
 
 export async function sourceInfo(sql: AnySql, id: string): Promise<SourceInfo | null> {
-  const [row] = await sql<SourceInfo[]>`select id, kind, name, config from sources where id = ${id}`;
+  const [row] = await sql<SourceInfo[]>`
+    select id, kind, name, config, access_level as "accessLevel" from sources where id = ${id}`;
   return row ?? null;
 }
 
@@ -336,9 +366,12 @@ export async function syncSource(
 
 /** Für den Worker: alle Quellen, deren letzte Synchronisierung länger als das Intervall her ist. */
 export async function syncDueSources(deps: SourceDeps): Promise<void> {
+  // Eine Quelle im Not-Aus wird nicht kontaktiert, auch nicht für Synchronisierung und Gesundheitsprüfung.
   const due = await deps.sql<{ id: string }[]>`
-    select id from sources
-    where last_sync_at is null or last_sync_at < now() - make_interval(mins => ${SYNC_INTERVAL_MINUTES})`;
+    select id from sources s
+    where (last_sync_at is null or last_sync_at < now() - make_interval(mins => ${SYNC_INTERVAL_MINUTES}))
+      and not exists (
+        select 1 from emergency_stops e where e.ended_at is null and e.scope = 'source' and e.source_id = s.id)`;
   for (const { id } of due) {
     try {
       await syncSource(deps, id, { userId: null, label: "System" });

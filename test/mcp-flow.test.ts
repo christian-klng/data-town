@@ -1,7 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { UnauthorizedError, type OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
+import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import type { OAuthClientInformationMixed, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
+import type { OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { listAudit, verifyAuditChain } from "../src/audit/audit.js";
 import { hashPassword } from "../src/auth/passwords.js";
@@ -11,6 +11,7 @@ import { createVault } from "../src/crypto/vault.js";
 import { migrate } from "../src/db/migrate.js";
 import { connectorContext, sourceInfo } from "../src/sources/sources.js";
 import { buildServer } from "../src/web/server.js";
+import { MemoryProvider } from "./mcp-client.js";
 import { fetchVia, startFakeGitHub, TEST_APP_ID, TEST_PRIVATE_KEY, type FakeGitHub } from "./fake-github.js";
 import { resetDatabase, silentLogger, TEST_MASTER_KEY, testDb, testDeps } from "./helpers.js";
 
@@ -58,47 +59,6 @@ async function api(who: string | null, method: string, path: string, body?: unkn
     // keine JSON-Antwort, z.B. Weiterleitung
   }
   return { status: response.status, json, headers: response.headers };
-}
-
-/** OAuth-Client wie in einem KI-Werkzeug, nur im Speicher. */
-class MemoryProvider implements OAuthClientProvider {
-  info?: OAuthClientInformationMixed;
-  saved?: OAuthTokens;
-  verifier = "";
-  authorizationUrl?: URL;
-  get redirectUrl() {
-    return "http://localhost:7777/callback";
-  }
-  get clientMetadata() {
-    return {
-      client_name: "Test-KI",
-      redirect_uris: ["http://localhost:7777/callback"],
-      grant_types: ["authorization_code", "refresh_token"],
-      response_types: ["code"],
-      token_endpoint_auth_method: "none",
-    };
-  }
-  clientInformation() {
-    return this.info;
-  }
-  saveClientInformation(info: OAuthClientInformationMixed) {
-    this.info = info;
-  }
-  tokens() {
-    return this.saved;
-  }
-  saveTokens(tokens: OAuthTokens) {
-    this.saved = tokens;
-  }
-  redirectToAuthorization(url: URL) {
-    this.authorizationUrl = url;
-  }
-  saveCodeVerifier(verifier: string) {
-    this.verifier = verifier;
-  }
-  codeVerifier() {
-    return this.verifier;
-  }
 }
 
 beforeAll(async () => {
@@ -207,7 +167,7 @@ describe("Erster Durchstich: GitHub über MCP", () => {
     const ben = people.ben!.id;
     expect((await api("anna", "GET", `/api/admin/grants?userId=${ben}`)).json.grants).toEqual([]);
 
-    // 🔴 und ⬜ lassen sich nicht vergeben, Schreiben gibt es in M2 noch nicht, Mitarbeiter dürfen nichts vergeben.
+    // 🔴 und ⬜ lassen sich nicht vergeben, Schreiben nicht, solange die Quelle nur lesen darf, Mitarbeiter dürfen nichts vergeben.
     expect((await grant("anna", { userId: ben, objectId: objects["acme/gehaelter"], read: true })).status).toBe(400);
     expect((await grant("anna", { userId: ben, objectId: objects["acme/neu"], read: true })).status).toBe(400);
     expect((await grant("anna", { userId: ben, objectId: objects["acme/website"], read: true, write: true })).status).toBe(400);
@@ -219,7 +179,7 @@ describe("Erster Durchstich: GitHub über MCP", () => {
 
     const mine = await api("ben", "GET", "/api/my/grants");
     expect(mine.json.grants).toEqual([
-      { objectId: objects["acme/website"], object: "acme/website", source: "GitHub acme", classification: "internal", read: true, write: false, effective: true },
+      { objectId: objects["acme/website"], object: "acme/website", source: "GitHub acme", classification: "internal", read: true, write: false, execute: false, effective: true },
     ]);
 
     // Eigene Rechte: Gibt es einen weiteren Admin, erweitert der sie. Sonst geht es, aber markiert.
@@ -234,8 +194,8 @@ describe("Erster Durchstich: GitHub über MCP", () => {
     expect(logged.find((entry) => entry.details.selfGranted)?.details).toMatchObject({ user: "Anna Admin", object: "acme/website" });
     expect(logged.find((entry) => !entry.details.selfGranted)?.details).toMatchObject({
       user: "Ben Mitarbeiter",
-      from: { read: false, write: false },
-      to: { read: true, write: false },
+      from: { read: false, write: false, execute: false },
+      to: { read: true, write: false, execute: false },
     });
   });
 

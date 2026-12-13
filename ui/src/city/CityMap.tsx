@@ -30,6 +30,8 @@ export interface CityMapProps {
   selectedPersonId: string | null;
   /** Zugriff der gewählten Person je Quelle. */
   access: Map<string, Access>;
+  /** Globaler Not-Aus: alle Datenleitungen grau. */
+  globalStop?: boolean;
   onPickSource: (id: string) => void;
   onPickPerson: (id: string) => void;
   onAddSource: () => void;
@@ -233,9 +235,12 @@ export function CityMap(props: CityMapProps) {
   const personIndex = residents.findIndex((resident) => resident.id === selectedPersonId);
   if (personIndex >= 0) {
     const [hx, hy] = houseTops[personIndex]!;
+    const personStopped = Boolean(residents[personIndex]!.stop);
     sources.forEach((source, i) => {
       const level = access.get(source.id) ?? "none";
       if (level === "none") return;
+      // Not-Aus (global, Quelle oder Person): Die Leitung bleibt sichtbar, aber grau.
+      const stopped = props.globalStop || personStopped || Boolean(source.stop);
       const [ox, oy] = officeTops[i]!;
       const cx = (hx + ox) / 2;
       const cy = Math.min(hy, oy) - 110;
@@ -244,7 +249,7 @@ export function CityMap(props: CityMapProps) {
           key={`link-${source.id}`}
           d={`M${hx.toFixed(1)},${hy.toFixed(1)} Q${cx.toFixed(1)},${cy.toFixed(1)} ${ox.toFixed(1)},${oy.toFixed(1)}`}
           fill="none"
-          stroke={AC}
+          stroke={stopped ? "#C4C4CA" : AC}
           strokeWidth={2.8}
           strokeLinecap="round"
           strokeDasharray={level === "write" ? "none" : "7 6"}
@@ -339,11 +344,12 @@ export function CityMap(props: CityMapProps) {
             className={`dt-chip${selected ? " on" : ""}`}
             style={{ left: x, top: y - 14 * Math.max(scale, 0.6), opacity: dim ? 0.45 : 1, transform: chipTransform }}
             aria-pressed={selected}
-            aria-label={`Quelle ${source.name}${unclassified ? `, ${unclassified} neu` : ""}`}
+            aria-label={`Quelle ${source.name}${source.stop ? ", gestoppt" : ""}${unclassified ? `, ${unclassified} neu` : ""}`}
             onClick={() => props.onPickSource(source.id)}
           >
             {sourceIcon(source.kind, 13)}
             {source.name}
+            {source.stop && <span className="dt-chip-badge stop">gestoppt</span>}
             {unclassified > 0 && <span className="dt-chip-badge">{unclassified} neu</span>}
           </button>
         );
@@ -383,6 +389,7 @@ export function CityMap(props: CityMapProps) {
               {resident.initials}
             </span>
             {resident.name}
+            {resident.stop && <span className="dt-chip-badge stop">gestoppt</span>}
             {connections > 0 && <span className="dt-chip-count">{connections}</span>}
             {pending && <span className="dt-pending-dot" title="MCP wartet auf Freigabe" />}
           </button>

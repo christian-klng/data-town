@@ -1,7 +1,20 @@
-import { Center, Loader, Menu, Text } from "@mantine/core";
-import { IconBuildingCommunity, IconHistory, IconLogout, IconSearch, IconTags, IconUserCircle, IconUsers, IconUsersGroup } from "@tabler/icons-react";
+import { Button, Center, Loader, Menu, Text } from "@mantine/core";
+import { notifications } from "@mantine/notifications";
+import {
+  IconAlertOctagon,
+  IconBuildingCommunity,
+  IconHistory,
+  IconLogout,
+  IconScale,
+  IconSearch,
+  IconTags,
+  IconUserCircle,
+  IconUsers,
+  IconUsersGroup,
+} from "@tabler/icons-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { api, ApiError, type Me, type Role, type Status } from "./api";
+import { api, ApiError, formatDateTime, type Me, type Role, type Status } from "./api";
+import { EndStopModal, StartStopModal } from "./components/StopDialogs";
 import { CityContext, PageHeader, useCity, useCityLoader } from "./shell";
 import { CityPage } from "./pages/CityPage";
 import { ClassifyPage } from "./pages/ClassifyPage";
@@ -11,6 +24,7 @@ import { ConsentPage, OAuthErrorPage } from "./pages/ConsentPage";
 import { InvitePage } from "./pages/InvitePage";
 import { LoginPage } from "./pages/LoginPage";
 import { ResidentsPage } from "./pages/ResidentsPage";
+import { RulesPage } from "./pages/RulesPage";
 import { SetupPage } from "./pages/SetupPage";
 import { UsersPage } from "./pages/UsersPage";
 import { navigate, useLocation } from "./router";
@@ -31,6 +45,7 @@ const PAGES: Page[] = [
   { path: "/", label: "Stadtplan", icon: <IconBuildingCommunity size={15} />, roles: ALL, full: true, render: (me) => <CityPage me={me} /> },
   { path: "/einstufung", label: "Einstufung", icon: <IconTags size={15} />, roles: ["admin", "pruefer"], render: (me) => <ClassifyPage me={me} /> },
   { path: "/admin/nutzer", label: "Nutzer", icon: <IconUsers size={15} />, roles: ["admin"], render: (me) => <UsersPage me={me} /> },
+  { path: "/regeln", label: "Regeln", icon: <IconScale size={15} />, roles: ["admin", "pruefer"], render: (me) => <RulesPage me={me} /> },
   { path: "/protokoll", label: "Protokoll", icon: <IconHistory size={15} />, roles: ["admin", "pruefer"], render: () => <AuditPage /> },
   { path: "/bewohner", label: "Bewohner", icon: <IconUsersGroup size={15} />, roles: ["admin", "pruefer"], render: () => <ResidentsPage /> },
 ];
@@ -99,19 +114,22 @@ function Shell({ me, status, path }: { me: Me; status: Status; path: string }) {
   return (
     <CityContext.Provider value={cityState}>
       <div className="dt-app">
-        <Sidebar me={me} status={status} pages={pages} current={current} />
-        <main className="dt-panel">
-          {current.full ? (
-            current.render(me)
-          ) : (
-            <>
-              <PageHeader title={current.label} />
-              <div className="dt-page">
-                <div className="dt-page-inner">{current.render(me)}</div>
-              </div>
-            </>
-          )}
-        </main>
+        <StopBand me={me} />
+        <div className="dt-app-body">
+          <Sidebar me={me} status={status} pages={pages} current={current} />
+          <main className="dt-panel">
+            {current.full ? (
+              current.render(me)
+            ) : (
+              <>
+                <PageHeader title={current.label} />
+                <div className="dt-page">
+                  <div className="dt-page-inner">{current.render(me)}</div>
+                </div>
+              </>
+            )}
+          </main>
+        </div>
       </div>
     </CityContext.Provider>
   );
@@ -228,6 +246,8 @@ function Sidebar({ me, status, pages, current }: { me: Me; status: Status; pages
         </>
       )}
 
+      {me.user.role === "admin" && <GlobalStopButton />}
+
       <Menu position="top-start" shadow="xl" width={220}>
         <Menu.Target>
           <button type="button" className="dt-account" aria-label="Konto">
@@ -254,5 +274,85 @@ function Sidebar({ me, status, pages, current }: { me: Me; status: Status; pages
         </Menu.Dropdown>
       </Menu>
     </aside>
+  );
+}
+
+// ---- Not-Aus (KONZEPT.md, Abschnitt 11) ------------------------------------------------------------------------
+
+/** Roter Knopf in der Navigation für Admins, mit Bestätigung. */
+function GlobalStopButton() {
+  const { city, reload } = useCity();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  if (!city || city.emergency.global) return null;
+  return (
+    <>
+      <button type="button" className="dt-nav stop" style={{ marginTop: "auto", marginBottom: 6 }} onClick={() => setOpen(true)}>
+        <IconAlertOctagon size={15} />
+        Not-Aus
+      </button>
+      <StartStopModal
+        opened={open}
+        title="Not-Aus für alle MCPs?"
+        description="Alle MCPs sind sofort gestoppt: Jeder Aufruf einer KI wird abgelehnt, laufende Aufrufe dürfen enden. Aufheben kann jeder Admin mit Begründung."
+        allowRevoke
+        busy={busy}
+        onClose={() => setOpen(false)}
+        onConfirm={async (reason, revokeConnections) => {
+          setBusy(true);
+          try {
+            await api.post("/api/admin/emergency", { scope: "global", reason: reason || undefined, revokeConnections });
+            notifications.show({ color: "red", message: "Not-Aus aktiv. Alle MCPs sind gestoppt." });
+            setOpen(false);
+          } catch (err) {
+            notifications.show({ color: "red", message: err instanceof ApiError ? err.message : String(err) });
+          } finally {
+            await reload();
+            setBusy(false);
+          }
+        }}
+      />
+    </>
+  );
+}
+
+/** Rotes Band in der ganzen App, solange der globale Not-Aus aktiv ist. */
+function StopBand({ me }: { me: Me }) {
+  const { city, reload } = useCity();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const stop = city?.emergency.global;
+  if (!stop) return null;
+  return (
+    <div className="dt-stop-band" role="alert">
+      <IconAlertOctagon size={16} />
+      <span>
+        Not-Aus aktiv seit {formatDateTime(stop.startedAt)} ({stop.startedByLabel}){stop.reason ? `: ${stop.reason}` : ""}. Alle MCPs sind gestoppt.
+      </span>
+      {me.user.role === "admin" && (
+        <Button size="compact-sm" variant="white" color="red" onClick={() => setOpen(true)}>
+          Aufheben
+        </Button>
+      )}
+      <EndStopModal
+        opened={open}
+        title="Globalen Not-Aus aufheben"
+        busy={busy}
+        onClose={() => setOpen(false)}
+        onConfirm={async (reason) => {
+          setBusy(true);
+          try {
+            await api.post(`/api/admin/emergency/${stop.id}/end`, { reason });
+            notifications.show({ color: "brand", message: "Not-Aus aufgehoben." });
+            setOpen(false);
+          } catch (err) {
+            notifications.show({ color: "red", message: err instanceof ApiError ? err.message : String(err) });
+          } finally {
+            await reload();
+            setBusy(false);
+          }
+        }}
+      />
+    </div>
   );
 }
