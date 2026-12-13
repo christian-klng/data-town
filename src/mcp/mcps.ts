@@ -1,3 +1,4 @@
+import { ALARM_RULE_LABELS, type AlarmOverrides, type AlarmRuleId } from "../alarms/rules.js";
 import type { AnySql, Role, User } from "../auth/users.js";
 
 /**
@@ -59,6 +60,10 @@ export interface Mcp extends McpScope, McpRules {
   approvedWithoutSecondPerson: boolean;
   connections: number;
   lastUsedAt: string | null;
+  /** Abweichungen von den Alarmregeln (KONZEPT.md, Abschnitt 9), dürfen auch lockerer sein. */
+  alarmOverrides: AlarmOverrides;
+  /** Automatisch durch eine Regel gesperrt: nur ein Admin schaltet mit Begründung wieder ein. */
+  autoDisabled: { rule: AlarmRuleId; ruleLabel: string; at: string } | null;
 }
 
 interface McpRow {
@@ -84,6 +89,9 @@ interface McpRow {
   approved_without_second_person: boolean;
   connections: number;
   last_used_at: Date | null;
+  alarm_overrides: AlarmOverrides;
+  auto_disabled_rule: AlarmRuleId | null;
+  auto_disabled_at: Date | null;
 }
 
 function toMcp(row: McpRow): Mcp {
@@ -110,6 +118,11 @@ function toMcp(row: McpRow): Mcp {
     approvedWithoutSecondPerson: row.approved_without_second_person,
     connections: row.connections,
     lastUsedAt: row.last_used_at?.toISOString() ?? null,
+    alarmOverrides: row.alarm_overrides ?? {},
+    autoDisabled:
+      row.status === "disabled" && row.auto_disabled_rule
+        ? { rule: row.auto_disabled_rule, ruleLabel: ALARM_RULE_LABELS[row.auto_disabled_rule], at: row.auto_disabled_at!.toISOString() }
+        : null,
   };
 }
 
@@ -119,7 +132,7 @@ const MCP_SELECT = (sql: AnySql) => sql`
     m.pending_change_by, (select coalesce(p.display_name, p.email) from users p where p.id = m.pending_change_by)
       as pending_change_by_label,
     m.max_records, m.max_writes_per_hour, m.working_hours, m.approved_at, coalesce(a.display_name, a.email) as approved_by_label,
-    m.approved_without_second_person,
+    m.approved_without_second_person, m.alarm_overrides, m.auto_disabled_rule, m.auto_disabled_at,
     (select count(*)::int from oauth_grants g where g.mcp_id = m.id and g.revoked_at is null) as connections,
     (select max(g.last_used_at) from oauth_grants g where g.mcp_id = m.id) as last_used_at
   from mcps m join users u on u.id = m.user_id left join users a on a.id = m.approved_by`;
@@ -197,13 +210,17 @@ export async function createMcp(
 }
 
 export async function setMcpStatus(tx: AnySql, id: string, activation: ActivationOutcome | { status: "disabled" }): Promise<void> {
+  // Jede Änderung von Hand beendet eine automatische Sperre durch eine Regel.
   if (activation.status === "active") {
     await tx`
       update mcps set status = 'active', approved_by = ${activation.approvedBy}, approved_at = now(),
-        approved_without_second_person = ${activation.withoutSecondPerson}
+        approved_without_second_person = ${activation.withoutSecondPerson},
+        auto_disabled_rule = null, auto_disabled_at = null, auto_disabled_alarm_id = null
       where id = ${id}`;
   } else {
-    await tx`update mcps set status = ${activation.status} where id = ${id}`;
+    await tx`
+      update mcps set status = ${activation.status}, auto_disabled_rule = null, auto_disabled_at = null, auto_disabled_alarm_id = null
+      where id = ${id}`;
   }
 }
 
@@ -225,6 +242,10 @@ export async function requestScope(tx: AnySql, id: string, scope: McpScope, requ
     update mcps set pending_change = ${tx.json(scope as unknown as import("postgres").JSONValue)},
       pending_change_by = ${requestedBy}, pending_change_at = now()
     where id = ${id}`;
+}
+
+export async function setAlarmOverrides(tx: AnySql, id: string, overrides: AlarmOverrides): Promise<void> {
+  await tx`update mcps set alarm_overrides = ${tx.json(overrides as unknown as import("postgres").JSONValue)} where id = ${id}`;
 }
 
 export async function setMcpRules(tx: AnySql, id: string, rules: McpRules): Promise<void> {

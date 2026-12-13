@@ -6,6 +6,7 @@ import { RELEASABLE } from "../../connectors/types.js";
 import { listAccounts } from "../../access/accounts.js";
 import { expandGrants, listGrants, objectCapabilities } from "../../mcp/grants.js";
 import { listMcps, TEMPLATE_LABELS } from "../../mcp/mcps.js";
+import { countOpenTasks } from "../../alarms/tasks.js";
 import { actionKey } from "../../mcp/permissions.js";
 import { activeStops } from "../../safety/emergency.js";
 import { listConnections } from "../../oauth/oauth.js";
@@ -171,6 +172,8 @@ export function registerCityRoutes(app: FastifyInstance, deps: AppDeps): void {
         actions: connector.actions.map((action) => ({ key: actionKey(connector.kind, action.id), label: action.label, level: action.level })),
       })),
       emergency: { global: stopView(stops.find((stop) => stop.scope === "global")) },
+      // Zähler in der Navigation „Aufgaben“ (Admins und Prüfer).
+      openTasks: full ? await countOpenTasks(deps.sql) : 0,
     });
   });
 }

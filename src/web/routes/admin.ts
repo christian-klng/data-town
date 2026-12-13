@@ -157,7 +157,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: AppDeps): void {
 
   // ---- Audit-Log -----------------------------------------------------------------------------------------
 
-  app.get<{ Querystring: { beforeId?: string; category?: string; limit?: string } }>(
+  app.get<{ Querystring: { beforeId?: string; category?: string; limit?: string; subject?: string; from?: string; to?: string } }>(
     "/api/audit",
     async (request, reply) => {
       if (!(await requireRole(request, reply, deps, ["admin", "pruefer"]))) return;
@@ -166,7 +166,15 @@ export function registerAdminRoutes(app: FastifyInstance, deps: AppDeps): void {
         : undefined;
       const beforeId = Number(request.query.beforeId) || undefined;
       const limit = Number(request.query.limit) || 50;
-      return reply.send({ entries: await listAudit(deps.sql, { beforeId, category, limit }) });
+      // Filter aus den Links der Aufgabenliste: MCP oder Person und Zeitraum.
+      const subjectId = z.uuid().safeParse(request.query.subject).success ? request.query.subject : undefined;
+      const date = (value: string | undefined) => {
+        const parsed = value ? new Date(value) : null;
+        return parsed && !Number.isNaN(parsed.getTime()) ? parsed : undefined;
+      };
+      return reply.send({
+        entries: await listAudit(deps.sql, { beforeId, category, limit, subjectId, from: date(request.query.from), to: date(request.query.to) }),
+      });
     },
   );
 

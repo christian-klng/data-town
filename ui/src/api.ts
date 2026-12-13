@@ -279,6 +279,9 @@ export interface Mcp {
   lastUsedAt: string | null;
   url: string;
   connectionList: Connection[];
+  alarmOverrides: AlarmOverrides;
+  /** Automatisch durch eine Regel gesperrt. */
+  autoDisabled: { rule: AlarmRuleId; ruleLabel: string; at: string } | null;
 }
 
 export interface Resident {
@@ -316,6 +319,8 @@ export interface City {
   /** Aktionskatalog für die Vorlage „Benutzerdefiniert“. */
   catalog: { kind: string; label: string; actions: { key: string; label: string; level: ActionLevel }[] }[];
   emergency: { global: StopView | null };
+  /** Offene Aufgaben (Admins und Prüfer). */
+  openTasks: number;
 }
 
 export interface RuleSettings {
@@ -361,6 +366,84 @@ export interface EffectiveRights {
   objects: { objectId: string; object: string; source: string; classification: Classification; read: EffectiveCell; draft: EffectiveCell; execute: EffectiveCell }[];
   tools: { name: string; title: string; level: ActionLevel; levelLabel: string; action: string; source: string }[];
   rules: { maxRecords: number; maxWritesPerHour: number; workingHours: string[]; timezone: string };
+  alarms: { rule: AlarmRuleId; label: string; enabled: boolean; override: string | null }[];
+}
+
+// ---- Alarmregeln, Benachrichtigungen, Aufgaben (M5) ------------------------------------------------------------
+
+export type AlarmRuleId = "unusual_queries" | "personal_queries" | "failed_logins" | "source_red";
+export type AlarmAction = "email" | "sms" | "task" | "lock";
+export const ALARM_ACTION_LABELS: Record<AlarmAction, string> = { email: "E-Mail", sms: "SMS", task: "Aufgabe", lock: "MCPs sperren" };
+
+export type AlarmOverride = { enabled: false } | { enabled: true; threshold: number; minimum?: number | null };
+export type AlarmOverrides = Partial<Record<"unusual_queries" | "personal_queries", AlarmOverride>>;
+
+export interface AlarmRule {
+  rule: AlarmRuleId;
+  label: string;
+  subject: "mcp" | "user" | "source";
+  enabled: boolean;
+  threshold: number | null;
+  minimum: number | null;
+  windowMinutes: number;
+  actions: AlarmAction[];
+  allowedActions: AlarmAction[];
+  updatedAt: string;
+  updatedByLabel: string | null;
+}
+
+export interface NotificationSettings {
+  email: {
+    configured: boolean;
+    host?: string | null;
+    port?: number | null;
+    security?: "tls" | "starttls" | "none" | null;
+    user?: string | null;
+    hasPassword?: boolean;
+    fromAddress?: string | null;
+    fromName?: string;
+    checkedAt?: string | null;
+  };
+  sms: { configured: boolean; provider?: "seven" | null; sender?: string; checkedAt?: string | null };
+  collectAddress: string | null;
+  updatedAt?: string;
+  updatedByLabel?: string | null;
+}
+
+export interface TaskMcp {
+  id: string;
+  name: string;
+  userLabel: string;
+  status: McpStatus;
+  stillLocked: boolean;
+}
+
+export interface Task {
+  id: string;
+  rule: AlarmRuleId;
+  ruleLabel: string;
+  subjectType: "mcp" | "user" | "source";
+  subjectId: string;
+  title: string;
+  details: {
+    measured?: string;
+    condition?: string;
+    windowFrom?: string;
+    windowTo?: string;
+    userId?: string | null;
+    userLabel?: string | null;
+    mcpId?: string | null;
+    mcpName?: string | null;
+    sourceId?: string | null;
+    sourceName?: string | null;
+  };
+  status: "open" | "done";
+  createdAt: string;
+  retriggeredAt: string[];
+  doneAt: string | null;
+  doneByLabel: string | null;
+  doneNote: string | null;
+  lockedMcps: TaskMcp[];
 }
 
 /** Stufe eines Rechts aus den Schaltern. */

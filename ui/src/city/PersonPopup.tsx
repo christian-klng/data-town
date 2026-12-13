@@ -1,7 +1,7 @@
-import { ActionIcon, Alert, Badge, Button, CopyButton, Group, Menu, Text, Tooltip } from "@mantine/core";
+import { ActionIcon, Alert, Badge, Button, CopyButton, Group, Menu, Modal, Stack, Text, Textarea, Tooltip } from "@mantine/core";
 import { IconCheck, IconChevronRight, IconCopy, IconDots, IconEye, IconPlayerStop, IconPlus, IconX } from "@tabler/icons-react";
 import { useState } from "react";
-import { formatRelative, grantLevel, type ActionLevel, type City, type CitySource, type Grant, type Mcp, type Resident, type Role } from "../api";
+import { formatDateTime, formatRelative, grantLevel, type ActionLevel, type City, type CitySource, type Grant, type Mcp, type Resident, type Role } from "../api";
 import { EndStopModal, StartStopModal } from "../components/StopDialogs";
 import { sourceIcon, type Access } from "./CityMap";
 import { EffectiveRightsModal } from "./EffectiveRightsModal";
@@ -28,7 +28,7 @@ export interface PersonPopupProps {
   onUpdateMcp: (mcp: Mcp, value: McpEditorValue) => Promise<boolean>;
   onApprove: (mcp: Mcp) => void;
   onDiscardChange: (mcp: Mcp) => void;
-  onSetStatus: (mcp: Mcp, status: "active" | "disabled") => void;
+  onSetStatus: (mcp: Mcp, status: "active" | "disabled", reason?: string) => void;
   onDeleteMcp: (mcp: Mcp) => void;
   onRevoke: (connectionId: string, own: boolean) => void;
   onStop: (reason: string, revokeConnections: boolean) => Promise<boolean>;
@@ -203,6 +203,8 @@ function McpsTab(props: PersonPopupProps) {
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
+  const [reenabling, setReenabling] = useState<Mcp | null>(null);
+  const [reason, setReason] = useState("");
   const sourceName = (id: string) => city.sources.find((source) => source.id === id)?.name ?? "unbekannte Quelle";
 
   return (
@@ -224,6 +226,7 @@ function McpsTab(props: PersonPopupProps) {
                   name: mcp.name,
                   scope: { template: mcp.template, customActions: mcp.customActions, sourceIds: mcp.sourceIds },
                   rules: { maxRecords: mcp.maxRecords, maxWritesPerHour: mcp.maxWritesPerHour, workingHours: mcp.workingHours },
+                  alarms: mcp.alarmOverrides,
                 }}
                 city={city}
                 withName={false}
@@ -243,9 +246,17 @@ function McpsTab(props: PersonPopupProps) {
               <Badge variant="light" color="gray" size="sm">
                 {mcp.templateLabel}
               </Badge>
-              <Badge variant="light" color={STATUS[mcp.status].color} size="sm">
-                {STATUS[mcp.status].label}
-              </Badge>
+              {mcp.autoDisabled ? (
+                <Tooltip label={`Automatisch gesperrt am ${formatDateTime(mcp.autoDisabled.at)}. Wieder einschalten mit Begründung.`} withArrow>
+                  <Badge variant="light" color="red" size="sm">
+                    gesperrt (Regel „{mcp.autoDisabled.ruleLabel}“)
+                  </Badge>
+                </Tooltip>
+              ) : (
+                <Badge variant="light" color={STATUS[mcp.status].color} size="sm">
+                  {STATUS[mcp.status].label}
+                </Badge>
+              )}
               {mcp.status === "active" && mcp.approvedWithoutSecondPerson && (
                 <Tooltip label="Es gab keine zweite Person, die hätte freigeben können." withArrow>
                   <Badge variant="outline" color="orange" size="sm">
@@ -275,7 +286,7 @@ function McpsTab(props: PersonPopupProps) {
                     <Menu.Dropdown>
                       <Menu.Item onClick={() => setEditing(mcp.id)}>Zugriff ändern</Menu.Item>
                       {mcp.status === "disabled" ? (
-                        <Menu.Item onClick={() => props.onSetStatus(mcp, "active")}>Wieder aktivieren</Menu.Item>
+                        <Menu.Item onClick={() => (mcp.autoDisabled ? setReenabling(mcp) : props.onSetStatus(mcp, "active"))}>Wieder aktivieren</Menu.Item>
                       ) : (
                         <Menu.Item onClick={() => props.onSetStatus(mcp, "disabled")}>Sperren (trennt alle Verbindungen)</Menu.Item>
                       )}
@@ -356,7 +367,7 @@ function McpsTab(props: PersonPopupProps) {
           <div className="dt-mcp">
             <Text fw={600}>Neuer MCP</Text>
             <McpEditor
-              initial={{ name: "", scope: { template: "read_only", customActions: [], sourceIds: null }, rules: { maxRecords: null, maxWritesPerHour: null, workingHours: null } }}
+              initial={{ name: "", scope: { template: "read_only", customActions: [], sourceIds: null }, rules: { maxRecords: null, maxWritesPerHour: null, workingHours: null }, alarms: {} }}
               city={city}
               withName
               withRules={false}
@@ -374,6 +385,37 @@ function McpsTab(props: PersonPopupProps) {
           </div>
         ))}
       <EffectiveRightsModal mcpId={viewing} onClose={() => setViewing(null)} />
+      <Modal
+        opened={reenabling !== null}
+        onClose={() => {
+          setReenabling(null);
+          setReason("");
+        }}
+        title="MCP wieder einschalten"
+      >
+        {reenabling && (
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              props.onSetStatus(reenabling, "active", reason.trim());
+              setReenabling(null);
+              setReason("");
+            }}
+          >
+            <Stack>
+              <Text size="sm">
+                Die Regel „{reenabling.autoDisabled?.ruleLabel}“ hat „{reenabling.name}“ am {formatDateTime(reenabling.autoDisabled?.at ?? null)} gesperrt. Warum darf er wieder?
+              </Text>
+              <Textarea label="Begründung" required autosize minRows={2} value={reason} onChange={(event) => setReason(event.currentTarget.value)} data-autofocus />
+              <Group justify="flex-end">
+                <Button type="submit" disabled={!reason.trim()}>
+                  Wieder einschalten
+                </Button>
+              </Group>
+            </Stack>
+          </form>
+        )}
+      </Modal>
     </div>
   );
 }

@@ -19,7 +19,7 @@ import {
 import { notifications } from "@mantine/notifications";
 import { IconUserPlus } from "@tabler/icons-react";
 import { useCallback, useEffect, useState } from "react";
-import { api, displayName, formatDateTime, ROLE_LABELS, type Me, type Role, type User } from "../api";
+import { api, displayName, formatDateTime, ROLE_LABELS, type Me, type NotificationSettings, type Role, type User } from "../api";
 
 const ROLE_OPTIONS = (Object.keys(ROLE_LABELS) as Role[]).map((role) => ({ value: role, label: ROLE_LABELS[role] }));
 
@@ -28,6 +28,8 @@ interface LinkResult {
   linkDays: number;
   title: string;
   name: string;
+  userId: string;
+  email: string;
 }
 
 export function UsersPage({ me }: { me: Me }) {
@@ -36,6 +38,29 @@ export function UsersPage({ me }: { me: Me }) {
   const [creating, setCreating] = useState(false);
   const [confirmReset, setConfirmReset] = useState<User | null>(null);
   const [linkResult, setLinkResult] = useState<LinkResult | null>(null);
+  const [mailReady, setMailReady] = useState(false);
+  const [mailing, setMailing] = useState(false);
+  const [mailedTo, setMailedTo] = useState<string | null>(null);
+
+  useEffect(() => {
+    void api
+      .get<{ notifications: NotificationSettings }>("/api/admin/notifications")
+      .then((result) => setMailReady(result.notifications.email.configured))
+      .catch(() => setMailReady(false));
+  }, []);
+
+  const sendLink = async (result: LinkResult) => {
+    setMailing(true);
+    try {
+      const sent = await api.post<{ to: string }>(`/api/admin/users/${result.userId}/send-link`, { link: result.link });
+      setMailedTo(sent.to);
+      notifications.show({ color: "brand", message: `Link geht per E-Mail an ${sent.to}.` });
+    } catch (err) {
+      notifications.show({ color: "red", message: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setMailing(false);
+    }
+  };
 
   const load = useCallback(async () => {
     try {
@@ -65,6 +90,8 @@ export function UsersPage({ me }: { me: Me }) {
       setLinkResult({
         ...result,
         name: displayName(user),
+        userId: user.id,
+        email: user.email,
         title: result.reset ? "Konto zurückgesetzt" : "Neuer Einladungslink",
       });
     } catch (err) {
@@ -193,7 +220,15 @@ export function UsersPage({ me }: { me: Me }) {
         )}
       </Modal>
 
-      <Modal opened={linkResult !== null} onClose={() => setLinkResult(null)} title={linkResult?.title} size="lg">
+      <Modal
+        opened={linkResult !== null}
+        onClose={() => {
+          setLinkResult(null);
+          setMailedTo(null);
+        }}
+        title={linkResult?.title}
+        size="lg"
+      >
         {linkResult && (
           <Stack>
             <Text size="sm">
@@ -203,7 +238,20 @@ export function UsersPage({ me }: { me: Me }) {
             <Code block style={{ wordBreak: "break-all", whiteSpace: "pre-wrap" }}>
               {linkResult.link}
             </Code>
+            {mailedTo && (
+              <Text size="sm" c="dimmed">
+                Der Link geht per E-Mail an {mailedTo}.
+              </Text>
+            )}
             <Group justify="flex-end">
+              <Tooltip
+                label={mailReady ? `An ${linkResult.email} senden` : "Erst den E-Mail-Versand auf der Seite „Regeln“ einrichten."}
+                withArrow
+              >
+                <Button variant="default" onClick={() => void sendLink(linkResult)} loading={mailing} disabled={!mailReady || mailedTo !== null}>
+                  Per E-Mail senden
+                </Button>
+              </Tooltip>
               <CopyButton value={linkResult.link}>
                 {({ copied, copy }) => <Button onClick={copy}>{copied ? "Kopiert" : "Link kopieren"}</Button>}
               </CopyButton>
@@ -261,12 +309,12 @@ function CreateUserModal({
     setBusy(true);
     setError(null);
     try {
-      const result = await api.post<{ link: string; linkDays: number }>("/api/admin/users", {
+      const result = await api.post<{ link: string; linkDays: number; user: { id: string; email: string } }>("/api/admin/users", {
         displayName: name,
         email,
         role,
       });
-      onCreated({ ...result, name, title: "Nutzer angelegt" });
+      onCreated({ link: result.link, linkDays: result.linkDays, name, title: "Nutzer angelegt", userId: result.user.id, email: result.user.email });
       setName("");
       setEmail("");
       setRole("mitarbeiter");

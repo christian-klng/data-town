@@ -377,6 +377,7 @@ export function CityMap(props: CityMapProps) {
         const selected = resident.id === selectedPersonId;
         const connections = connectionsOf(resident);
         const pending = resident.mcps.some((mcp) => mcp.status === "pending");
+        const autoLocked = resident.mcps.some((mcp) => mcp.autoDisabled);
         return (
           <button
             key={`chip-${resident.id}`}
@@ -384,7 +385,7 @@ export function CityMap(props: CityMapProps) {
             className={`dt-chip house${selected ? " on" : ""}`}
             style={{ left: x, top: y - 30 * Math.max(scale, 0.6), transform: chipTransform }}
             aria-pressed={selected}
-            aria-label={`${resident.name}${connections ? `, ${connections} Verbindungen` : ""}${pending ? ", MCP wartet auf Freigabe" : ""}`}
+            aria-label={`${resident.name}${connections ? `, ${connections} Verbindungen` : ""}${pending ? ", MCP wartet auf Freigabe" : ""}${autoLocked ? ", MCP durch Regel gesperrt" : ""}`}
             onClick={() => props.onPickPerson(resident.id)}
           >
             <span className="dt-chip-avatar" aria-hidden="true">
@@ -392,6 +393,11 @@ export function CityMap(props: CityMapProps) {
             </span>
             {resident.name}
             {resident.stop && <span className="dt-chip-badge stop">gestoppt</span>}
+            {!resident.stop && autoLocked && (
+              <span className="dt-chip-badge stop" title="Ein MCP wurde durch eine Alarmregel gesperrt">
+                gesperrt
+              </span>
+            )}
             {connections > 0 && <span className="dt-chip-count">{connections}</span>}
             {pending && <span className="dt-pending-dot" title="MCP wartet auf Freigabe" />}
           </button>

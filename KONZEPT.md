@@ -1,6 +1,6 @@
 # data-town – Konzept
 
-Stand: 13.12.2026 · Status: Konzept vollständig, alle Grundsatzentscheidungen und die Einzelfragen zu M3 und M4 bestätigt
+Stand: 13.12.2026 · Status: Konzept vollständig, alle Grundsatzentscheidungen und die Einzelfragen zu M3, M4 und M5 bestätigt
 
 ## 1. Zweck und Abgrenzung
 
@@ -48,7 +48,7 @@ Mitarbeiter ──Login (Passwort + 2. Faktor)──▶ eigenes Konto in data-to
 ## 4. Identität und Login
 
 - **Eigene Konten:** Die App verwaltet ihre Nutzer selbst. Einen externen Login-Dienst (IdP) braucht es nicht.
-- **Anlegen:** Admins legen Nutzer an (Name, E-Mail-Adresse, Rolle), eine Selbstregistrierung gibt es nicht. Die Person bekommt einen **Einladungslink** (7 Tage gültig, nur einmal nutzbar) und legt ihr Passwort selbst fest. Den Link gibt der Admin weiter, z.B. per E-Mail oder Chat. Einen Versand durch die App gibt es erst, wenn sie E-Mails verschicken kann.
+- **Anlegen:** Admins legen Nutzer an (Name, E-Mail-Adresse, Rolle), eine Selbstregistrierung gibt es nicht. Die Person bekommt einen **Einladungslink** (7 Tage gültig, nur einmal nutzbar) und legt ihr Passwort selbst fest. Den Link gibt der Admin weiter, z.B. per E-Mail oder Chat. Ist der E-Mail-Versand eingerichtet (siehe 9), verschickt ihn die App auf Knopfdruck, ebenso den Link nach einer Konto-Rücksetzung.
 - **Passwörter:** mindestens 12 Zeichen, gespeichert nur als Hash (scrypt). Nach 10 Fehlversuchen ist das Konto 15 Minuten gesperrt.
 - **Zweiter Faktor:** über eine Authenticator-App (TOTP). Für Admins Pflicht und schon bei der ersten Anmeldung eingerichtet, für alle anderen freiwillig. Dazu gibt es 10 Wiederherstellungscodes.
 - **Passwort vergessen oder Handy verloren:** Ein Admin setzt das Konto zurück (Passwort und zweiter Faktor) und gibt einen neuen Link weiter. Das eigene Konto setzt ein anderer Admin zurück. Alles wird protokolliert.
@@ -285,6 +285,37 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
 - **Einstellen:** auf der Seite „Regeln“ (siehe 14), die Abweichung pro MCP in seiner Zeile im Personen-Popup. Jede Änderung steht im Log. Eine zweite Person braucht es nicht, weil Prüfer jede Änderung sehen.
 - **Der KI wird der Grund genannt,** z.B. „außerhalb der Arbeitszeit“. Anders als bei gesperrten Objekten, deren Existenz verborgen bleibt, würde sie es sonst immer wieder versuchen.
 
+**Alarmregeln: Auswertung** (bestätigt am 13.12.2026):
+- **Takt:** Der Worker prüft die Alarmregeln jede Minute, getrennt von der Synchronisierung. Ein Alarm kommt höchstens etwa eine Minute nach dem Ereignis. Einen einstellbaren Takt gibt es nicht.
+- **Grundlage ist das Log:** MCP-Aufrufe, fehlgeschlagene Logins (`login.failed`) und der Zustand der Quellen. Der Web-Prozess zählt nichts zusätzlich, der MCP-Endpunkt wird nicht langsamer.
+- **Abfrage** heißt: jeder Werkzeug-Aufruf eines MCP, erlaubt oder blockiert. Verbinden und Token-Erneuerung zählen nicht.
+- **Zeitfenster:** gleitend über die letzte Stunde, bei fehlgeschlagenen Logins über 15 Minuten.
+- **Keine Alarmflut:** Pro Regel und Betroffenem (MCP, Person oder Quelle) gibt es höchstens einen Alarm in 24 Stunden. Bei „Quelle steht auf 🔴“ zählt der Wechsel auf 🔴. Wird die Quelle wieder 🟢 oder 🟡, geht eine kurze Entwarnung per E-Mail raus, ohne SMS.
+- **Nachvollziehbar:** Jeder ausgelöste Alarm steht im Log als Ereignis des Systems, mit Regel, Betroffenem, gemessenem Wert, Schwelle und den ausgeführten Aktionen, auch wenn eine E-Mail oder SMS gescheitert ist (mit Grund).
+
+**Alarmregeln im Detail** (bestätigt am 13.12.2026):
+
+| Regel | Bezug | Löst aus, wenn | Standard-Aktion |
+|---|---|---|---|
+| Ungewöhnlich viele Abfragen | MCP | in der letzten Stunde mehr als 5× sein Durchschnitt **und** mindestens 100 Abfragen | E-Mail |
+| Viele Abfragen auf 🟡 Daten | MCP | mehr als 100 Abfragen auf 🟡-Objekte in der letzten Stunde | E-Mail + Aufgabe |
+| Mehrere fehlgeschlagene Logins | Konto | 5 Fehlversuche in 15 Minuten | E-Mail + MCPs deaktivieren |
+| Quelle steht auf 🔴 | Quelle | Wechsel der Ampel auf 🔴 | E-Mail + SMS |
+
+- **Durchschnitt:** über die Stunden der letzten 14 Tage, in denen der MCP mindestens eine Abfrage hatte. Nächte und Wochenenden drücken ihn so nicht. Die Untergrenze von 100 verhindert Alarme bei neuen und selten genutzten MCPs.
+- **🟡** zählt mit geerbter Stufe. Das **eigene persönliche Postfach** zählt nicht mit, sonst löst jeder Alarm aus, der seine eigenen Mails bearbeitet. Gemeinsame Postfächer und andere 🟡-Objekte zählen.
+- **Fehlversuche:** falsches Passwort und falscher Code des zweiten Faktors, beim Login in die App wie beim Verbinden eines KI-Clients (derselbe Login). Unbekannte E-Mail-Adressen betreffen kein Konto und zählen nicht. Die Kontosperre nach 10 Fehlversuchen (siehe 4) bleibt unabhängig davon.
+- **Quelle auf 🔴:** jeder Wechsel auf 🔴, auch durch einen Zugangsfehler während eines MCP-Aufrufs und bei einer neu angebundenen Quelle. Eine Quelle im Not-Aus wird nicht geprüft und löst nichts aus. 🟡 löst keinen Alarm aus.
+- **SMS-Rückfall ohne Doppel:** Fällt die SMS auf E-Mail zurück und schickt die Regel ohnehin eine E-Mail, geht nur eine raus.
+- Alle vier Regeln sind standardmäßig eingeschaltet.
+
+**Alarmregeln einstellen** (bestätigt am 13.12.2026):
+- **Ort:** Block „Alarmregeln“ auf der Seite „Regeln“ unter den Sperrregeln. Admins bedienen, Prüfer lesen (siehe 14).
+- **Pro Regel:** Schalter An/Aus, die Werte (Schwelle, Faktor, Untergrenze, Zeitfenster bei Logins) und die Aktionen als Häkchen: E-Mail, SMS, Aufgabe, MCPs sperren. „MCPs sperren“ gibt es nur bei den Regeln zu MCP und Konto, nicht bei „Quelle steht auf 🔴“: Eine Quelle stoppt nur der Not-Aus. Mindestens ein Häkchen ist Pflicht, sonst wird die Regel ausgeschaltet.
+- **Ebenen:** Die globalen Werte gelten für alle. Bei den beiden MCP-Regeln gibt es in der MCP-Zeile eine Abweichung: eigene Schwelle oder „für diesen MCP aus“. **Anders als bei den Sperrregeln darf sie auch lockerer sein** (z.B. für einen Automatisierungs-MCP, der viel liest), weil ein Alarm nichts blockiert und Dauer-Fehlalarme ignoriert würden. Abweichungen sind im Log, auf der Seite „Regeln“ und in „Rechte ansehen“ sichtbar.
+- **Pro Mitarbeiter** gibt es vorerst keine eigene Stufe, die Login-Regel betrifft ohnehin das Konto.
+- **Ändern:** jeder Admin, ohne zweite Person, jede Änderung im Log, wie bei den Sperrregeln.
+
 **Mögliche Aktionen:**
 - E-Mail
 - SMS
@@ -293,12 +324,54 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
 
 **Automatisch Deaktiviertes** kann nur ein Admin wieder einschalten, und das wird geloggt.
 
+**Deaktivieren und Wiedereinschalten** (bestätigt am 13.12.2026):
+- **MCP deaktivieren** heißt: Der MCP wird über das bestehende „Sperren“ gesperrt, mit dem Vermerk „automatisch gesperrt durch Regel ‹Name›“. Bei MCP-Regeln trifft es diesen MCP, bei der Login-Regel alle aktiven MCPs der Person. MCPs, die auf Freigabe warten, bleiben unberührt.
+- **Mitarbeiter deaktivieren** heißt ebenfalls: alle MCPs der Person sperren. Das Konto bleibt aktiv, damit die Person nicht aus der App ausgesperrt ist. Gegen Passwort-Raten gibt es die Kontosperre (siehe 4).
+- **Verbindungen bleiben bestehen**, Tokens werden nicht widerrufen. Die KI wird abgelehnt, bis der MCP wieder eingeschaltet ist, danach geht es ohne neues Verbinden weiter.
+- **Regeln lösen nie den Not-Aus aus**, der bleibt das Werkzeug der Admins.
+- **Jede automatische Sperre legt eine Aufgabe an**, auch ohne die Aktion „Aufgabe“ in der Regel.
+- **Wiedereinschalten:** nur ein Admin, mit Pflicht-Begründung, aus der Aufgabe oder in der MCP-Zeile. Es gelten die Regeln der Freigabe: Den eigenen MCP und jeden mit ⚡ gibt eine zweite Person frei, ohne zweite Person wird es markiert und geloggt (siehe 3). So schaltet niemand mit einem übernommenen Admin-Konto die eigenen gesperrten MCPs wieder ein.
+- **Oberfläche:** Die MCP-Zeile zeigt „gesperrt (Regel ‹Name›)“, der Haus-Chip „gesperrt“.
+
 **Benachrichtigungen:**
 - **E-Mail:** Die App verschickt über den SMTP-Server des Kunden. Er wird im Einrichtungsassistenten eingetragen, es gibt eine Test-Mail-Funktion.
 - **SMS:**
   - optional, über einen SMS-Anbieter mit EU-Sitz (z.B. seven.io) mit dem eigenen Konto des Kunden,
   - hinter einer kleinen Anbieter-Schnittstelle, sodass weitere Anbieter leicht dazukommen,
   - ohne SMS-Konto fallen SMS-Aktionen auf E-Mail zurück.
+- **Empfänger und Inhalt** (bestätigt am 13.12.2026):
+  - **Alarme** gehen an alle aktiven Admins (E-Mail-Adresse des Kontos), wahlweise zusätzlich an eine Sammeladresse aus den Benachrichtigungs-Einstellungen.
+  - **Prüfer** bekommen in M5 keine Alarm-Mails. Sie sehen Alarme, Aufgaben und Sperren in der App. Ob und wie sie benachrichtigt werden, klärt M6.
+  - **Die betroffene Person** bekommt eine eigene kurze Mail, wenn ihr MCP automatisch gesperrt wird: „Ihr MCP ‹Name› wurde durch die Regel ‹Name› gesperrt. Ein Admin prüft das.“ Bei Alarmen ohne Sperre nicht.
+  - **Inhalt:** Betreff „[Data Town] Alarm: ‹Regel›“. Im Text Regel, Zeitpunkt, Betroffener (Person und MCP bzw. Quelle mit Namen), gemessener Wert und Schwelle, ausgeführte Aktionen, Link zur Aufgabe bzw. zum Protokoll.
+  - **Nie in der Mail:** Inhalte, Objektnamen, Parameter. Details gibt es nur nach der Anmeldung in der App.
+  - **Form:** nur Text, auf Deutsch.
+  - **Entwarnung** einer Quelle an dieselben Empfänger, Betreff „[Data Town] Entwarnung: ‹Quelle›“.
+- **E-Mail-Versand einrichten** (bestätigt am 13.12.2026):
+  - **Ort:** Block „Benachrichtigungen“ auf der Seite „Regeln“ (E-Mail, SMS, Sammeladresse). Admins bedienen, Prüfer sehen nur, ob etwas eingerichtet ist. Im Einrichtungsassistenten zusätzlich ein überspringbarer Schritt „E-Mail-Versand“ nach dem ersten Admin, mit demselben Formular.
+  - **Felder:** Server, Port, Verschlüsselung (TLS oder STARTTLS; ohne Verschlüsselung nur über die Schnittstelle für lokale Testserver, wie bei IMAP), wahlweise Benutzer und Passwort (im Tresor), Absender-Adresse und -Name (Standard „Data Town“).
+  - **Prüfung beim Speichern:** Verbindung und Anmeldung, gültiges Zertifikat. Schlägt sie fehl, wird nicht gespeichert und der Grund genannt.
+  - **Test-Mail:** Knopf „Test-Mail senden“ an die eigene Adresse des Admins, keine frei wählbare Adresse. Das Ergebnis („angenommen“ oder die Fehlermeldung des Servers) erscheint sofort und steht im Log.
+  - **Postausgang:** Mails gehen über eine Warteschlange in der Datenbank, die der Worker abarbeitet. 3 Versuche (sofort, nach 1 und nach 5 Minuten), danach gescheitert mit Grund im Log. Die Test-Mail geht direkt raus.
+  - **Ohne E-Mail-Versand** laufen Alarme trotzdem (Aufgabe, Sperre, Log). Die Mail steht im Log als „nicht gesendet: kein E-Mail-Versand eingerichtet“, die Seite „Regeln“ zeigt einen gelben Hinweis.
+  - **Einladungen und Konto-Rücksetzung:** Ist E-Mail eingerichtet, gibt es neben dem Link einen Knopf „Per E-Mail senden“. Der Link bleibt kopierbar (siehe 4).
+  - **Technik:** nodemailer.
+- **SMS im Detail** (bestätigt am 13.12.2026):
+  - **Anbieter:** in M5 nur seven.io, hinter der Schnittstelle „SMS senden“. Einrichten im Block „Benachrichtigungen“ mit API-Schlüssel (im Tresor) und Absenderkennung (höchstens 11 Zeichen, Standard „DataTown“). Beim Speichern prüft eine Abfrage des Kontostands den Schlüssel, ohne Kosten. Test-SMS an die eigene Handynummer des Admins, Ergebnis sofort und im Log.
+  - **Telefonnummern:** freiwilliges Feld „Handynummer für Alarme“ unter „Mein Konto“ (Format `+49…`), nur von der Person selbst eingetragen. SMS bekommen nur aktive Admins mit Handynummer.
+  - **Rückfall auf E-Mail:** kein SMS-Konto eingerichtet, Versand nach 3 Versuchen gescheitert, oder der Admin hat keine Handynummer (dann für diesen Admin). Keine doppelte Mail, wenn die Regel ohnehin mailt.
+  - **Inhalt:** Regelname und bei Quellen deren Name, nie Namen von Personen, z.B. „Data Town: Quelle ‹Name› steht auf Rot. Details in der App.“
+  - **Kostenbremse:** höchstens 20 SMS pro Tag und Instanz, danach E-Mail mit dem Hinweis „SMS-Tageslimit erreicht“.
+  - SMS laufen über denselben Postausgang wie Mails. Standardmäßig hat nur „Quelle steht auf 🔴“ das Häkchen SMS.
+
+**Aufgabenliste** (bestätigt am 13.12.2026):
+- **Ort:** Eintrag „Aufgaben“ in der Navigation mit der Zahl der offenen Aufgaben. Admins bedienen, Prüfer lesen, Mitarbeiter sehen sie nicht (siehe 14).
+- **Entstehen** nur automatisch durch Regeln, von Hand anlegen gibt es in M5 nicht.
+- **Inhalt:** Titel aus Regel und Betroffenem (z.B. „Viele Abfragen auf 🟡: MCP ‹Name› (‹Person›)“), Zeitpunkt, gemessener Wert und Schwelle, Links zum Betroffenen (Personen- oder Quellen-Popup) und zum Protokoll, gefiltert auf MCP und Zeitraum. Bei einer Sperre der Knopf „MCP wieder einschalten“ mit Begründung und den Regeln der Freigabe.
+- **Keine Doppel:** Gibt es zu Regel und Betroffenem eine offene Aufgabe, bekommt sie bei einem erneuten Alarm den Vermerk „erneut ausgelöst am …“ statt einer neuen Aufgabe.
+- **Status:** offen oder erledigt. Erledigen braucht eine kurze Notiz. Keine Zuweisung, alle Admins sehen alle Aufgaben. Erledigen geht auch, wenn der MCP gesperrt bleibt; die Aufgabe zeigt das.
+- **Liste:** offene oben, darunter erledigte mit Notiz, wer und wann. Filter „offen“ oder „alle“.
+- **Log:** Anlegen (System), „erneut ausgelöst“ und Erledigen stehen im Log. Erledigte Aufgaben bleiben erhalten, ihre Löschung regelt die Löschfrist (M6).
 
 **Standardwerte** (jeder Kunde kann sie ändern):
 
@@ -306,7 +379,8 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
 |---|---|
 | Höchstens Datensätze pro Abfrage | 100 |
 | Höchstens Schreibvorgänge pro Stunde und MCP | 20 |
-| „Ungewöhnlich viele Abfragen“ | mehr als 5× der Durchschnitt der letzten 14 Tage |
+| „Ungewöhnlich viele Abfragen“ | mehr als 5× der Durchschnitt der letzten 14 Tage, mindestens 100 pro Stunde |
+| „Viele Abfragen auf 🟡 Daten“ | mehr als 100 pro Stunde und MCP |
 | Fehlgeschlagene Logins bis zur Sperre | 5 in 15 Minuten |
 | Zugriff nur zu Arbeitszeiten | aus |
 | Löschfrist des Logs | 90 Tage, wird in der Betriebsvereinbarung festgelegt |
@@ -496,7 +570,8 @@ Grundlage ist das UI-Konzept „Datenstadt“ (Konzept 6). Datenquellen erschein
   | Stadtplan | alles bedienbar | alles sichtbar, Schalter gesperrt | nur das eigene Haus und die eigenen Rechte |
   | Einstufung (Liste aller Objekte, ⬜ zuerst, mehrere auf einmal) | bedienbar | lesen | – |
   | Nutzer | bedienbar | – | – |
-  | Regeln (Sperrregeln, ab M5 auch Alarmregeln) | bedienbar | lesen | – |
+  | Regeln (Sperrregeln, Alarmregeln, Benachrichtigungen) | bedienbar | lesen | – |
+  | Aufgaben (mit Zahl der offenen) | bedienbar | lesen | – |
   | Protokoll (mit Filter „MCP“) | ✓ | ✓ | – (eigenes Log ab M6) |
   | Bewohner (Personenliste) | ✓ | ✓ | – |
   | Konto (Fuß: Mein Konto, Abmelden) | ✓ | ✓ | ✓ |
@@ -528,4 +603,4 @@ Grundlage ist das UI-Konzept „Datenstadt“ (Konzept 6). Datenquellen erschein
 
 ## 16. Offene Punkte
 
-Keine. Die Einzelfragen zu M4 sind am 13.12.2026 bestätigt: Zugangsarten und Kontozuordnung (siehe 5), Mail- und Nextcloud-Objekte, Aktionen und Schreibziele (siehe 8, „Mail und Nextcloud“), Vererbung und Vorschläge (siehe 7), Gesundheitsampel (siehe 6). Die Einzelfragen zu M3 sind am 13.12.2026 bestätigt: ✏️ und ⚡ bei GitHub und die MCP-Ebene (siehe 8), die Sperrregeln (siehe 9), der Not-Aus (siehe 11). Die Reihenfolge der Umsetzung steht in [UMSETZUNG.md](UMSETZUNG.md).
+Keine. Die Einzelfragen zu M5 sind am 13.12.2026 bestätigt: Auswertung, Alarmregeln im Detail, Einstellen, Deaktivieren und Wiedereinschalten, Empfänger und Inhalt, E-Mail-Versand, SMS und Aufgabenliste (alle in 9). Die Einzelfragen zu M4 sind am 13.12.2026 bestätigt: Zugangsarten und Kontozuordnung (siehe 5), Mail- und Nextcloud-Objekte, Aktionen und Schreibziele (siehe 8, „Mail und Nextcloud“), Vererbung und Vorschläge (siehe 7), Gesundheitsampel (siehe 6). Die Einzelfragen zu M3 sind am 13.12.2026 bestätigt: ✏️ und ⚡ bei GitHub und die MCP-Ebene (siehe 8), die Sperrregeln (siehe 9), der Not-Aus (siehe 11). Die Reihenfolge der Umsetzung steht in [UMSETZUNG.md](UMSETZUNG.md).

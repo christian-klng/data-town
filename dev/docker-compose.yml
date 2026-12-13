@@ -1,6 +1,6 @@
 # Lokale Entwicklungs- und Testumgebung. NICHT für den Betrieb beim Kunden (dafür: deploy/).
 #
-# Nur Datenbank:            docker compose -f dev/docker-compose.yml up -d
+# Datenbank und Mailpit:    docker compose -f dev/docker-compose.yml up -d
 # Mit Test-Datenquellen:    docker compose -f dev/docker-compose.yml --profile testenv up -d
 #
 # Alle Zugangsdaten hier sind reine Testwerte für die lokale Umgebung.
@@ -24,6 +24,17 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+
+  # Test-Mailserver für den E-Mail-Versand (M5): SMTP ohne Verschlüsselung auf Port 1025, Postfach im Browser
+  # unter http://127.0.0.1:8025. Nimmt jede Mail an und verschickt nichts weiter. Die Tests lesen über seine API.
+  mailpit:
+    image: axllent/mailpit:v1.27
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: "1"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "1"
 
   # Test-Datenquelle für den Nextcloud-Connector (M4).
   nextcloud:

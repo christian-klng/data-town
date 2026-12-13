@@ -139,6 +139,19 @@ button {
   color: var(--dt-text);
 }
 
+.dt-nav-count {
+  margin-left: auto;
+  min-width: 18px;
+  padding: 0 6px;
+  border-radius: 9px;
+  background: var(--mantine-color-orange-1);
+  color: var(--mantine-color-orange-9);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+}
+
 .dt-nav svg {
   color: var(--dt-muted);
   flex-shrink: 0;

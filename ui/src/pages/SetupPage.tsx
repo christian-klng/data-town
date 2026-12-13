@@ -1,14 +1,16 @@
 import { Alert, Button, Center, Container, Paper, Stack, Stepper, Text, TextInput, Title } from "@mantine/core";
 import { useEffect, useState } from "react";
-import { api, ApiError } from "../api";
+import { api, ApiError, type NotificationSettings } from "../api";
+import { SmtpForm } from "./AlarmSettings";
 import { PasswordFields, passwordFieldsProblem } from "../components/PasswordFields";
 import { TotpSetup } from "../components/TotpSetup";
 
 /**
- * Ersteinrichtung in drei Schritten:
+ * Ersteinrichtung in vier Schritten:
  * 1. Einrichtungscode aus dem Log der Instanz eingeben,
  * 2. ersten Admin mit Passwort anlegen,
- * 3. zweiten Faktor einrichten. Danach ist man angemeldet.
+ * 3. zweiten Faktor einrichten. Danach ist man angemeldet und die Einrichtung abgeschlossen.
+ * 4. E-Mail-Versand für Alarme und Einladungen (übersprungbar, später auf der Seite „Regeln“).
  */
 export function SetupPage({ version }: { version: string }) {
   const [step, setStep] = useState(0);
@@ -19,6 +21,7 @@ export function SetupPage({ version }: { version: string }) {
   const [repeat, setRepeat] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [mail, setMail] = useState<NotificationSettings | null>(null);
 
   useEffect(() => {
     // Code schon eingegeben (z.B. nach einem Neuladen)? Dann direkt zum zweiten Schritt.
@@ -130,7 +133,28 @@ export function SetupPage({ version }: { version: string }) {
               <Stepper.Step label="Zweiter Faktor" description="für Admins Pflicht">
                 <Stack mt="md">
                   {error && <Alert color="red">{error}</Alert>}
-                  <TotpSetup onDone={() => (window.location.href = "/")} doneLabel="Einrichtung abschließen" />
+                  <TotpSetup
+                    onDone={() => {
+                      setStep(3);
+                      api
+                        .get<{ notifications: NotificationSettings }>("/api/admin/notifications")
+                        .then((result) => setMail(result.notifications))
+                        .catch(() => (window.location.href = "/"));
+                    }}
+                    doneLabel="Weiter"
+                  />
+                </Stack>
+              </Stepper.Step>
+              <Stepper.Step label="E-Mail-Versand" description="freiwillig">
+                <Stack mt="md">
+                  <Text size="sm">
+                    Damit Data Town Alarme und Einladungslinks per E-Mail verschicken kann, tragen Sie den Mailserver Ihrer Firma ein. Sie können das auch
+                    später auf der Seite „Regeln“ erledigen.
+                  </Text>
+                  {mail && <SmtpForm settings={mail} onSaved={setMail} />}
+                  <Button variant={mail?.email.configured ? "filled" : "subtle"} onClick={() => (window.location.href = "/")}>
+                    {mail?.email.configured ? "Fertig" : "Überspringen"}
+                  </Button>
                 </Stack>
               </Stepper.Step>
             </Stepper>

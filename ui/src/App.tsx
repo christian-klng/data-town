@@ -3,6 +3,7 @@ import { notifications } from "@mantine/notifications";
 import {
   IconAlertOctagon,
   IconBuildingCommunity,
+  IconChecklist,
   IconHistory,
   IconLogout,
   IconScale,
@@ -26,6 +27,7 @@ import { LoginPage } from "./pages/LoginPage";
 import { ResidentsPage } from "./pages/ResidentsPage";
 import { RulesPage } from "./pages/RulesPage";
 import { SetupPage } from "./pages/SetupPage";
+import { TasksPage } from "./pages/TasksPage";
 import { UsersPage } from "./pages/UsersPage";
 import { navigate, useLocation } from "./router";
 
@@ -46,6 +48,7 @@ const PAGES: Page[] = [
   { path: "/einstufung", label: "Einstufung", icon: <IconTags size={15} />, roles: ["admin", "pruefer"], render: (me) => <ClassifyPage me={me} /> },
   { path: "/admin/nutzer", label: "Nutzer", icon: <IconUsers size={15} />, roles: ["admin"], render: (me) => <UsersPage me={me} /> },
   { path: "/regeln", label: "Regeln", icon: <IconScale size={15} />, roles: ["admin", "pruefer"], render: (me) => <RulesPage me={me} /> },
+  { path: "/aufgaben", label: "Aufgaben", icon: <IconChecklist size={15} />, roles: ["admin", "pruefer"], render: (me) => <TasksPage me={me} /> },
   { path: "/protokoll", label: "Protokoll", icon: <IconHistory size={15} />, roles: ["admin", "pruefer"], render: () => <AuditPage /> },
   { path: "/bewohner", label: "Bewohner", icon: <IconUsersGroup size={15} />, roles: ["admin", "pruefer"], render: () => <ResidentsPage /> },
 ];
@@ -208,6 +211,11 @@ function Sidebar({ me, status, pages, current }: { me: Me; status: Status; pages
           >
             {page.icon}
             {page.label}
+            {page.path === "/aufgaben" && (city?.openTasks ?? 0) > 0 && (
+              <span className="dt-nav-count" aria-label={`${city!.openTasks} offen`}>
+                {city!.openTasks}
+              </span>
+            )}
           </a>
         ))}
       </nav>

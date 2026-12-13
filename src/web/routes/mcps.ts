@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { appendAuditTx } from "../../audit/audit.js";
-import { getUser, userLabel, type User } from "../../auth/users.js";
+import { getUser, userLabel, type AnySql, type User } from "../../auth/users.js";
 import { CONNECTORS } from "../../connectors/registry.js";
 import { LEVEL_LABELS } from "../../connectors/types.js";
 import {
@@ -12,6 +12,7 @@ import {
   getMcp,
   listMcps,
   requestScope,
+  setAlarmOverrides,
   setMcpRules,
   setMcpStatus,
   TEMPLATE_LABELS,
@@ -23,6 +24,7 @@ import {
 } from "../../mcp/mcps.js";
 import { actionKey, BLOCKER_LABELS, effectiveRights, scopeExpands, templateHasExecute } from "../../mcp/permissions.js";
 import { describeHours, effectiveRules, getRuleSettings } from "../../safety/rules.js";
+import { describeOverride, getAlarmRules, MCP_RULES, ruleForMcp, type AlarmOverrides } from "../../alarms/rules.js";
 import { listConnections, revokeGrant } from "../../oauth/oauth.js";
 import { baseUrl, currentSession, firstIssue, requireRole, type AppDeps } from "../context.js";
 import { mcpUrl } from "./oauth.js";
@@ -67,17 +69,38 @@ const createSchema = z.object({
   sourceIds: sourceIdsSchema.default(null),
 });
 
+const overrideSchema = z.union([
+  z.object({ enabled: z.literal(false) }),
+  z.object({
+    enabled: z.literal(true),
+    threshold: z.number().int().min(1, "Die Schwelle muss mindestens 1 sein.").max(100000),
+    minimum: z.number().int().min(1).max(100000).nullable().optional(),
+  }),
+]);
+export const alarmOverridesSchema = z
+  .object({ unusual_queries: overrideSchema.nullable().optional(), personal_queries: overrideSchema.nullable().optional() })
+  .strict()
+  .transform((value) => {
+    const result: AlarmOverrides = {};
+    if (value.unusual_queries) result.unusual_queries = value.unusual_queries;
+    if (value.personal_queries) result.personal_queries = value.personal_queries;
+    return result;
+  });
+
 const patchSchema = z
   .object({
     name: z.string().trim().min(1).max(100).optional(),
     status: z.enum(["active", "disabled"]).optional(),
+    /** Pflicht beim Wiedereinschalten eines MCP, den eine Regel gesperrt hat. */
+    reason: z.string().trim().max(500, "Die Begründung ist zu lang.").optional(),
+    alarmOverrides: alarmOverridesSchema.optional(),
     template: templateSchema.optional(),
     customActions: customActionsSchema.optional(),
     sourceIds: sourceIdsSchema.optional(),
     rules: rulesSchema.optional(),
   })
   .refine(
-    (value) => Object.values(value).some((entry) => entry !== undefined),
+    (value) => Object.entries(value).some(([key, entry]) => key !== "reason" && entry !== undefined),
     "Keine Änderung angegeben.",
   );
 
@@ -92,6 +115,31 @@ function withUrl(request: FastifyRequest, deps: AppDeps, mcp: Mcp) {
     templateLabel: TEMPLATE_LABELS[mcp.template],
     pendingTemplateLabel: mcp.pendingChange ? TEMPLATE_LABELS[mcp.pendingChange.template] : null,
   };
+}
+
+/**
+ * Wieder einschalten ist eine neue Freigabe: den eigenen MCP und jeden mit ⚡ gibt eine zweite Person frei.
+ * Bei einem MCP, den eine Regel gesperrt hat, mit Begründung (KONZEPT.md, Abschnitt 9).
+ */
+export async function reenableMcp(tx: AnySql, actor: User, mcp: Mcp, reason: string | null): Promise<"active" | "pending"> {
+  const activation = await activationFor(tx, actor, mcp.userId, { execute: templateHasExecute(mcp) });
+  await setMcpStatus(tx, mcp.id, activation);
+  await appendAuditTx(tx as import("postgres").TransactionSql, {
+    category: "admin",
+    action: activation.status === "active" ? "mcp.enabled" : "mcp.enable_requested",
+    actorUserId: actor.id,
+    actorLabel: userLabel(actor),
+    targetType: "mcp",
+    targetId: mcp.id,
+    details: {
+      mcp: mcp.name,
+      user: mcp.userLabel,
+      ...(reason ? { reason } : {}),
+      ...(mcp.autoDisabled ? { automaticRule: mcp.autoDisabled.rule } : {}),
+      ...(activation.status === "active" && activation.withoutSecondPerson ? { withoutSecondPerson: true } : {}),
+    },
+  });
+  return activation.status;
 }
 
 class HttpError extends Error {
@@ -192,21 +240,24 @@ export function registerMcpAdminRoutes(app: FastifyInstance, deps: AppDeps): voi
         });
       }
       if (parsed.data.status === "active" && mcp.status === "disabled") {
-        // Wieder einschalten ist eine neue Freigabe: den eigenen MCP und jeden mit ⚡ gibt eine zweite Person frei.
-        const activation = await activationFor(tx, session.user, mcp.userId, { execute: templateHasExecute(mcp) });
-        await setMcpStatus(tx, mcp.id, activation);
-        await appendAuditTx(tx, {
-          category: "admin",
-          action: activation.status === "active" ? "mcp.enabled" : "mcp.enable_requested",
-          ...actorOf(session.user),
-          targetType: "mcp",
-          targetId: mcp.id,
-          details: {
-            mcp: mcp.name,
-            user: mcp.userLabel,
-            ...(activation.status === "active" && activation.withoutSecondPerson ? { withoutSecondPerson: true } : {}),
-          },
-        });
+        if (mcp.autoDisabled && !parsed.data.reason) {
+          throw new HttpError(400, "Diesen MCP hat eine Regel gesperrt. Bitte eine Begründung angeben.");
+        }
+        await reenableMcp(tx, session.user, mcp, parsed.data.reason ?? null);
+      }
+      if (parsed.data.alarmOverrides) {
+        const next = parsed.data.alarmOverrides;
+        if (JSON.stringify(next) !== JSON.stringify(mcp.alarmOverrides)) {
+          await setAlarmOverrides(tx, mcp.id, next);
+          await appendAuditTx(tx, {
+            category: "admin",
+            action: "mcp.alarm_overrides_changed",
+            ...actorOf(session.user),
+            targetType: "mcp",
+            targetId: mcp.id,
+            details: { mcp: mcp.name, user: mcp.userLabel, from: mcp.alarmOverrides, to: next },
+          });
+        }
       }
       if (parsed.data.template !== undefined || parsed.data.customActions !== undefined || parsed.data.sourceIds !== undefined) {
         const template = parsed.data.template ?? mcp.template;
@@ -360,9 +411,10 @@ export function registerMcpAdminRoutes(app: FastifyInstance, deps: AppDeps): voi
     const mcp = z.uuid().safeParse(request.params.id).success ? await getMcp(deps.sql, request.params.id) : null;
     const allowed = mcp && (session.user.role === "admin" || session.user.role === "pruefer" || mcp.userId === session.user.id);
     if (!mcp || !allowed) return reply.code(404).send({ error: "not_found", message: "MCP nicht gefunden." });
-    const [rights, settings] = await Promise.all([
+    const [rights, settings, alarmRules] = await Promise.all([
       effectiveRights(deps.sql, { userId: mcp.userId, scope: scopeOf(mcp) }),
       getRuleSettings(deps.sql),
+      getAlarmRules(deps.sql),
     ]);
     const rules = effectiveRules(settings, mcp);
     const cell = (value: { allowed: boolean; blockedBy: keyof typeof BLOCKER_LABELS | null; reason: string | null }) => ({
@@ -370,7 +422,7 @@ export function registerMcpAdminRoutes(app: FastifyInstance, deps: AppDeps): voi
       blockedByLabel: value.blockedBy ? BLOCKER_LABELS[value.blockedBy] : null,
     });
     return reply.send({
-      mcp: { id: mcp.id, name: mcp.name, status: mcp.status, templateLabel: TEMPLATE_LABELS[mcp.template] },
+      mcp: { id: mcp.id, name: mcp.name, status: mcp.status, templateLabel: TEMPLATE_LABELS[mcp.template], autoDisabled: mcp.autoDisabled },
       stop: rights.stop,
       // Ein MCP, der nicht aktiv ist, verbindet sich gar nicht erst.
       inactive: mcp.status !== "active",
@@ -397,6 +449,19 @@ export function registerMcpAdminRoutes(app: FastifyInstance, deps: AppDeps): voi
         workingHours: rules.windows.map((window) => `${describeHours(window.hours)} (${window.label})`),
         timezone: rules.timezone,
       },
+      // Alarmregeln für diesen MCP, mit Abweichung (KONZEPT.md, Abschnitt 9).
+      alarms: alarmRules
+        .filter((rule) => MCP_RULES.includes(rule.rule))
+        .map((rule) => {
+          const override = mcp.alarmOverrides[rule.rule as keyof AlarmOverrides];
+          const effective = ruleForMcp(rule, mcp.alarmOverrides);
+          return {
+            rule: rule.rule,
+            label: rule.label,
+            enabled: effective.enabled,
+            override: override ? describeOverride(rule.rule, override) : null,
+          };
+        }),
     });
   });
 

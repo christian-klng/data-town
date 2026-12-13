@@ -1,13 +1,14 @@
 import { Alert, Badge, Button, Center, Checkbox, Group, Loader, NumberInput, Select, Stack, Table, Text } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { useCallback, useEffect, useState } from "react";
-import { api, ApiError, formatDateTime, type EmergencyStop, type Me, type RuleSettings } from "../api";
+import { api, ApiError, formatDateTime, type EmergencyStop, type Me, type NotificationSettings, type RuleSettings } from "../api";
 import { HoursInput } from "../city/McpEditor";
 import { useCity } from "../shell";
+import { AlarmRulesSection, NotificationsSection } from "./AlarmSettings";
 
 /**
- * Seite „Regeln“ (KONZEPT.md, Abschnitte 9, 11 und 14): globale Sperrregeln (Admins bedienen, Prüfer lesen) und
- * die Geschichte des Not-Aus. Abweichungen pro MCP stehen in seiner Zeile im Personen-Popup.
+ * Seite „Regeln“ (KONZEPT.md, Abschnitte 9, 11 und 14): globale Sperrregeln, Alarmregeln, Benachrichtigungen
+ * (Admins bedienen, Prüfer lesen) und die Geschichte des Not-Aus. Abweichungen pro MCP stehen in seiner Zeile im Personen-Popup.
  */
 
 const TIMEZONES = ["Europe/Berlin", "Europe/Vienna", "Europe/Zurich", "Europe/London", "UTC"];
@@ -22,6 +23,8 @@ export function RulesPage({ me }: { me: Me }) {
   const [stops, setStops] = useState<{ active: EmergencyStop[]; history: EmergencyStop[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [emailReady, setEmailReady] = useState<boolean | null>(null);
+  const onNotifications = useCallback((settings: NotificationSettings) => setEmailReady(settings.email.configured), []);
   const { city } = useCity();
   // Not-Aus wird auch außerhalb dieser Seite ausgelöst und aufgehoben (Band, Popups): dann die Geschichte neu laden.
   const stopKey = city
@@ -137,6 +140,10 @@ export function RulesPage({ me }: { me: Me }) {
           </Stack>
         </form>
       </section>
+
+      <AlarmRulesSection canEdit={canEdit} emailReady={emailReady} />
+
+      <NotificationsSection canEdit={canEdit} onChange={onNotifications} />
 
       <section>
         <Text fw={600} size="lg">

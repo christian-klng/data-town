@@ -7,6 +7,7 @@ import { checkHealth } from "../health.js";
 import { baseUrl, type AppDeps } from "./context.js";
 import { registerAccountRoutes } from "./routes/account.js";
 import { registerAdminRoutes } from "./routes/admin.js";
+import { registerAlarmRoutes } from "./routes/alarms.js";
 import { registerAuthRoutes } from "./routes/auth.js";
 import { registerCityRoutes } from "./routes/city.js";
 import { registerGrantRoutes } from "./routes/grants.js";
@@ -72,6 +73,7 @@ export function buildServer(deps: AppDeps, options: { uiDir?: string } = {}) {
   registerMcpAdminRoutes(app, deps);
   registerGrantRoutes(app, deps);
   registerSafetyRoutes(app, deps);
+  registerAlarmRoutes(app, deps);
   registerCityRoutes(app, deps);
   registerOAuthRoutes(app, deps);
   registerMcpRoutes(app, deps);

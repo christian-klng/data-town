@@ -103,13 +103,25 @@ function toEntry(row: AuditRow): AuditEntry {
 /** Neueste Einträge zuerst, seitenweise über beforeId. */
 export async function listAudit(
   sql: AnySql,
-  options: { limit?: number; beforeId?: number; category?: AuditCategory } = {},
+  options: {
+    limit?: number;
+    beforeId?: number;
+    category?: AuditCategory;
+    /** Nur Einträge zu diesem Ziel (z.B. ein MCP) oder von dieser Person. */
+    subjectId?: string;
+    from?: Date;
+    to?: Date;
+  } = {},
 ): Promise<AuditEntry[]> {
   const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
+  const subject = options.subjectId ?? null;
   const rows = await sql<AuditRow[]>`
     select * from audit_log
     where (${options.beforeId ?? null}::bigint is null or id < ${options.beforeId ?? null}::bigint)
       and (${options.category ?? null}::text is null or category = ${options.category ?? null}::text)
+      and (${subject}::text is null or target_id = ${subject}::text or actor_user_id::text = ${subject}::text)
+      and (${options.from ?? null}::timestamptz is null or at >= ${options.from ?? null}::timestamptz)
+      and (${options.to ?? null}::timestamptz is null or at <= ${options.to ?? null}::timestamptz)
     order by id desc
     limit ${limit}`;
   return rows.map(toEntry);

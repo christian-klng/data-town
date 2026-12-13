@@ -179,7 +179,7 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
 
 **Warum erst hier:** Mail enthält die sensibelsten Daten. Bis dahin ist das Rechtemodell vollständig und getestet.
 
-**Stand 13.12.2026: umgesetzt und lokal getestet, noch nicht committet und nicht ausgerollt. Der Test mit echtem Mailserver (Dovecot) und echter Nextcloud steht noch aus.** Die sieben Einzelfragen (Mail-Zugang, Kontozuordnung, Postfächer, Mail-Aktionen, Nextcloud, Vererbung, Ampel) sind vorher bestätigt und in KONZEPT.md eingetragen (Abschnitte 5, 6, 7, 8, 16).
+**Stand 13.12.2026: umgesetzt, lokal getestet und committet, noch nicht ausgerollt. Der Test mit echtem Mailserver (Dovecot) und echter Nextcloud steht noch aus.** Die sieben Einzelfragen (Mail-Zugang, Kontozuordnung, Postfächer, Mail-Aktionen, Nextcloud, Vererbung, Ampel) sind vorher bestätigt und in KONZEPT.md eingetragen (Abschnitte 5, 6, 7, 8, 16).
 - **Erledigt (Backend):**
   - Migration 0007: Quellen-Arten `imap` und `nextcloud`, Objekte als Baum (`parent_id`), geerbte Einstufung (`classification_inherited`), persönliche Objekte (`owner_user_id`), Tabelle `source_accounts` für die Kontozuordnung (Person oder gemeinsames Postfach, automatisch oder von Hand, App-Passwort verschlüsselt im Tresor, Prüfstatus),
   - Vererbung: Unterordner erben die Einstufung, bis sie eine eigene bekommen; neue Unterordner erben sofort, auch mit heiklem Namen. Namens-Vorschläge (Gehalt, Bewerbung, Krank, Privat, Personal … → 🔴; Kunden, Kontakte, Bewerber … → 🟡) erscheinen als Hinweis mit „Übernehmen“, lockerer als darüber als Warnung. Rechte gelten nach unten; eine eigene Zeile auf einem Ordner ist eine Ausnahme, auch „kein Recht“, und lässt sich auf „geerbt“ zurücksetzen,
@@ -216,6 +216,29 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
 - Standardwerte aus dem Konzept
 
 **Testbar, wenn:** eine Alarmregel ausgelöst wird, eine Mail rausgeht, der MCP gesperrt wird und eine Aufgabe entsteht.
+
+**Stand 13.12.2026: umgesetzt, lokal getestet und committet, noch nicht ausgerollt. Der Test mit einem echten Mailserver des Kunden und einem echten seven.io-Konto steht noch aus.** Die acht Einzelfragen (Auswertung, die vier Regeln, Sperren und Wiedereinschalten, Einstellen, Empfänger und Inhalt, E-Mail-Versand, SMS, Aufgabenliste) sind vorher bestätigt und in KONZEPT.md eingetragen (Abschnitte 4, 9, 14, 16).
+- **Erledigt (Backend):**
+  - Migration 0008: `notification_settings` (eine Zeile, SMTP-Passwort und SMS-Schlüssel verschlüsselt im Tresor), `alarm_rules` mit den Standardwerten, Abweichungen pro MCP (`mcps.alarm_overrides`) und Vermerk der automatischen Sperre, `alarms`, `tasks` (höchstens eine offene pro Regel und Betroffenem), `outbox`, `users.phone`, `sources.alarm_health`,
+  - Auswertung im Worker jede Minute aus dem Protokoll, mit Sperre gegen doppelte Läufe (Advisory Lock). Vier Regeln, alle an: ungewöhnlich viele Abfragen (mehr als 5× Durchschnitt der Stunden mit Aktivität aus 14 Tagen und mindestens 100 pro Stunde), viele Abfragen auf 🟡 (mehr als 100 pro Stunde, eigenes Postfach ausgenommen), fehlgeschlagene Logins (5 in 15 Minuten, sperrt alle aktiven MCPs der Person), Quelle auf 🔴 (mit Entwarnung). Höchstens ein Alarm pro Regel und Betroffenem in 24 Stunden; jeder Alarm steht als Systemeintrag im Protokoll,
+  - automatische Sperre über das bestehende „Sperren“ mit Vermerk der Regel, ohne Tokens zu widerrufen, nie Not-Aus. Jede Sperre legt eine Aufgabe an. Wieder einschalten nur durch Admins mit Begründung und nach den Freigaberegeln (eigener MCP und ⚡ mit zweiter Person),
+  - Postausgang mit drei Versuchen (sofort, +1, +5 Minuten), Text nach dem Versand gelöscht, nach 30 Tagen aufgeräumt. E-Mail über den SMTP-Server des Kunden (nodemailer, TLS oder STARTTLS, Prüfung vor dem Speichern, Test-Mail nur an die eigene Adresse). SMS über seven.io mit Guthaben-Prüfung beim Speichern, Test-SMS an die eigene Nummer, Rückfall auf E-Mail (kein Konto, keine Nummer, nach drei Fehlversuchen, über 20 SMS am Tag), ohne doppelte Mail,
+  - ohne E-Mail-Versand sperrt und meldet die Regel trotzdem, das Protokoll vermerkt „nicht gesendet: kein E-Mail-Versand eingerichtet“,
+  - Nachrichten an alle aktiven Admins und eine freiwillige Sammeladresse, Sperrhinweis an die betroffene Person; nie Inhalte, Objektnamen oder Parameter, SMS ohne Personennamen,
+  - Schnittstellen: `GET /api/admin/notifications`, `PUT|DELETE …/notifications/email`, `POST …/email/test`, `PUT|DELETE …/notifications/sms`, `POST …/sms/test`, `PUT …/notifications/collect`, `GET /api/admin/alarm-rules`, `PUT …/alarm-rules/:rule`, `GET /api/admin/tasks`, `POST …/tasks/:id/done`, `POST …/tasks/:id/enable-mcps`, `PUT /api/account/phone`, `POST /api/admin/users/:id/send-link`; `PATCH /api/admin/mcps/:id` kennt `alarmOverrides` und `reason`; `/api/audit` filtert nach Betroffenem und Zeitraum.
+- **Erledigt (Oberfläche):**
+  - Seite „Regeln“: Blöcke „Alarmregeln“ (an/aus, Werte, Aktionen, Abweichungen pro MCP) und „Benachrichtigungen“ (E-Mail-Versand, Sammeladresse, SMS), gelber Hinweis ohne E-Mail-Versand; Prüfer lesen,
+  - neue Seite „Aufgaben“ mit Zahl der offenen in der Navigation, Filter offen/alle, „MCP wieder einschalten“ mit Begründung, „Erledigen“ mit Notiz, Links zur Person oder Quelle und ins gefilterte Protokoll,
+  - Personen-Popup: „gesperrt (Regel …)“, Wiedereinschalten mit Begründung, Alarm-Abweichungen unter „Zugriff ändern“; Chip „gesperrt“ am Haus; „Rechte ansehen“ zeigt die Alarme,
+  - „Mein Konto“: Handynummer für Alarme (nur Admins), Nutzer: „Per E-Mail senden“ für Einladungs- und Rücksetz-Links, Einrichtungsassistent: übersprungbarer Schritt „E-Mail-Versand“,
+  - Protokoll mit lesbaren Einträgen für Alarme, Entwarnungen, Aufgaben, Benachrichtigungen und Regeländerungen.
+- **Lokal geprüft:**
+  - 125 automatische Tests gegen echtes Postgres, davon 20 neu für M5 über echtes HTTP, mit dem Test-Mailserver Mailpit (in `dev/docker-compose.yml` und in der CI) und einem nachgebauten seven.io (`test/fake-sms.ts`): Standardwerte, Prüfung vor dem Speichern, Test-Mail, Alarm ohne E-Mail-Versand, **5 Fehlanmeldungen → Alarm-Mail an beide Admins und die Sammeladresse, Sperrhinweis an die Person, MCP gesperrt, Aufgabe angelegt, verbundener MCP-Client abgewiesen ohne Token-Widerruf**, keine Wiederholung in 24 Stunden, Wiedereinschalten nur mit Begründung, Erledigen nur mit Notiz, 🟡-Regel ohne eigenes Postfach, Abweichung pro MCP („aus“, eigene Schwelle), SMS mit Rückfall auf E-Mail, Kostenbremse, Entwarnung, Einladungslink per E-Mail, Log ohne Passwörter und Schlüssel,
+  - `npm run typecheck`, `npm run build` und `npm audit` ohne Fehler,
+  - Durchlauf im Browser mit echtem Web-Prozess und Worker gegen eigene Datenbank `data_town_m5` und Mailpit: Test-Mail über die Regeln-Seite, 5 Fehlanmeldungen, nach dem nächsten Minutentakt Alarm-Mails und Sperrhinweis in Mailpit, Chip „gesperrt“ am Haus, Aufgabe mit Zähler, MCP über die Aufgabe wieder eingeschaltet, Aufgabe erledigt, gefiltertes Protokoll.
+- **Noch offen:**
+  - Test mit echtem SMTP-Server (TLS/STARTTLS mit echtem Zertifikat) und echtem seven.io-Konto. Die Abfrage des Guthabens (`GET /api/balance`) ist nach der Beschreibung des Anbieters gebaut, die Doku-Seite war nicht erreichbar,
+  - unverschlüsselter SMTP (nur lokale Testserver) gibt es nur über die Schnittstelle, nicht in der Oberfläche.
 
 ## M6 – Mitbestimmung und Transparenz (M)
 

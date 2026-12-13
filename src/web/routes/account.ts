@@ -67,6 +67,7 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AppDeps): void
       totpEnabled: session.user.totpEnabled,
       totpRequired: session.user.role === "admin",
       recoveryCodesLeft: await countRecoveryCodes(deps.sql, session.user.id),
+      phone: (await deps.sql<{ phone: string | null }[]>`select phone from users where id = ${session.user.id}`)[0]?.phone ?? null,
     });
   });
 

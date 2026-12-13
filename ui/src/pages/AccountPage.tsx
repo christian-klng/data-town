@@ -10,6 +10,7 @@ interface AccountInfo {
   totpEnabled: boolean;
   totpRequired: boolean;
   recoveryCodesLeft: number;
+  phone: string | null;
 }
 
 export function AccountPage({ me }: { me: Me }) {
@@ -22,6 +23,7 @@ export function AccountPage({ me }: { me: Me }) {
       <PasswordCard />
       <SecondFactorCard />
       <MailboxCard />
+      {me.user.role === "admin" && <PhoneCard />}
     </Stack>
   );
 }
@@ -324,6 +326,78 @@ function MailboxCard() {
           </Stack>
         ))}
       </Stack>
+    </Card>
+  );
+}
+
+/** Handynummer für Alarme per SMS (KONZEPT.md, Abschnitt 9): freiwillig, nur von der Person selbst, nur für Admins. */
+function PhoneCard() {
+  const [phone, setPhone] = useState<string | null | undefined>(undefined);
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    void api.get<AccountInfo>("/api/account").then((info) => {
+      setPhone(info.phone);
+      setValue(info.phone ?? "");
+    });
+  }, []);
+
+  const save = async (next: string | null) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await api.put<{ phone: string | null }>("/api/account/phone", { phone: next });
+      setPhone(result.phone);
+      setValue(result.phone ?? "");
+      notifications.show({ color: "brand", message: result.phone ? "Handynummer gespeichert." : "Handynummer entfernt." });
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card withBorder>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          void save(value.trim() || null);
+        }}
+      >
+        <Stack>
+          <Title order={4}>Handynummer für Alarme</Title>
+          <Text size="sm" c="dimmed">
+            Freiwillig. Ist ein SMS-Konto eingerichtet, bekommen Admins mit Handynummer dringende Alarme (z.B. „Quelle steht auf Rot“) per SMS. Ohne Nummer kommen sie per E-Mail.
+          </Text>
+          {phone === undefined ? (
+            <Loader size="sm" />
+          ) : (
+            <TextInput
+              label="Handynummer"
+              placeholder="+49 170 1234567"
+              description="Im internationalen Format, mit Ländervorwahl."
+              value={value}
+              onChange={(event) => setValue(event.currentTarget.value)}
+              maw={280}
+              autoComplete="tel"
+            />
+          )}
+          {error && <Alert color="red">{error}</Alert>}
+          <Group>
+            <Button type="submit" loading={busy} disabled={phone === undefined || (value.trim() || null) === phone}>
+              Speichern
+            </Button>
+            {phone && (
+              <Button variant="subtle" color="red" onClick={() => void save(null)} disabled={busy}>
+                Entfernen
+              </Button>
+            )}
+          </Group>
+        </Stack>
+      </form>
     </Card>
   );
 }

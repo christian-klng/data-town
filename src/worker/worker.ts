@@ -4,12 +4,19 @@ import type { Config } from "../config.js";
 import type { Vault } from "../crypto/vault.js";
 import type { Sql } from "../db/client.js";
 import type { Logger } from "../logger.js";
+import { evaluateAlarms } from "../alarms/evaluate.js";
+import { processOutbox, purgeOutbox } from "../notify/outbox.js";
 import { purgeExpiredOAuth } from "../oauth/oauth.js";
 import { syncDueSources } from "../sources/sources.js";
 
+/** Alarmregeln jede Minute (KONZEPT.md, Abschnitt 9). */
+const ALARM_INTERVAL_MS = 60_000;
+/** Postausgang: neue Nachrichten, z.B. Einladungen aus dem Web-Prozess, gehen nach wenigen Sekunden raus. */
+const OUTBOX_INTERVAL_MS = 10_000;
+
 export interface WorkerDeps {
   sql: Sql;
-  config: Pick<Config, "APP_VERSION" | "WORKER_HEARTBEAT_SECONDS">;
+  config: Pick<Config, "APP_VERSION" | "WORKER_HEARTBEAT_SECONDS"> & Partial<Pick<Config, "PUBLIC_URL">>;
   logger: Logger;
   vault: Vault;
   fetch?: typeof fetch;
@@ -21,8 +28,8 @@ export interface RunningWorker {
 }
 
 /**
- * Hintergrundprozess: Lebenszeichen, Aufräumen und stündlich Synchronisierung mit Gesundheitsprüfung der Quellen.
- * Alarmregeln kommen in M5 dazu.
+ * Hintergrundprozess: Lebenszeichen, Aufräumen, stündlich Synchronisierung mit Gesundheitsprüfung der Quellen,
+ * jede Minute die Alarmregeln (KONZEPT.md, Abschnitt 9) und alle paar Sekunden der Postausgang (E-Mail, SMS).
  */
 export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
   const { sql, config, logger } = deps;
@@ -43,6 +50,7 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
       await sql`delete from setup_sessions where expires_at < now()`;
       await sql`delete from github_manifest_states where expires_at < now()`;
       await purgeExpiredOAuth(sql);
+      await purgeOutbox(sql);
     } catch (error) {
       logger.error({ err: error }, "Lebenszeichen konnte nicht geschrieben werden");
     }
@@ -59,19 +67,47 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
     return syncing;
   };
 
+  // Alarmregeln jede Minute, getrennt von der Synchronisierung. Danach gleich den Postausgang leeren.
+  let alarming: Promise<void> | null = null;
+  const alarms = (): Promise<void> => {
+    alarming ??= evaluateAlarms({ sql, vault: deps.vault, logger, publicUrl: config.PUBLIC_URL })
+      .then(() => send())
+      .catch((error: unknown) => logger.error({ err: error }, "Alarmprüfung fehlgeschlagen"))
+      .finally(() => {
+        alarming = null;
+      });
+    return alarming;
+  };
+
+  let sending: Promise<void> | null = null;
+  const send = (): Promise<void> => {
+    sending ??= processOutbox({ sql, vault: deps.vault, logger, fetch: deps.fetch })
+      .then(() => undefined)
+      .catch((error: unknown) => logger.error({ err: error }, "Postausgang fehlgeschlagen"))
+      .finally(() => {
+        sending = null;
+      });
+    return sending;
+  };
+
   await heartbeat();
   const timer = setInterval(() => {
     void heartbeat();
     void sync();
   }, config.WORKER_HEARTBEAT_SECONDS * 1000);
+  const alarmTimer = setInterval(() => void alarms(), ALARM_INTERVAL_MS);
+  const outboxTimer = setInterval(() => void send(), OUTBOX_INTERVAL_MS);
   void sync();
+  void alarms();
   logger.info({ workerId }, "Worker gestartet");
 
   return {
     workerId,
     async stop() {
       clearInterval(timer);
-      await syncing;
+      clearInterval(alarmTimer);
+      clearInterval(outboxTimer);
+      await Promise.all([syncing, alarming, sending]);
       await sql`delete from worker_heartbeat where worker_id = ${workerId}`;
       logger.info({ workerId }, "Worker beendet");
     },

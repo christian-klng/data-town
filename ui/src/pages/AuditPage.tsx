@@ -1,6 +1,7 @@
 import { Alert, Badge, Button, Code, Group, Loader, SegmentedControl, Stack, Table, Text, Title } from "@mantine/core";
 import { useCallback, useEffect, useState } from "react";
 import { api, formatDateTime, ROLE_LABELS, type AuditEntry, type Role } from "../api";
+import { navigate, useLocation } from "../router";
 
 const ACTION_LABELS: Record<string, string> = {
   "login.success": "Anmeldung",
@@ -57,7 +58,44 @@ const ACTION_LABELS: Record<string, string> = {
   "account.secret_set": "App-Passwort hinterlegt",
   "account.secret_removed": "App-Passwort gelöscht",
   "account.secret_revoked": "App-Passwort widerrufen",
+  "alarm.triggered": "Alarm ausgelöst",
+  "alarm.all_clear": "Entwarnung",
+  "alarm_rule.changed": "Alarmregel geändert",
+  "mcp.alarm_overrides_changed": "Alarm-Abweichung des MCP geändert",
+  "task.created": "Aufgabe angelegt",
+  "task.retriggered": "Aufgabe erneut ausgelöst",
+  "task.done": "Aufgabe erledigt",
+  "notification.failed": "Benachrichtigung gescheitert",
+  "notifications.email_saved": "E-Mail-Versand eingerichtet",
+  "notifications.email_removed": "E-Mail-Versand entfernt",
+  "notifications.email_test": "Test-Mail",
+  "notifications.sms_saved": "SMS eingerichtet",
+  "notifications.sms_removed": "SMS entfernt",
+  "notifications.sms_test": "Test-SMS",
+  "notifications.collect_changed": "Sammeladresse geändert",
+  "account.phone_set": "Handynummer hinterlegt",
+  "account.phone_removed": "Handynummer entfernt",
+  "user.link_emailed": "Link per E-Mail verschickt",
 };
+
+const ALARM_RULES: Record<string, string> = {
+  unusual_queries: "Ungewöhnlich viele Abfragen",
+  personal_queries: "Viele Abfragen auf 🟡 Daten",
+  failed_logins: "Mehrere fehlgeschlagene Logins",
+  source_red: "Quelle steht auf 🔴",
+};
+const ALARM_FIELDS: Record<string, string> = { enabled: "an", threshold: "Schwelle", minimum: "Untergrenze", windowMinutes: "Minuten", actions: "Aktionen" };
+const CHANNELS: Record<string, string> = { email: "E-Mail", sms: "SMS" };
+
+function alarmActions(value: unknown): string {
+  const a = (value ?? {}) as Record<string, Record<string, unknown> | undefined>;
+  const parts: string[] = [];
+  if (a.email) parts.push(a.email.status === "queued" ? `E-Mail an ${String(a.email.recipients)}` : "E-Mail nicht gesendet: kein E-Mail-Versand eingerichtet");
+  if (a.sms) parts.push(a.sms.status === "queued" ? `SMS an ${String(a.sms.sent)}${a.sms.fallbackEmail ? `, ${String(a.sms.fallbackEmail)} per E-Mail` : ""}` : "SMS: kein SMS-Konto, per E-Mail");
+  if (a.lock) parts.push(`gesperrt: ${((a.lock.mcps as string[] | undefined) ?? []).join(", ") || "keine aktiven MCPs"}`);
+  if (a.task) parts.push(a.task.created ? "Aufgabe angelegt" : "Aufgabe vermerkt");
+  return parts.join(" · ");
+}
 
 const CLASS_LABELS: Record<string, string> = {
   unclassified: "Nicht eingestuft",
@@ -180,6 +218,38 @@ function describe(entry: AuditEntry): string {
     case "mcp.connected":
     case "mcp.disconnected":
       return `${String(d.mcp ?? "")}${d.client ? ` · ${String(d.client)}` : ""}`;
+    case "alarm.triggered":
+      return `${String(d.ruleLabel ?? "")} · ${String(d.subject ?? "")}: ${String(d.measured ?? "")} → ${alarmActions(d.actions)}`;
+    case "alarm.all_clear":
+      return `${String(d.subject ?? "")} wieder ${d.health === "green" ? "🟢" : "🟡"}${d.recipients ? `, E-Mail an ${String(d.recipients)}` : ""}`;
+    case "alarm_rule.changed": {
+      const changes = (d.changes ?? {}) as Record<string, { from: unknown; to: unknown }>;
+      const show = (value: unknown) => (typeof value === "boolean" ? (value ? "an" : "aus") : Array.isArray(value) ? value.join(", ") : String(value ?? "–"));
+      return `${String(d.ruleLabel ?? "")}: ${Object.entries(changes).map(([key, change]) => `${ALARM_FIELDS[key] ?? key} ${show(change.from)} → ${show(change.to)}`).join(" · ")}`;
+    }
+    case "task.created":
+    case "task.retriggered":
+      return `${ALARM_RULES[String(d.rule)] ?? ""}: ${String(d.subject ?? "")}`;
+    case "task.done":
+      return `${String(d.title ?? "")} · ${String(d.note ?? "")}${Array.isArray(d.stillLocked) ? ` (bleibt gesperrt: ${(d.stillLocked as string[]).join(", ")})` : ""}`;
+    case "notification.failed":
+      return `${CHANNELS[String(d.channel)] ?? ""} an ${String(d.recipient ?? "")} nach ${String(d.attempts ?? "")} Versuchen: ${String(d.error ?? "")}${d.fallback ? " → stattdessen E-Mail" : ""}`;
+    case "notifications.email_test":
+    case "notifications.sms_test":
+      return `an ${String(d.to ?? "")}: ${d.ok ? "angenommen" : String(d.result ?? "")}`;
+    case "notifications.email_saved":
+      return `${String(d.host ?? "")}:${String(d.port ?? "")} (${String(d.security ?? "").toUpperCase()}), Absender ${String(d.fromAddress ?? "")}`;
+    case "notifications.collect_changed":
+      return `${String(d.from ?? "keine")} → ${String(d.to ?? "keine")}`;
+    case "mcp.alarm_overrides_changed":
+      return `${String(d.mcp ?? "")} (${String(d.user ?? "")})`;
+    case "user.link_emailed":
+      return `${String(d.user ?? "")} (${String(d.email ?? "")})`;
+    case "mcp.disabled":
+      return `${String(d.mcp ?? "")}${d.automatic ? ` · automatisch durch Regel „${ALARM_RULES[String(d.rule)] ?? ""}“` : ""}`;
+    case "mcp.enabled":
+    case "mcp.enable_requested":
+      return `${String(d.mcp ?? "")}${typeof d.reason === "string" ? ` · ${d.reason}` : ""}${d.withoutSecondPerson ? " (ohne zweite Person)" : ""}`;
   }
   if (entry.action === "source.synced" && d.personal && typeof d.personal === "object") {
     const p = d.personal as { added?: number; missing?: number };
@@ -193,6 +263,11 @@ function describe(entry: AuditEntry): string {
 }
 
 export function AuditPage() {
+  const { search } = useLocation();
+  const subject = search.get("betroffen");
+  const from = search.get("von");
+  const to = search.get("bis");
+  const label = search.get("titel");
   const [entries, setEntries] = useState<AuditEntry[]>([]);
   const [category, setCategory] = useState("all");
   const [hasMore, setHasMore] = useState(true);
@@ -207,6 +282,9 @@ export function AuditPage() {
         const params = new URLSearchParams({ limit: "50" });
         if (beforeId) params.set("beforeId", String(beforeId));
         if (category !== "all") params.set("category", category);
+        if (subject) params.set("subject", subject);
+        if (from) params.set("from", from);
+        if (to) params.set("to", to);
         const { entries: page } = await api.get<{ entries: AuditEntry[] }>(`/api/audit?${params}`);
         setEntries((current) => (beforeId ? [...current, ...page] : page));
         setHasMore(page.length === 50);
@@ -216,7 +294,7 @@ export function AuditPage() {
         setLoading(false);
       }
     },
-    [category],
+    [category, subject, from, to],
   );
 
   useEffect(() => {
@@ -244,6 +322,19 @@ export function AuditPage() {
           </Alert>
         ))}
       {error && <Alert color="red">{error}</Alert>}
+      {(subject || from) && (
+        <Alert variant="light" color="brand" p="xs">
+          <Group gap="sm">
+            <Text size="sm">
+              Gefiltert{label ? ` auf ${label}` : ""}
+              {from ? `, ${formatDateTime(from)} bis ${formatDateTime(to)}` : ""}.
+            </Text>
+            <Button size="compact-xs" variant="subtle" onClick={() => navigate("/protokoll")}>
+              Filter aufheben
+            </Button>
+          </Group>
+        </Alert>
+      )}
       <SegmentedControl
         w="fit-content"
         value={category}

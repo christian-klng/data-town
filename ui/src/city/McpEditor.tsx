@@ -1,6 +1,6 @@
 import { Button, Checkbox, Chip, Group, NumberInput, Radio, Select, Stack, Text, TextInput } from "@mantine/core";
 import { useState } from "react";
-import { WEEKDAY_LABELS, type ActionLevel, type City, type McpScope, type McpTemplate, type WorkingHours } from "../api";
+import { WEEKDAY_LABELS, type ActionLevel, type AlarmOverride, type AlarmOverrides, type City, type McpScope, type McpTemplate, type WorkingHours } from "../api";
 import { LevelIcon } from "./parts";
 
 /**
@@ -18,6 +18,8 @@ export interface McpEditorValue {
   name: string;
   scope: McpScope;
   rules: McpRulesInput;
+  /** Abweichungen von den Alarmregeln (dürfen auch lockerer sein). */
+  alarms: AlarmOverrides;
 }
 
 const LEVEL_ORDER: ActionLevel[] = ["read", "draft", "execute"];
@@ -49,6 +51,7 @@ export function McpEditor({
   const [maxRecords, setMaxRecords] = useState<number | null>(initial.rules.maxRecords);
   const [maxWrites, setMaxWrites] = useState<number | null>(initial.rules.maxWritesPerHour);
   const [hours, setHours] = useState<WorkingHours | null>(initial.rules.workingHours);
+  const [alarms, setAlarms] = useState<AlarmOverrides>(initial.alarms);
 
   const toggleAction = (key: string, on: boolean) => setActions((current) => (on ? [...current, key] : current.filter((entry) => entry !== key)));
 
@@ -60,6 +63,7 @@ export function McpEditor({
           name,
           scope: { template, customActions: template === "custom" ? actions : [], sourceIds },
           rules: { maxRecords, maxWritesPerHour: maxWrites, workingHours: hours },
+          alarms,
         });
       }}
     >
@@ -162,6 +166,23 @@ export function McpEditor({
               onChange={(event) => setHours(event.currentTarget.checked ? { days: [1, 2, 3, 4, 5], start: "07:00", end: "19:00" } : null)}
             />
             {hours && <HoursInput value={hours} onChange={setHours} />}
+            <Text size="sm" fw={500} mt={4}>
+              Alarme für diesen MCP
+            </Text>
+            <Text size="xs" c="dimmed" mt={-8}>
+              Abweichungen von den Alarmregeln, z.B. für einen MCP, der regelmäßig viel exportiert. Dürfen auch lockerer sein.
+            </Text>
+            <AlarmOverrideInput
+              label="Ungewöhnlich viele Abfragen"
+              value={alarms.unusual_queries}
+              withMinimum
+              onChange={(value) => setAlarms(withOverride(alarms, "unusual_queries", value))}
+            />
+            <AlarmOverrideInput
+              label="Viele Abfragen auf 🟡 Daten"
+              value={alarms.personal_queries}
+              onChange={(value) => setAlarms(withOverride(alarms, "personal_queries", value))}
+            />
           </>
         )}
         <Group gap="xs">
@@ -201,5 +222,67 @@ export function HoursInput({ value, onChange, disabled }: { value: WorkingHours;
         <span style={{ color: "var(--dt-muted)" }}>Uhr</span>
       </Group>
     </Stack>
+  );
+}
+
+function withOverride(current: AlarmOverrides, rule: keyof AlarmOverrides, value: AlarmOverride | undefined): AlarmOverrides {
+  const next = { ...current };
+  if (value) next[rule] = value;
+  else delete next[rule];
+  return next;
+}
+
+/** Eine Alarmregel pro MCP: wie global, aus oder eigene Schwelle. */
+function AlarmOverrideInput({
+  label,
+  value,
+  withMinimum,
+  onChange,
+}: {
+  label: string;
+  value: AlarmOverride | undefined;
+  withMinimum?: boolean;
+  onChange: (value: AlarmOverride | undefined) => void;
+}) {
+  const mode = !value ? "global" : value.enabled ? "own" : "off";
+  return (
+    <Group gap="sm" align="flex-end" wrap="nowrap">
+      <Select
+        label={label}
+        w={230}
+        data={[
+          { value: "global", label: "wie global" },
+          { value: "off", label: "aus" },
+          { value: "own", label: "eigene Schwelle" },
+        ]}
+        value={mode}
+        allowDeselect={false}
+        onChange={(next) =>
+          onChange(next === "off" ? { enabled: false } : next === "own" ? { enabled: true, threshold: withMinimum ? 5 : 100, ...(withMinimum ? { minimum: 100 } : {}) } : undefined)
+        }
+      />
+      {value?.enabled && (
+        <>
+          <NumberInput
+            label={withMinimum ? "mehr als × Durchschnitt" : "mehr als pro Stunde"}
+            min={1}
+            max={100000}
+            w={160}
+            value={value.threshold}
+            onChange={(next) => typeof next === "number" && onChange({ ...value, threshold: next })}
+          />
+          {withMinimum && (
+            <NumberInput
+              label="mindestens pro Stunde"
+              min={1}
+              max={100000}
+              w={160}
+              value={value.minimum ?? ""}
+              onChange={(next) => onChange({ ...value, minimum: typeof next === "number" ? next : null })}
+            />
+          )}
+        </>
+      )}
+    </Group>
   );
 }

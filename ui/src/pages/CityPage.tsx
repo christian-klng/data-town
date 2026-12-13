@@ -169,10 +169,12 @@ export function CityPage({ me }: { me: Me }) {
           value.rules.maxRecords !== mcp.maxRecords ||
           value.rules.maxWritesPerHour !== mcp.maxWritesPerHour ||
           JSON.stringify(value.rules.workingHours) !== JSON.stringify(mcp.workingHours);
-        if (!scopeChanged && !rulesChanged) return;
+        const alarmsChanged = JSON.stringify(value.alarms) !== JSON.stringify(mcp.alarmOverrides);
+        if (!scopeChanged && !rulesChanged && !alarmsChanged) return;
         const { mcp: updated } = await api.patch<{ mcp: Mcp }>(`/api/admin/mcps/${mcp.id}`, {
           ...(scopeChanged ? scope : {}),
           ...(rulesChanged ? { rules: value.rules } : {}),
+          ...(alarmsChanged ? { alarmOverrides: value.alarms } : {}),
         });
         notifications.show({
           color: "brand",
@@ -181,7 +183,7 @@ export function CityPage({ me }: { me: Me }) {
       }),
     onDiscardChange: (mcp: Mcp) => run(() => api.post(`/api/admin/mcps/${mcp.id}/discard-change`), "Erweiterung verworfen."),
     onApprove: (mcp: Mcp) => run(() => api.post(`/api/admin/mcps/${mcp.id}/approve`), "MCP freigegeben."),
-    onSetStatus: (mcp: Mcp, status: "active" | "disabled") => run(() => api.patch(`/api/admin/mcps/${mcp.id}`, { status })),
+    onSetStatus: (mcp: Mcp, status: "active" | "disabled", reason?: string) => run(() => api.patch(`/api/admin/mcps/${mcp.id}`, { status, ...(reason ? { reason } : {}) })),
     onDeleteMcp: (mcp: Mcp) => {
       if (window.confirm(`MCP „${mcp.name}“ löschen? Alle Verbindungen werden getrennt.`)) void run(() => api.delete(`/api/admin/mcps/${mcp.id}`), "MCP gelöscht.");
     },
