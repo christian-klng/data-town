@@ -16,13 +16,16 @@ import type { Logger } from "../logger.js";
  * Rechte, Einstufung, Filtern und Log sind NICHT Sache des Connectors, das erledigt die Pipeline in src/mcp.
  */
 
-export type SourceKind = "github";
+export type SourceKind = "github" | "imap" | "nextcloud";
 
 /** Einstufung eines Objekts (KONZEPT.md, Abschnitt 7). */
 export type Classification = "unclassified" | "public" | "internal" | "personal" | "blocked";
 export const CLASSIFICATIONS: readonly Classification[] = ["unclassified", "public", "internal", "personal", "blocked"];
 /** Nur diese Stufen dürfen MCPs sehen. ⬜ und 🔴 sind für die KI unsichtbar. */
 export const RELEASABLE: readonly Classification[] = ["public", "internal", "personal"];
+
+/** Wie streng eine Stufe ist: höher = strenger. Für die Warnung „lockerer als der Elternordner“. */
+export const STRICTNESS: Record<Classification, number> = { public: 1, internal: 2, personal: 3, blocked: 4, unclassified: 5 };
 
 export const CLASSIFICATION_LABELS: Record<Classification, string> = {
   unclassified: "⬜ Nicht eingestuft",
@@ -72,6 +75,10 @@ export interface SourceObject {
   metadata: Record<string, unknown>;
   classification: Classification;
   missingSince: string | null;
+  /** Elternobjekt (Postfach → Ordner), null bei obersten Objekten. */
+  parentId?: string | null;
+  /** Person, der das Objekt gehört (persönliches Postfach). Rechte darauf kann nur sie bekommen. */
+  ownerUserId?: string | null;
 }
 
 /** Ein Objekt, wie die Synchronisierung es in der Quelle vorfindet. */
@@ -80,6 +87,31 @@ export interface DiscoveredObject {
   kind: string;
   name: string;
   metadata: Record<string, unknown>;
+  /** Externe Kennung des Elternobjekts. Neue Kinder erben dessen Stufe. */
+  parentExternalId?: string;
+  /** Person, der das Objekt gehört (persönliches Postfach und seine Ordner). */
+  ownerUserId?: string | null;
+  /** Stufe für ein neues oberstes Objekt, z.B. 🟡 für ein persönliches Postfach. Sonst ⬜. */
+  initialClassification?: Classification;
+}
+
+/** Konto einer Person (oder gemeinsames Konto) in einer Quelle, aus der Kontozuordnung. */
+export interface SourceAccount {
+  id: string;
+  /** null = gemeinsames Konto (z.B. info@). */
+  userId: string | null;
+  login: string;
+  hasSecret: boolean;
+}
+
+/** Zugriff auf die Kontozuordnung der Quelle (z.B. Postfächer bei Mail). */
+export interface AccountAccess {
+  /** Aktive Konten der Quelle. */
+  list(): Promise<SourceAccount[]>;
+  /** Geheimnis des Kontos (Zugangsart C), entschlüsselt. null, wenn keines hinterlegt ist. */
+  secret(accountId: string): Promise<string | null>;
+  /** Ergebnis einer Anmeldung festhalten (für Zustand und „Mein Konto“). */
+  report(accountId: string, status: "ok" | "invalid" | "missing", message: string | null): Promise<void>;
 }
 
 /** Zugriff auf die Zugangsdaten der Quelle (Zugangs-Modul, src/access). */
@@ -98,6 +130,27 @@ export interface ConnectorContext {
   actor?: { label: string; mcp: string };
   /** Sperrregel „höchstens X Datensätze pro Abfrage“, für Listen innerhalb eines Dokuments (z.B. Verzeichnisse). */
   maxRecords?: number;
+  /** Kontozuordnung der Quelle. */
+  accounts: AccountAccess;
+  /**
+   * Alle Objekte dieser Quelle mit der Angabe, ob die Person sie lesen darf. Ein Eintrag gehört zum tiefsten Objekt,
+   * an oder unter dem er liegt. Ist es nicht lesbar (🔴, ⬜, nicht vergeben), lässt der Connector ihn weg, z.B. einen
+   * 🔴-Unterordner beim Auflisten seines Elternordners.
+   */
+  knownObjects?: { name: string; readable: boolean }[];
+}
+
+/** Liegt der Pfad an oder unter einem Objekt, das die Person nicht lesen darf? Groß- und Kleinschreibung egal. */
+export function isHidden(ctx: Pick<ConnectorContext, "knownObjects">, name: string): boolean {
+  const value = name.replace(/^\/+|\/+$/g, "").toLowerCase();
+  let best: { length: number; readable: boolean } | null = null;
+  for (const known of ctx.knownObjects ?? []) {
+    const prefix = known.name.replace(/^\/+|\/+$/g, "").toLowerCase();
+    if ((value === prefix || value.startsWith(`${prefix}/`)) && (!best || prefix.length > best.length)) {
+      best = { length: prefix.length, readable: known.readable };
+    }
+  }
+  return best ? !best.readable : false;
 }
 
 /**
@@ -157,10 +210,23 @@ export interface ToolDefinition {
    * freigegeben ist. Ohne objectParam bekommt das Werkzeug alle freigegebenen Objekte der Quelle.
    */
   objectParam?: string;
+  /**
+   * Wie der Wert aus objectParam auf ein Objekt passt: "exact" (Standard) oder "path": ein Pfad wie
+   * "Vertrieb/Angebote/2026/datei.pdf" gehört zum tiefsten bekannten Objekt darüber ("Vertrieb/Angebote").
+   */
+  objectMatch?: "exact" | "path";
+  /** Statt eines Parameters ein festes Objekt dieser Art, z.B. die KI-Ablage ("ablage"). */
+  fixedObjectKind?: string;
+  /** Weitere Objekte aus Eingabefeldern, die ebenfalls freigegeben sein müssen (z.B. Zielordner beim Verschieben). */
+  alsoRequires?: { param: string; level: ActionLevel }[];
   run(ctx: ConnectorContext, input: Record<string, unknown>, target: ToolTarget): Promise<ConnectorDocument[]>;
 }
 
-export type ToolTarget = { object: SourceObject } | { objects: SourceObject[] };
+/**
+ * Objekt(e), auf denen ein Werkzeug läuft. `extra` enthält die geprüften Objekte aus `alsoRequires`, nach dem
+ * Namen des Eingabefelds (z.B. der Zielordner beim Verschieben).
+ */
+export type ToolTarget = { object: SourceObject; extra?: Record<string, SourceObject> } | { objects: SourceObject[] };
 
 /** Änderung für „Änderungen seit …“ (Grundlage für den späteren Index). */
 export interface Change {
@@ -176,12 +242,25 @@ export interface Connector {
   actions: readonly ActionDefinition[];
   tools: readonly ToolDefinition[];
   healthCheck(ctx: ConnectorContext): Promise<HealthCheck[]>;
-  /** Nur bei tiefen Connectors: die Struktur der Quelle. */
-  listObjects?(ctx: ConnectorContext): Promise<DiscoveredObject[]>;
+  /**
+   * Nur bei tiefen Connectors: die Struktur der Quelle. `keepUnder`: externe Kennungen, deren Objekte (samt allem
+   * darunter) diesmal nicht geprüft werden konnten und deshalb nicht als verschwunden gelten (z.B. ein Postfach,
+   * dessen App-Passwort fehlt).
+   */
+  listObjects?(ctx: ConnectorContext): Promise<DiscoveredObject[] | { objects: DiscoveredObject[]; keepUnder: string[] }>;
   /** Optional: Was hat sich in einem Objekt seit einem Zeitpunkt geändert? */
   changesSince?(ctx: ConnectorContext, object: SourceObject, since: Date): Promise<Change[]>;
   /** Warum ein freigegebenes Objekt kein Schreibziel ist (z.B. „archiviert“), sonst null. */
-  writeTargetProblem?(object: Pick<SourceObject, "metadata">): string | null;
+  writeTargetProblem?(object: Pick<SourceObject, "metadata" | "kind">): string | null;
+  /** Höchste Einstellung, die die Quelle zulässt (z.B. Nextcloud in M4 nur bis „Lesen + Entwürfe“). */
+  maxAccessLevel?: ActionLevel;
+  /**
+   * Kontozuordnung automatisch über die E-Mail-Adresse (KONZEPT.md, Abschnitt 5): Für welche dieser Personen gibt es
+   * ein Konto mit ihrer E-Mail-Adresse als Login? Geprüft mit einer echten Anmeldung.
+   */
+  findAccounts?(ctx: ConnectorContext, candidates: { userId: string; email: string }[]): Promise<{ userId: string; login: string }[]>;
+  /** Prüft ein Konto mit Login und optionalem Geheimnis (Zugangsart C), wirft AccessError bei falschem Zugang. */
+  verifyAccount?(ctx: ConnectorContext, login: string, secret: string | null): Promise<void>;
 }
 
 /** Fehler beim Zugang (ungültige Zugangsdaten, fehlende Rechte). Das Zugangs-Modul meldet ihn an die Gesundheitsprüfung. */

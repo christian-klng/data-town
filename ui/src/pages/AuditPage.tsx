@@ -50,6 +50,13 @@ const ACTION_LABELS: Record<string, string> = {
   "mcp.disconnected": "Verbindung getrennt",
   "mcp.token_reuse": "Token doppelt benutzt, Verbindung gesperrt",
   "mcp.tool_call": "Werkzeug-Aufruf",
+  "account.linked": "Postfach zugeordnet",
+  "account.removed": "Zuordnung entfernt",
+  "account.shared_added": "Gemeinsames Postfach angelegt",
+  "account.shared_removed": "Gemeinsames Postfach entfernt",
+  "account.secret_set": "App-Passwort hinterlegt",
+  "account.secret_removed": "App-Passwort gelöscht",
+  "account.secret_revoked": "App-Passwort widerrufen",
 };
 
 const CLASS_LABELS: Record<string, string> = {
@@ -132,9 +139,21 @@ function describe(entry: AuditEntry): string {
     case "account.password_set":
       return typeof d.via === "string" ? `über ${d.via}` : "";
     case "object.classified":
-      return `${String(d.source ?? "")} / ${String(d.object ?? "")}: ${CLASS_LABELS[String(d.from)] ?? ""} → ${CLASS_LABELS[String(d.to)] ?? ""}`;
+      return `${String(d.source ?? "")} / ${String(d.object ?? "")}: ${CLASS_LABELS[String(d.from)] ?? ""} → ${d.inherited ? "geerbt " : ""}${CLASS_LABELS[String(d.to)] ?? ""}`;
     case "grant.changed":
-      return `${String(d.user ?? "")} · ${String(d.source ?? "")} / ${String(d.object ?? "")}: ${rights(d.from)} → ${rights(d.to)}${d.selfGranted ? " (selbst vergeben)" : ""}`;
+      return `${String(d.user ?? "")} · ${String(d.source ?? "")} / ${String(d.object ?? "")}: ${rights(d.from)} → ${d.inherit ? "geerbt: " : ""}${rights(d.to)}${d.exception ? " (Ausnahme)" : ""}${d.selfGranted ? " (selbst vergeben)" : ""}`;
+    case "account.linked":
+    case "account.removed":
+    case "account.secret_set":
+    case "account.secret_removed":
+    case "account.secret_revoked":
+    case "account.shared_added":
+    case "account.shared_removed": {
+      const who = typeof d.user === "string" ? `${d.user} · ` : "";
+      const how = d.origin === "auto" ? " (über die E-Mail-Adresse)" : d.origin === "manual" ? " (von Hand)" : "";
+      const from = typeof d.from === "string" ? ` statt ${d.from}` : "";
+      return `${String(d.source ?? "")}: ${who}${String(d.login ?? "")}${from}${how}`;
+    }
     case "mcp.tool_call": {
       const target = typeof d.object === "string" ? ` · ${d.object}` : "";
       const reason = REASONS_MCP[String(d.reason)] ?? String(d.reason ?? "");
@@ -161,6 +180,11 @@ function describe(entry: AuditEntry): string {
     case "mcp.connected":
     case "mcp.disconnected":
       return `${String(d.mcp ?? "")}${d.client ? ` · ${String(d.client)}` : ""}`;
+  }
+  if (entry.action === "source.synced" && d.personal && typeof d.personal === "object") {
+    const p = d.personal as { added?: number; missing?: number };
+    const parts = [p.added ? `${p.added} persönliche Ordner neu` : "", p.missing ? `${p.missing} persönliche Ordner verschwunden` : ""].filter(Boolean);
+    if (parts.length) return `${String(d.source ?? "")} · ${parts.join(", ")}`;
   }
   if (typeof d.mcp === "string") return d.mcp;
   if (typeof d.source === "string") return d.source;

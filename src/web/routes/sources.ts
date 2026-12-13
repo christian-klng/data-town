@@ -3,7 +3,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { appendAuditTx } from "../../audit/audit.js";
 import { userLabel } from "../../auth/users.js";
-import { CONNECTORS } from "../../connectors/registry.js";
+import { CONNECTORS, connectorFor } from "../../connectors/registry.js";
 import { CLASSIFICATIONS, LEVEL_RANK, type ActionLevel, type Classification } from "../../connectors/types.js";
 import { forgetCachedTokens } from "../../access/credentials.js";
 import { secondPersons } from "../../mcp/mcps.js";
@@ -24,6 +24,7 @@ import {
   getSource,
   listObjects,
   listSources,
+  personalObjectCount,
   syncSource,
 } from "../../sources/sources.js";
 import { baseUrl, firstIssue, requireRole, type AppDeps } from "../context.js";
@@ -68,7 +69,8 @@ const manualSchema = z.object({
 
 const classifySchema = z.object({
   ids: z.array(z.uuid()).min(1, "Keine Objekte ausgewählt.").max(1000),
-  classification: classificationSchema,
+  /** "inherit": Unterobjekt übernimmt wieder die Stufe seines Elternobjekts. */
+  classification: z.union([classificationSchema, z.literal("inherit")]),
 });
 
 const MANIFEST_MINUTES = 60;
@@ -100,7 +102,12 @@ export function registerSourceRoutes(app: FastifyInstance, deps: AppDeps): void 
     if (!z.uuid().safeParse(request.params.id).success) return reply.code(404).send({ error: "not_found" });
     const source = await getSource(deps.sql, request.params.id);
     if (!source) return reply.code(404).send({ error: "not_found", message: "Quelle nicht gefunden." });
-    return reply.send({ source, objects: await listObjects(deps.sql, source.id) });
+    // Persönliche Postfächer stehen hier nur als Anzahl (KONZEPT.md, Abschnitt 8).
+    return reply.send({
+      source,
+      objects: await listObjects(deps.sql, source.id, "shared"),
+      personalCount: await personalObjectCount(deps.sql, source.id),
+    });
   });
 
   app.patch<{ Params: { id: string }; Body: unknown }>("/api/admin/sources/:id", async (request, reply) => {
@@ -172,6 +179,10 @@ export function registerSourceRoutes(app: FastifyInstance, deps: AppDeps): void 
     const source = z.uuid().safeParse(request.params.id).success ? await getSource(deps.sql, request.params.id) : null;
     if (!source) return reply.code(404).send({ error: "not_found", message: "Quelle nicht gefunden." });
     const level = parsed.data.level;
+    const max = connectorFor(source.kind).maxAccessLevel;
+    if (max && LEVEL_RANK[level] > LEVEL_RANK[max]) {
+      return reply.code(400).send({ error: "invalid", message: `${connectorFor(source.kind).label} geht höchstens bis „${ACCESS_LABELS[max]}“.` });
+    }
     const actor = { actorUserId: session.user.id, actorLabel: userLabel(session.user) };
     let pending = false;
     await deps.sql.begin(async (tx) => {
@@ -302,7 +313,14 @@ export function registerSourceRoutes(app: FastifyInstance, deps: AppDeps): void 
           actorLabel: userLabel(session.user),
           targetType: "object",
           targetId: object.id,
-          details: { source: names.get(object.sourceId) ?? null, object: object.name, from: object.from, to: parsed.data.classification },
+          details: {
+            source: names.get(object.sourceId) ?? null,
+            object: object.name,
+            from: object.from,
+            to: object.to,
+            ...(object.inherited ? { inherited: true } : {}),
+            ...(object.ownerUserId ? { personal: true } : {}),
+          },
         });
       }
       return changed;

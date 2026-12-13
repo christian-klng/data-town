@@ -7,6 +7,8 @@ import { sourceIcon } from "../city/CityMap";
 import { ClassDot, ClassPicker } from "../city/parts";
 import { useCity } from "../shell";
 
+const KIND_LABELS: Record<string, string> = { repo: "Repository", mailbox: "Postfach", folder: "Ordner", ablage: "KI-Ablage" };
+
 /** Alle Objekte aller Quellen als Liste. ⬜ zuerst, mehrere auf einmal einstufen. */
 export function ClassifyPage({ me }: { me: Me }) {
   const { city, error, reload } = useCity();
@@ -17,7 +19,8 @@ export function ClassifyPage({ me }: { me: Me }) {
   const [busy, setBusy] = useState(false);
 
   const rows = useMemo(() => {
-    const all = (city?.sources ?? []).flatMap((source) => source.objects.map((object) => ({ ...object, source })));
+    // Persönliche Postfächer stehen hier nur als Anzahl (KONZEPT.md, Abschnitt 8).
+    const all = (city?.sources ?? []).flatMap((source) => source.objects.filter((object) => !object.ownerUserId).map((object) => ({ ...object, source })));
     const order = (c: Classification) => CLASSIFICATIONS.indexOf(c);
     const needle = query.trim().toLowerCase();
     return all
@@ -31,21 +34,32 @@ export function ClassifyPage({ me }: { me: Me }) {
     const result: Record<string, number> = { all: 0 };
     for (const source of city?.sources ?? [])
       for (const object of source.objects) {
-        if (object.missing) continue;
+        if (object.missing || object.ownerUserId) continue;
         result.all = (result.all ?? 0) + 1;
         result[object.classification] = (result[object.classification] ?? 0) + 1;
       }
     return result;
   }, [city]);
 
+  const personalCount = (city?.sources ?? []).reduce(
+    (sum, source) => sum + source.objects.filter((object) => object.ownerUserId && !object.parentId && !object.missing).length,
+    0,
+  );
+
   if (error && !city) return <Alert color="red">{error}</Alert>;
   if (!city) return <Loader />;
 
-  const classify = async (ids: string[], classification: Classification) => {
+  const classify = async (ids: string[], classification: Classification | "inherit") => {
     setBusy(true);
     try {
       const { changed } = await api.post<{ changed: number }>("/api/admin/objects/classify", { ids, classification });
-      notifications.show({ color: "brand", message: `${changed} ${changed === 1 ? "Objekt" : "Objekte"} eingestuft als ${CLASSIFICATION_LABELS[classification]}.` });
+      notifications.show({
+        color: "brand",
+        message:
+          classification === "inherit"
+            ? `${changed} ${changed === 1 ? "Objekt erbt" : "Objekte erben"} wieder vom Ordner darüber.`
+            : `${changed} ${changed === 1 ? "Objekt" : "Objekte"} eingestuft als ${CLASSIFICATION_LABELS[classification]}.`,
+      });
       setSelected(new Set());
     } catch (err) {
       notifications.show({ color: "red", message: err instanceof ApiError ? err.message : String(err) });
@@ -69,7 +83,7 @@ export function ClassifyPage({ me }: { me: Me }) {
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <Text c="dimmed" maw={680}>
         Jedes Objekt hat genau eine Stufe. Neue Objekte aus der Synchronisierung sind ⬜ und für die KI gesperrt, bis ein Admin sie einstuft. 🔴 bleibt für die KI
-        immer unsichtbar.
+        immer unsichtbar. Ordner erben die Stufe des Ordners darüber, bis Sie eine eigene setzen.
       </Text>
       <Group justify="space-between" wrap="wrap">
         <SegmentedControl
@@ -141,18 +155,42 @@ export function ClassifyPage({ me }: { me: Me }) {
               )}
               <Table.Td>
                 <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                  <ClassPicker value={row.classification} editable={canEdit} onChange={(value) => classify([row.id], value)} />
+                  <ClassPicker
+                    value={row.classification}
+                    editable={canEdit}
+                    inheritable={row.parentId !== null}
+                    inherited={row.inherited}
+                    onChange={(value) => classify([row.id], value)}
+                  />
                   <span style={{ color: row.classification === "unclassified" ? "var(--dt-muted)" : undefined }}>{CLASSIFICATION_LABELS[row.classification]}</span>
+                  {row.inherited && <span className="dt-tag">geerbt</span>}
                 </span>
               </Table.Td>
-              <Table.Td fw={500}>{row.name}</Table.Td>
+              <Table.Td fw={500}>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                  {row.name}
+                  {row.suggestion && (
+                    <button
+                      type="button"
+                      className="dt-suggest"
+                      disabled={!canEdit || busy}
+                      title={`Der Name deutet auf ${CLASSIFICATION_LABELS[row.suggestion]} hin.`}
+                      onClick={() => classify([row.id], row.suggestion!)}
+                    >
+                      <ClassDot value={row.suggestion} />
+                      {canEdit ? `Vorschlag übernehmen` : "Vorschlag"}
+                    </button>
+                  )}
+                  {row.looserThanParent && <span className="dt-tag warn">lockerer als darüber</span>}
+                </span>
+              </Table.Td>
               <Table.Td>
                 <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--dt-text-2)" }}>
                   {sourceIcon(row.source.kind, 13)}
                   {row.source.name}
                 </span>
               </Table.Td>
-              <Table.Td c="dimmed">{row.kind === "repo" ? "Repository" : row.kind}</Table.Td>
+              <Table.Td c="dimmed">{KIND_LABELS[row.kind] ?? row.kind}</Table.Td>
             </Table.Tr>
           ))}
           {rows.length === 0 && (
@@ -164,6 +202,12 @@ export function ClassifyPage({ me }: { me: Me }) {
           )}
         </Table.Tbody>
       </Table>
+      {personalCount > 0 && (
+        <Text size="sm" c="dimmed">
+          Dazu {personalCount} {personalCount === 1 ? "persönliches Postfach" : "persönliche Postfächer"}. Sie sind beim Anlegen 🟡; Ausnahmen für einzelne Ordner
+          setzen Sie im Stadtplan, wenn Sie die Person wählen, der das Postfach gehört.
+        </Text>
+      )}
     </div>
   );
 }

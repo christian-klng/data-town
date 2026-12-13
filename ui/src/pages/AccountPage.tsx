@@ -1,7 +1,7 @@
 import { Alert, Badge, Button, Card, Group, Loader, PasswordInput, Stack, Text, TextInput, Title } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { useCallback, useEffect, useState } from "react";
-import { api, type Me } from "../api";
+import { api, ApiError, formatDateTime, type Me, type MyAccount } from "../api";
 import { PasswordFields, passwordFieldsProblem } from "../components/PasswordFields";
 import { RecoveryCodes } from "../components/RecoveryCodes";
 import { TotpSetup } from "../components/TotpSetup";
@@ -21,6 +21,7 @@ export function AccountPage({ me }: { me: Me }) {
       </Text>
       <PasswordCard />
       <SecondFactorCard />
+      <MailboxCard />
     </Stack>
   );
 }
@@ -195,6 +196,133 @@ function SecondFactorCard() {
           </form>
         )}
         {newCodes && <RecoveryCodes codes={newCodes} onDone={() => void reset()} doneLabel="Fertig" />}
+      </Stack>
+    </Card>
+  );
+}
+
+const CHECK_TEXT: Record<MyAccount["checkStatus"], string> = {
+  unknown: "noch nicht geprüft",
+  ok: "funktioniert",
+  invalid: "vom Mailserver abgelehnt, bitte neu hinterlegen",
+  missing: "fehlt",
+};
+
+/**
+ * Eigenes Postfach in Mail-Quellen. Beim Master-User nur zur Ansicht; bei „App-Passwort pro Person“ hinterlegt
+ * jede Person ihr App-Passwort hier selbst. Es liegt verschlüsselt im Tresor, ein Admin kann es widerrufen.
+ */
+function MailboxCard() {
+  const [accounts, setAccounts] = useState<MyAccount[] | null>(null);
+  const [passwords, setPasswords] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState<string | null>(null);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+
+  const load = useCallback(async () => {
+    const result = await api.get<{ accounts: MyAccount[] }>("/api/my/accounts");
+    setAccounts(result.accounts);
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  if (!accounts || accounts.length === 0) return null;
+
+  const save = async (account: MyAccount) => {
+    setBusy(account.sourceId);
+    setErrors((current) => ({ ...current, [account.sourceId]: "" }));
+    try {
+      await api.put(`/api/my/accounts/${account.sourceId}`, { password: passwords[account.sourceId] ?? "" });
+      setPasswords((current) => ({ ...current, [account.sourceId]: "" }));
+      notifications.show({ color: "green", message: "App-Passwort geprüft und gespeichert." });
+      await load();
+    } catch (err) {
+      setErrors((current) => ({ ...current, [account.sourceId]: err instanceof ApiError ? err.message : String(err) }));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const remove = async (account: MyAccount) => {
+    setBusy(account.sourceId);
+    try {
+      await api.delete(`/api/my/accounts/${account.sourceId}/secret`);
+      notifications.show({ color: "green", message: "App-Passwort gelöscht. Die KI erreicht Ihr Postfach nicht mehr." });
+      await load();
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <Card withBorder>
+      <Stack>
+        <Title order={4}>Postfach</Title>
+        {accounts.map((account) => (
+          <Stack key={account.sourceId} gap="xs">
+            <Group gap="xs">
+              <Text fw={500}>{account.sourceName}</Text>
+              {account.host && (
+                <Text size="sm" c="dimmed">
+                  {account.host}
+                </Text>
+              )}
+              {account.login && <Badge variant="light">{account.login}</Badge>}
+            </Group>
+            {account.removed ? (
+              <Text size="sm" c="dimmed">
+                Ein Admin hat die Zuordnung Ihres Postfachs entfernt. Bei Fragen bitte an einen Admin wenden.
+              </Text>
+            ) : account.mode === "master" ? (
+              <Text size="sm" c="dimmed">
+                {account.login
+                  ? `Ihr Postfach ist zugeordnet (${account.origin === "manual" ? "von einem Admin" : "über Ihre E-Mail-Adresse"}). Welche Ordner eine KI nutzen darf, legt ein Admin fest.`
+                  : "Ihr Postfach ist noch nicht zugeordnet. Das geschieht über Ihre E-Mail-Adresse beim nächsten Abgleich oder durch einen Admin."}
+              </Text>
+            ) : (
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void save(account);
+                }}
+              >
+                <Stack gap="xs">
+                  <Text size="sm" c="dimmed">
+                    {account.hasSecret
+                      ? `App-Passwort hinterlegt${account.secretSetAt ? ` am ${formatDateTime(account.secretSetAt)}` : ""}, ${CHECK_TEXT[account.checkStatus]}.`
+                      : `Damit eine KI Ihr Postfach ${account.suggestedLogin} nutzen kann, erzeugen Sie bei Ihrem Mailanbieter ein App-Passwort und tragen es hier ein. Data Town prüft es mit einer Anmeldung.`}
+                  </Text>
+                  {errors[account.sourceId] && (
+                    <Alert color="red" variant="light" p="xs">
+                      {errors[account.sourceId]}
+                    </Alert>
+                  )}
+                  <Group align="flex-end" gap="xs">
+                    <PasswordInput
+                      label={account.hasSecret ? "Neues App-Passwort" : "App-Passwort"}
+                      value={passwords[account.sourceId] ?? ""}
+                      onChange={(event) => {
+                        const value = event.currentTarget.value;
+                        setPasswords((current) => ({ ...current, [account.sourceId]: value }));
+                      }}
+                      autoComplete="new-password"
+                      style={{ flex: 1 }}
+                      required
+                    />
+                    <Button type="submit" loading={busy === account.sourceId}>
+                      Prüfen und speichern
+                    </Button>
+                  </Group>
+                  {account.hasSecret && (
+                    <Button variant="subtle" color="red" size="compact-sm" style={{ alignSelf: "flex-start" }} onClick={() => void remove(account)} loading={busy === account.sourceId}>
+                      App-Passwort löschen
+                    </Button>
+                  )}
+                </Stack>
+              </form>
+            )}
+          </Stack>
+        ))}
       </Stack>
     </Card>
   );

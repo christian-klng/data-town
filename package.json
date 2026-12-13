@@ -22,7 +22,9 @@
     "@fastify/static": "^11.0.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "fastify": "^5.12.9",
+    "imapflow": "^2.12.4",
     "pino": "^10.4.0",
+    "postal-mime": "^4.2.1",
     "postgres": "^3.4.11",
     "qrcode": "^1.5.4",
     "zod": "^4.6.7"

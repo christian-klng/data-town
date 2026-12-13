@@ -1,0 +1,563 @@
+import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { listAudit, verifyAuditChain } from "../src/audit/audit.js";
+import { hashPassword } from "../src/auth/passwords.js";
+import { createSession } from "../src/auth/sessions.js";
+import { migrate } from "../src/db/migrate.js";
+import { buildServer } from "../src/web/server.js";
+import { folder, mail, startFakeImap, type FakeImap } from "./fake-imap.js";
+import { NC_APP_PASSWORD, NC_USER, startFakeNextcloud, type FakeNextcloud } from "./fake-nextcloud.js";
+import { connectMcp } from "./mcp-client.js";
+import { resetDatabase, testDb, testDeps } from "./helpers.js";
+
+/**
+ * M4 „Mail und Nextcloud“, Ende-zu-Ende über echtes HTTP, einen echten IMAP-Client gegen einen nachgebauten
+ * IMAP-Server und einen MCP-Client aus dem offiziellen SDK:
+ * Ein MCP liest nur das eigene Postfach, legt Entwürfe ab und kann nicht senden. Nextcloud liest freigegebene
+ * Ordner und schreibt nur in die KI-Ablage. Konten werden über die E-Mail-Adresse zugeordnet.
+ */
+
+const sql = testDb();
+let imap: FakeImap;
+let cloud: FakeNextcloud;
+let app: ReturnType<typeof buildServer>;
+let base = "";
+
+type Role = "admin" | "pruefer" | "mitarbeiter";
+const people: Record<string, { id: string; cookie: string }> = {};
+
+async function person(key: string, role: Role, name: string): Promise<{ id: string; cookie: string }> {
+  const [row] = await sql<{ id: string }[]>`
+    insert into users (email, display_name, role, password_hash)
+    values (${`${key}@firma.test`}, ${name}, ${role}, ${await hashPassword("ein sicheres Passwort 123")})
+    returning id`;
+  const token = await createSession(sql, { userId: row!.id, mfa: true, hours: 1 });
+  people[key] = { id: row!.id, cookie: `dt_session=${token}` };
+  return people[key]!;
+}
+
+async function api(who: string | null, method: string, path: string, body?: unknown) {
+  const headers: Record<string, string> = { origin: base };
+  if (who) headers.cookie = people[who]!.cookie;
+  if (body !== undefined) headers["content-type"] = "application/json";
+  const response = await fetch(`${base}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const json = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  return { status: response.status, json };
+}
+
+const text = (result: Record<string, unknown>) => JSON.stringify(result.content);
+const toolNames = async (client: Client) => (await client.listTools()).tools.map((tool) => tool.name).sort();
+
+interface ObjectRow {
+  id: string;
+  name: string;
+  kind: string;
+  classification: string;
+  classification_inherited: boolean;
+  owner_user_id: string | null;
+  parent_id: string | null;
+  missing_since: Date | null;
+}
+
+async function objectsOf(sourceId: string): Promise<Record<string, ObjectRow>> {
+  const rows = await sql<ObjectRow[]>`
+    select id, name, kind, classification, classification_inherited, owner_user_id, parent_id, missing_since
+    from source_objects where source_id = ${sourceId}`;
+  return Object.fromEntries(rows.map((row) => [row.name, row]));
+}
+
+const grant = (userId: string, objectId: string, level: string | null) => api("anna", "PUT", "/api/admin/grants", { userId, objectId, level });
+
+beforeAll(async () => {
+  imap = await startFakeImap();
+  imap.state.mailboxes.set("ben@firma.test", {
+    password: "ben-app-passwort",
+    folders: new Map([
+      [
+        "INBOX",
+        folder("\\Inbox", [
+          { raw: mail({ from: "Max Muster <max@kunde.test>", to: "ben@firma.test", subject: "Angebot Website", body: "Hallo Ben, wir brauchen ein Angebot.", messageId: "<angebot-1@kunde.test>" }) },
+          {
+            raw: mail({
+              from: "Eva <eva@kunde.test>",
+              to: "ben@firma.test",
+              subject: "Preisliste",
+              body: "Anbei die Preise.",
+              attachment: { name: "preise.csv", type: "text/csv", content: "Artikel;Preis\nBeratung;120" },
+            }),
+            flags: ["\\Seen"],
+          },
+        ]),
+      ],
+      ["Drafts", folder("\\Drafts")],
+      ["Trash", folder("\\Trash")],
+      ["Projekte", folder()],
+      ["Privat", folder(undefined, [{ raw: mail({ from: "Arzt <praxis@arzt.test>", to: "ben@firma.test", subject: "Befund", body: "Vertraulich." }) }])],
+    ]),
+  });
+  imap.state.mailboxes.set("mia@firma.test", {
+    password: "mia-app-passwort",
+    folders: new Map([
+      ["INBOX", folder("\\Inbox", [{ raw: mail({ from: "Chef <chef@firma.test>", to: "mia@firma.test", subject: "Gehaltsgespräch", body: "Nur für Mia." }) }])],
+      ["Drafts", folder("\\Drafts")],
+      ["Trash", folder("\\Trash")],
+    ]),
+  });
+  imap.state.mailboxes.set("info@firma.test", {
+    password: "info-passwort",
+    folders: new Map([
+      ["INBOX", folder("\\Inbox", [{ raw: mail({ from: "Interessent <neu@kunde.test>", to: "info@firma.test", subject: "Anfrage", body: "Was kostet das?" }) }])],
+      ["Drafts", folder("\\Drafts")],
+      ["Trash", folder("\\Trash")],
+    ]),
+  });
+
+  cloud = await startFakeNextcloud();
+  cloud.add("Vertrieb", { dir: true, permissions: "SRGDNV" });
+  cloud.add("Vertrieb/Angebote", { dir: true, permissions: "SRGDNV" });
+  cloud.add("Vertrieb/Angebote/Angebot 2026.md", { content: "# Angebot 2026\nBeratung: 120 Euro pro Stunde", contentType: "text/markdown", permissions: "SRGDNV" });
+  cloud.add("Vertrieb/Angebote/Logo.png", { content: "PNG", contentType: "image/png", permissions: "SRGDNV" });
+  cloud.add("Vertrieb/Personal", { dir: true, permissions: "SRGDNV" });
+  cloud.add("Vertrieb/Personal/Gehalt Angebot.txt", { content: "Gehalt: geheim", permissions: "SRGDNV" });
+  cloud.add("Technik", { dir: true, permissions: "SRGDNVCK" });
+  cloud.add("Technik/Handbuch.txt", { content: "Server neu starten.", permissions: "SRGDNVCK" });
+
+  await resetDatabase(sql);
+  await migrate(sql);
+  await sql`update setup_state set completed_at = now()`;
+  const deps = testDeps(sql);
+  app = buildServer(deps, { uiDir: "/nicht/vorhanden" });
+  await app.listen({ host: "127.0.0.1", port: 0 });
+  const address = app.server.address();
+  base = `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
+  deps.config.PUBLIC_URL = base;
+  await person("anna", "admin", "Anna Admin");
+  await person("paula", "pruefer", "Paula Prüferin");
+  await person("ben", "mitarbeiter", "Ben Mitarbeiter");
+  await person("mia", "mitarbeiter", "Mia Mitarbeiterin");
+});
+
+afterAll(async () => {
+  await app.close();
+  await imap.close();
+  await cloud.close();
+  await sql.end();
+});
+
+describe("M4: Mail mit Master-User", () => {
+  let sourceId = "";
+  let objects: Record<string, ObjectRow> = {};
+  let mcpId = "";
+  let client: Client;
+
+  const reconnect = async () => {
+    ({ client } = await connectMcp(new URL(`${base}/mcp/${mcpId}`), async (requestId) => {
+      const decision = await api("ben", "POST", `/api/oauth/requests/${requestId}/decision`, { approve: true });
+      return decision.json.redirectTo as string;
+    }));
+  };
+
+  it("lehnt einen falschen Master-User und unverschlüsselte fremde Server ab", async () => {
+    const body = {
+      name: "Mail",
+      host: "127.0.0.1",
+      port: imap.port,
+      security: "none",
+      mode: "master",
+      masterUser: "dt-master",
+      masterPassword: "falsch",
+      testMailbox: "ben@firma.test",
+      accessLevel: "draft",
+    };
+    const wrong = await api("anna", "POST", "/api/admin/sources/imap", body);
+    expect(wrong.status).toBe(400);
+    expect(wrong.json.message).toContain("Master-User");
+    const remote = await api("anna", "POST", "/api/admin/sources/imap", { ...body, host: "mail.firma.de", masterPassword: "master-geheim" });
+    expect(remote.status).toBe(400);
+    expect(remote.json.message).toContain("Unverschlüsselt");
+    expect((await api("ben", "POST", "/api/admin/sources/imap", { ...body, masterPassword: "master-geheim" })).status).toBe(403);
+  });
+
+  it("richtet die Quelle ein und ordnet Postfächer automatisch über die E-Mail-Adresse zu", async () => {
+    const created = await api("anna", "POST", "/api/admin/sources/imap", {
+      name: "Mail",
+      host: "127.0.0.1",
+      port: imap.port,
+      security: "none",
+      mode: "master",
+      masterUser: "dt-master",
+      masterPassword: "master-geheim",
+      testMailbox: "ben@firma.test",
+      accessLevel: "draft",
+    });
+    expect(created.status).toBe(200);
+    const source = created.json.source as { id: string; healthStatus: string; health: { id: string; status: string; message: string }[] };
+    sourceId = source.id;
+    expect(created.json.result).toMatchObject({ status: "done", linked: 2 });
+    // Unverschlüsselt (lokaler Testserver) ist gelb, sonst nichts.
+    expect(source.healthStatus).toBe("yellow");
+
+    const accounts = (await api("anna", "GET", `/api/admin/sources/${sourceId}/accounts`)).json.accounts as { login: string; origin: string; userId: string }[];
+    expect(accounts.map((account) => [account.login, account.origin]).sort()).toEqual([
+      ["ben@firma.test", "auto"],
+      ["mia@firma.test", "auto"],
+    ]);
+
+    objects = await objectsOf(sourceId);
+    const ben = objects["ben@firma.test"]!;
+    expect(ben).toMatchObject({ kind: "mailbox", classification: "personal", owner_user_id: people.ben!.id, parent_id: null });
+    expect(objects["ben@firma.test/INBOX"]).toMatchObject({ kind: "folder", classification: "personal", classification_inherited: true, parent_id: ben.id });
+    expect(objects["mia@firma.test"]).toMatchObject({ owner_user_id: people.mia!.id });
+
+    // Das Quellen-Popup zeigt persönliche Postfächer nur als Anzahl.
+    const detail = await api("anna", "GET", `/api/admin/sources/${sourceId}`);
+    expect(detail.json.objects).toEqual([]);
+    expect(detail.json.personalCount).toBe(2);
+
+    // Im Log stehen persönliche Ordner nur als Anzahl, nie mit Namen.
+    const log = JSON.stringify(await listAudit(sql, {}));
+    expect(log).toContain("account.linked");
+    expect(log).not.toContain("Privat");
+  });
+
+  it("schlägt für einen Ordner „Privat“ 🔴 vor, lässt ihn aber erben", async () => {
+    const city = await api("anna", "GET", "/api/city");
+    const sources = city.json.sources as { id: string; objects: { name: string; classification: string; inherited: boolean; suggestion: string | null }[] }[];
+    const privat = sources.find((source) => source.id === sourceId)!.objects.find((object) => object.name === "ben@firma.test/Privat")!;
+    expect(privat).toMatchObject({ classification: "personal", inherited: true, suggestion: "blocked" });
+    // Übernehmen: 🔴 für den Ordner.
+    const classified = await api("anna", "POST", "/api/admin/objects/classify", { ids: [objects["ben@firma.test/Privat"]!.id], classification: "blocked" });
+    expect(classified.status).toBe(200);
+    expect((await objectsOf(sourceId))["ben@firma.test/Privat"]).toMatchObject({ classification: "blocked", classification_inherited: false });
+  });
+
+  it("gibt Rechte auf ein persönliches Postfach nur der Inhaberin", async () => {
+    const foreign = await grant(people.ben!.id, objects["mia@firma.test"]!.id, "read");
+    expect(foreign.status).toBe(400);
+    expect(foreign.json.message).toContain("Persönliches Postfach");
+    const own = await grant(people.ben!.id, objects["ben@firma.test"]!.id, "draft");
+    expect(own.status).toBe(200);
+    // Mia bekommt ihr eigenes Postfach nur lesend.
+    expect((await grant(people.mia!.id, objects["mia@firma.test"]!.id, "read")).status).toBe(200);
+  });
+
+  it("bietet einem MCP „Lesen + Entwürfe“ Entwürfe, Markieren und Verschieben, aber kein Senden und kein Löschen", async () => {
+    const created = await api("anna", "POST", "/api/admin/mcps", { userId: people.ben!.id, name: "Claude von Ben", template: "read_draft" });
+    mcpId = (created.json.mcp as { id: string }).id;
+    await reconnect();
+    const names = await toolNames(client);
+    expect(names).toEqual(expect.arrayContaining(["mail_list_folders", "mail_search", "mail_read", "mail_read_attachment", "mail_save_draft", "mail_mark", "mail_move"]));
+    expect(names).not.toContain("mail_delete");
+    expect(names.filter((name) => /send|senden/i.test(name))).toEqual([]);
+  });
+
+  it("listet und liest nur das eigene Postfach, ohne 🔴-Ordner", async () => {
+    const before = imap.logins.length;
+    const folders = text(await client.callTool({ name: "mail_list_folders", arguments: {} }));
+    expect(folders).toContain("ben@firma.test/INBOX");
+    expect(folders).toContain("ben@firma.test/Drafts");
+    expect(folders).not.toContain("mia@firma.test");
+    expect(folders).not.toContain("Privat");
+    // Auflisten kommt aus dem Katalog, ohne Anmeldung am Mailserver.
+    expect(imap.logins.length).toBe(before);
+
+    const search = await client.callTool({ name: "mail_search", arguments: { folder: "ben@firma.test/INBOX", from: "max" } });
+    expect(search.isError).toBeFalsy();
+    expect(text(search)).toContain("Angebot Website");
+    expect(text(search)).not.toContain("Preisliste");
+
+    const read = await client.callTool({ name: "mail_read", arguments: { folder: "ben@firma.test/INBOX", uid: 2 } });
+    expect(text(read)).toContain("Anbei die Preise.");
+    expect(text(read)).toContain("preise.csv");
+    const attachment = await client.callTool({ name: "mail_read_attachment", arguments: { folder: "ben@firma.test/INBOX", uid: 2, attachment: 1 } });
+    expect(text(attachment)).toContain("Beratung;120");
+    // Lesen markiert nicht als gelesen.
+    expect([...imap.state.mailboxes.get("ben@firma.test")!.folders.get("INBOX")!.messages[0]!.flags]).not.toContain("\\Seen");
+
+    for (const target of ["mia@firma.test/INBOX", "ben@firma.test/Privat", "info@firma.test/INBOX"]) {
+      const denied = await client.callTool({ name: "mail_search", arguments: { folder: target } });
+      expect(denied.isError).toBe(true);
+      expect(text(denied)).toContain("Nicht gefunden");
+    }
+    // Für Mia und den 🔴-Ordner wurde am Mailserver nichts geöffnet.
+    expect(imap.logins.slice(before).map((login) => login.mailbox)).not.toContain("mia@firma.test");
+    expect(imap.commands.filter((command) => command.args.includes("Privat"))).toEqual([]);
+  });
+
+  it("legt eine Antwort als Entwurf im Entwürfe-Ordner ab, mit Fußzeile, ohne zu senden", async () => {
+    const inbox = imap.state.mailboxes.get("ben@firma.test")!.folders.get("INBOX")!;
+    const inboxBefore = inbox.messages.length;
+    const result = await client.callTool({
+      name: "mail_save_draft",
+      arguments: { mailbox: "ben@firma.test", body: "Hallo Max, anbei unser Angebot.", replyToFolder: "ben@firma.test/INBOX", replyToUid: 1 },
+    });
+    expect(result.isError).toBeFalsy();
+    expect(text(result)).toContain("Entwurf gespeichert in ben@firma.test/Drafts");
+    expect(text(result)).toContain("nicht gesendet");
+
+    const drafts = imap.state.mailboxes.get("ben@firma.test")!.folders.get("Drafts")!.messages;
+    expect(drafts).toHaveLength(1);
+    expect([...drafts[0]!.flags]).toEqual(expect.arrayContaining(["\\Draft", "\\Seen"]));
+    const raw = drafts[0]!.raw.toString("utf8");
+    expect(raw).toContain("In-Reply-To: <angebot-1@kunde.test>");
+    expect(raw).toContain("Subject: Re: Angebot Website");
+    expect(raw).toContain("To: Max Muster <max@kunde.test>");
+    expect(Buffer.from(raw.split("\r\n\r\n").slice(1).join("").replace(/\s+/g, ""), "base64").toString("utf8")).toContain(
+      "Über Data Town erstellt für Ben Mitarbeiter · MCP Claude von Ben",
+    );
+    expect(inbox.messages.length).toBe(inboxBefore);
+    // Am Server kam nur ein APPEND in den Entwürfe-Ordner an, kein anderes Schreiben.
+    const writes = imap.commands.filter((command) => ["APPEND", "STORE", "UID STORE", "MOVE", "UID MOVE", "COPY", "UID COPY", "EXPUNGE"].includes(command.command));
+    expect(writes.map((command) => command.command)).toEqual(["APPEND"]);
+    expect(writes[0]!.args).toContain("Drafts");
+
+    const [entry] = await listAudit(sql, { category: "mcp", limit: 1 });
+    expect(entry?.details).toMatchObject({ outcome: "allowed", level: "draft", action: "drafts.save", object: "ben@firma.test" });
+    expect(JSON.stringify(entry)).not.toContain("anbei unser Angebot");
+
+    // Entwürfe gehen nur in ein Postfach mit ✏️.
+    const foreign = await client.callTool({ name: "mail_save_draft", arguments: { mailbox: "mia@firma.test", body: "Hallo" } });
+    expect(foreign.isError).toBe(true);
+  });
+
+  it("markiert und verschiebt nur zwischen Ordnern mit ✏️, nie nach 🔴", async () => {
+    const marked = await client.callTool({ name: "mail_mark", arguments: { folder: "ben@firma.test/INBOX", uids: [1], flagged: true } });
+    expect(marked.isError).toBeFalsy();
+    const inbox = imap.state.mailboxes.get("ben@firma.test")!.folders.get("INBOX")!;
+    expect([...inbox.messages.find((message) => message.uid === 1)!.flags]).toContain("\\Flagged");
+
+    const blocked = await client.callTool({ name: "mail_move", arguments: { folder: "ben@firma.test/INBOX", uids: [1], targetFolder: "ben@firma.test/Privat" } });
+    expect(blocked.isError).toBe(true);
+    expect(imap.state.mailboxes.get("ben@firma.test")!.folders.get("Privat")!.messages).toHaveLength(1);
+
+    const moved = await client.callTool({ name: "mail_move", arguments: { folder: "ben@firma.test/INBOX", uids: [2], targetFolder: "ben@firma.test/Projekte" } });
+    expect(moved.isError).toBeFalsy();
+    expect(text(moved)).toContain("1 Mail(s) nach ben@firma.test/Projekte verschoben");
+    expect(imap.state.mailboxes.get("ben@firma.test")!.folders.get("Projekte")!.messages).toHaveLength(1);
+  });
+
+  it("vererbt Rechte nach unten, mit Ausnahme pro Ordner", async () => {
+    // Ausnahme: Ben soll in „Projekte“ nichts dürfen, obwohl das Postfach ✏️ hat.
+    const exception = await grant(people.ben!.id, objects["ben@firma.test/Projekte"]!.id, "none");
+    expect(exception.status).toBe(200);
+    const denied = await client.callTool({ name: "mail_search", arguments: { folder: "ben@firma.test/Projekte" } });
+    expect(denied.isError).toBe(true);
+    // Zurück auf geerbt.
+    expect((await grant(people.ben!.id, objects["ben@firma.test/Projekte"]!.id, "inherit")).status).toBe(200);
+    const allowed = await client.callTool({ name: "mail_search", arguments: { folder: "ben@firma.test/Projekte" } });
+    expect(text(allowed)).toContain("Preisliste");
+  });
+
+  it("übernimmt neue Unterordner sofort mit geerbter Einstufung und schlägt bei heiklen Namen 🔴 vor", async () => {
+    imap.state.mailboxes.get("ben@firma.test")!.folders.set("Projekte/Gehalt", folder());
+    const synced = await api("anna", "POST", `/api/admin/sources/${sourceId}/sync`);
+    expect(synced.status).toBe(200);
+    objects = await objectsOf(sourceId);
+    expect(objects["ben@firma.test/Projekte/Gehalt"]).toMatchObject({
+      classification: "personal",
+      classification_inherited: true,
+      parent_id: objects["ben@firma.test/Projekte"]!.id,
+    });
+    // Der Vorschlag steht am Objekt; bei persönlichen Ordnern nicht im Sync-Ergebnis (das ins Log geht).
+    expect(synced.json.result).toMatchObject({ suggestions: [] });
+    const city = await api("anna", "GET", "/api/city");
+    const sources = city.json.sources as { id: string; objects: { name: string; suggestion: string | null }[] }[];
+    expect(sources.find((source) => source.id === sourceId)!.objects.find((object) => object.name === "ben@firma.test/Projekte/Gehalt")).toMatchObject({
+      suggestion: "blocked",
+    });
+  });
+
+  it("schaltet ⚡ Löschen nur mit einer zweiten Person frei und verschiebt in den Papierkorb", async () => {
+    expect((await api("anna", "PUT", `/api/admin/sources/${sourceId}/access`, { level: "execute" })).json).toMatchObject({ pending: true });
+    expect((await api("paula", "POST", `/api/admin/sources/${sourceId}/access/approve`)).json.source).toMatchObject({ accessLevel: "execute" });
+    expect((await grant(people.ben!.id, objects["ben@firma.test"]!.id, "execute")).status).toBe(200);
+    expect(await toolNames(client)).not.toContain("mail_delete");
+    await api("anna", "PATCH", `/api/admin/mcps/${mcpId}`, { template: "read_draft_execute" });
+    await api("paula", "POST", `/api/admin/mcps/${mcpId}/approve`);
+    const { tools } = await client.listTools();
+    expect(tools.find((tool) => tool.name === "mail_delete")?.annotations).toMatchObject({ destructiveHint: true });
+
+    const deleted = await client.callTool({ name: "mail_delete", arguments: { folder: "ben@firma.test/Projekte", uids: [1] } });
+    expect(deleted.isError).toBeFalsy();
+    const box = imap.state.mailboxes.get("ben@firma.test")!;
+    expect(box.folders.get("Projekte")!.messages).toHaveLength(0);
+    expect(box.folders.get("Trash")!.messages).toHaveLength(1);
+    // Aus dem Papierkorb löscht data-town nicht endgültig.
+    const again = await client.callTool({ name: "mail_delete", arguments: { folder: "ben@firma.test/Trash", uids: [1] } });
+    expect(again.isError).toBe(true);
+    expect(text(again)).toContain("schon im Papierkorb");
+    expect(box.folders.get("Trash")!.messages).toHaveLength(1);
+    expect(imap.commands.map((command) => command.command)).not.toContain("EXPUNGE");
+  });
+
+  it("legt ein gemeinsames Postfach an, das wie jedes Objekt vergeben wird", async () => {
+    const added = await api("anna", "POST", `/api/admin/sources/${sourceId}/accounts/shared`, { login: "info@firma.test" });
+    expect(added.status).toBe(200);
+    objects = await objectsOf(sourceId);
+    expect(objects["info@firma.test"]).toMatchObject({ owner_user_id: null, classification: "unclassified" });
+    expect((await api("anna", "POST", "/api/admin/objects/classify", { ids: [objects["info@firma.test"]!.id], classification: "internal" })).status).toBe(200);
+    expect((await grant(people.ben!.id, objects["info@firma.test"]!.id, "read")).status).toBe(200);
+    const search = await client.callTool({ name: "mail_search", arguments: { folder: "info@firma.test/INBOX" } });
+    expect(text(search)).toContain("Anfrage");
+    // Geteilte Postfächer erscheinen im Quellen-Popup.
+    const detail = await api("anna", "GET", `/api/admin/sources/${sourceId}`);
+    expect((detail.json.objects as { name: string }[]).map((object) => object.name)).toContain("info@firma.test");
+  });
+
+  it("schreibt alles ins Log, ohne Inhalte, und die Kette ist unversehrt", async () => {
+    const log = JSON.stringify(await listAudit(sql, {}));
+    for (const secret of ["Hallo Max", "Vertraulich", "Nur für Mia", "master-geheim", "Beratung;120"]) expect(log).not.toContain(secret);
+    expect((await verifyAuditChain(sql)).ok).toBe(true);
+  });
+});
+
+describe("M4: Mail mit App-Passwort pro Person", () => {
+  let sourceId = "";
+
+  it("richtet die Quelle ohne Master-User ein; zugeordnet wird erst mit dem eigenen App-Passwort", async () => {
+    const created = await api("anna", "POST", "/api/admin/sources/imap", {
+      name: "Mail App-Passwort",
+      host: "127.0.0.1",
+      port: imap.port,
+      security: "none",
+      mode: "app_password",
+      accessLevel: "read",
+    });
+    expect(created.status).toBe(200);
+    sourceId = (created.json.source as { id: string }).id;
+    expect(created.json.result).toMatchObject({ linked: 0 });
+
+    const mine = await api("ben", "GET", "/api/my/accounts");
+    expect((mine.json.accounts as { sourceId: string }[]).find((account) => account.sourceId === sourceId)).toMatchObject({
+      mode: "app_password",
+      login: null,
+      suggestedLogin: "ben@firma.test",
+      hasSecret: false,
+    });
+
+    const wrong = await api("ben", "PUT", `/api/my/accounts/${sourceId}`, { password: "falsch" });
+    expect(wrong.status).toBe(400);
+    expect(wrong.json.message).toContain("abgelehnt");
+    const right = await api("ben", "PUT", `/api/my/accounts/${sourceId}`, { password: "ben-app-passwort" });
+    expect(right.status).toBe(200);
+    expect(right.json).toMatchObject({ ok: true, login: "ben@firma.test" });
+
+    const objects = await objectsOf(sourceId);
+    expect(objects["ben@firma.test"]).toMatchObject({ owner_user_id: people.ben!.id, classification: "personal" });
+    expect(objects["mia@firma.test"]).toBeUndefined();
+    expect(imap.logins.filter((login) => login.via === "password").map((login) => login.mailbox)).toContain("ben@firma.test");
+
+    const accounts = (await api("anna", "GET", `/api/admin/sources/${sourceId}/accounts`)).json.accounts as { id: string; hasSecret: boolean; checkStatus: string }[];
+    expect(accounts).toHaveLength(1);
+    expect(accounts[0]).toMatchObject({ hasSecret: true, checkStatus: "ok" });
+    const log = JSON.stringify(await listAudit(sql, {}));
+    expect(log).not.toContain("ben-app-passwort");
+
+    // Der Admin widerruft das App-Passwort; danach fehlt es (gelb), das Postfach bleibt zugeordnet.
+    const revoked = await api("anna", "POST", `/api/admin/sources/${sourceId}/accounts/${accounts[0]!.id}/revoke-secret`);
+    expect((revoked.json.accounts as { hasSecret: boolean }[])[0]).toMatchObject({ hasSecret: false });
+    const synced = await api("anna", "POST", `/api/admin/sources/${sourceId}/sync`);
+    const health = (synced.json.source as { healthChecks: { id: string; status: string }[] }).healthChecks;
+    expect(health.find((check) => check.id === "accounts")).toMatchObject({ status: "yellow" });
+    // Die Objekte bleiben, auch wenn das Postfach gerade nicht erreichbar ist.
+    expect((await objectsOf(sourceId))["ben@firma.test"]!.missing_since).toBeNull();
+  });
+});
+
+describe("M4: Nextcloud", () => {
+  let sourceId = "";
+  let objects: Record<string, ObjectRow> = {};
+  let client: Client;
+
+  it("richtet Nextcloud ein, legt die KI-Ablage an und übernimmt freigegebene Ordner als Baum", async () => {
+    const wrong = await api("anna", "POST", "/api/admin/sources/nextcloud", { name: "Cloud", url: cloud.url, user: NC_USER, appPassword: "falsch" });
+    expect(wrong.status).toBe(400);
+    const created = await api("anna", "POST", "/api/admin/sources/nextcloud", { name: "Cloud", url: cloud.url, user: NC_USER, appPassword: NC_APP_PASSWORD, accessLevel: "draft" });
+    expect(created.status).toBe(200);
+    sourceId = (created.json.source as { id: string }).id;
+    expect(cloud.state.files.get("KI-Ablage")?.dir).toBe(true);
+
+    objects = await objectsOf(sourceId);
+    expect(Object.keys(objects).sort()).toEqual(["KI-Ablage", "Technik", "Vertrieb", "Vertrieb/Angebote", "Vertrieb/Personal"]);
+    expect(objects["KI-Ablage"]).toMatchObject({ kind: "ablage", parent_id: null });
+    expect(objects["Vertrieb/Personal"]).toMatchObject({ parent_id: objects.Vertrieb!.id, classification_inherited: true });
+
+    // Höchstens „Lesen + Entwürfe“.
+    const execute = await api("anna", "PUT", `/api/admin/sources/${sourceId}/access`, { level: "execute" });
+    expect(execute.status).toBe(400);
+  });
+
+  it("vergibt ✏️ nur auf die KI-Ablage", async () => {
+    await api("anna", "POST", "/api/admin/objects/classify", { ids: [objects.Vertrieb!.id, objects["KI-Ablage"]!.id], classification: "internal" });
+    await api("anna", "POST", "/api/admin/objects/classify", { ids: [objects["Vertrieb/Personal"]!.id], classification: "blocked" });
+    expect((await grant(people.ben!.id, objects.Vertrieb!.id, "draft")).status).toBe(400);
+    expect((await grant(people.ben!.id, objects.Vertrieb!.id, "read")).status).toBe(200);
+    expect((await grant(people.ben!.id, objects["KI-Ablage"]!.id, "draft")).status).toBe(200);
+
+    const created = await api("anna", "POST", "/api/admin/mcps", { userId: people.ben!.id, name: "Claude Cloud", template: "read_draft" });
+    const mcpId = (created.json.mcp as { id: string }).id;
+    ({ client } = await connectMcp(new URL(`${base}/mcp/${mcpId}`), async (requestId) => {
+      const decision = await api("ben", "POST", `/api/oauth/requests/${requestId}/decision`, { approve: true });
+      return decision.json.redirectTo as string;
+    }));
+    expect(await toolNames(client)).toEqual(expect.arrayContaining(["nextcloud_list_files", "nextcloud_read_file", "nextcloud_search", "nextcloud_write_file"]));
+  });
+
+  it("liest freigegebene Ordner, aber nichts unter 🔴 und nichts Fremdes", async () => {
+    const listing = text(await client.callTool({ name: "nextcloud_list_files", arguments: { path: "Vertrieb" } }));
+    expect(listing).toContain("Vertrieb/Angebote/");
+    expect(listing).not.toContain("Personal");
+
+    const read = await client.callTool({ name: "nextcloud_read_file", arguments: { path: "Vertrieb/Angebote/Angebot 2026.md" } });
+    expect(text(read)).toContain("120 Euro pro Stunde");
+    const image = await client.callTool({ name: "nextcloud_read_file", arguments: { path: "Vertrieb/Angebote/Logo.png" } });
+    expect(text(image)).toContain("nicht als Text");
+
+    const before = cloud.requests.length;
+    for (const path of ["Vertrieb/Personal/Gehalt Angebot.txt", "Technik/Handbuch.txt"]) {
+      const denied = await client.callTool({ name: "nextcloud_read_file", arguments: { path } });
+      expect(denied.isError).toBe(true);
+    }
+    expect(cloud.requests.slice(before)).toEqual([]);
+
+    const found = text(await client.callTool({ name: "nextcloud_search", arguments: { query: "Angebot" } }));
+    expect(found).toContain("Angebot 2026.md");
+    expect(found).not.toContain("Gehalt");
+  });
+
+  it("schreibt nur in „KI-Ablage/‹Person›/“ und überschreibt nie", async () => {
+    for (let round = 0; round < 2; round += 1) {
+      const written = await client.callTool({ name: "nextcloud_write_file", arguments: { name: "Zusammenfassung.md", content: "# Notiz\nKurz zusammengefasst." } });
+      expect(written.isError).toBeFalsy();
+    }
+    const first = cloud.state.files.get("KI-Ablage/Ben Mitarbeiter/Zusammenfassung.md");
+    const second = cloud.state.files.get("KI-Ablage/Ben Mitarbeiter/Zusammenfassung (2).md");
+    expect(first?.content?.toString("utf8")).toContain("Über Data Town erstellt für Ben Mitarbeiter · MCP Claude Cloud");
+    expect(second).toBeDefined();
+    const puts = cloud.requests.filter((request) => request.startsWith("PUT "));
+    expect(puts.every((request) => request.startsWith(`PUT /remote.php/dav/files/${NC_USER}/KI-Ablage/Ben Mitarbeiter/`))).toBe(true);
+
+    const escape = await client.callTool({ name: "nextcloud_write_file", arguments: { name: "../Vertrieb/hack.md", content: "x" } });
+    expect(escape.isError).toBe(true);
+    const [entry] = await listAudit(sql, { category: "mcp", limit: 1 });
+    expect(JSON.stringify(entry)).not.toContain("Kurz zusammengefasst");
+  });
+
+  it("meldet rot, wenn der technische Nutzer Admin ist oder bei „Nur lesen“ Schreibrecht hat", async () => {
+    let synced = await api("anna", "POST", `/api/admin/sources/${sourceId}/sync`);
+    let health = (synced.json.source as { healthChecks: { id: string; status: string }[] }).healthChecks;
+    expect(health.find((check) => check.id === "permissions")).toMatchObject({ status: "green" });
+
+    await api("anna", "PUT", `/api/admin/sources/${sourceId}/access`, { level: "read" });
+    synced = await api("anna", "POST", `/api/admin/sources/${sourceId}/sync`);
+    health = (synced.json.source as { healthChecks: { id: string; status: string }[] }).healthChecks;
+    expect(health.find((check) => check.id === "permissions")).toMatchObject({ status: "red" });
+
+    cloud.state.groups = ["admin"];
+    synced = await api("anna", "POST", `/api/admin/sources/${sourceId}/sync`);
+    expect(synced.json.source).toMatchObject({ healthStatus: "red" });
+    health = (synced.json.source as { healthChecks: { id: string; status: string }[] }).healthChecks;
+    expect(health.find((check) => check.id === "admin")).toMatchObject({ status: "red" });
+    cloud.state.groups = ["mitarbeitende"];
+  });
+});

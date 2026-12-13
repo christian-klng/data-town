@@ -98,6 +98,8 @@ export interface EffectiveObject {
   object: SourceObject;
   sourceName: string;
   sourceKind: SourceKind;
+  /** Das Recht der Person kommt von einem Elternobjekt. */
+  inherited: boolean;
   read: Cell;
   draft: Cell;
   execute: Cell;
@@ -139,9 +141,37 @@ interface ObjectGrantRow {
   metadata: Record<string, unknown>;
   classification: Classification;
   missing_since: Date | null;
+  parent_id: string | null;
+  owner_user_id: string | null;
   can_read: boolean;
   can_write: boolean;
   can_execute: boolean;
+  /** Das Recht kommt von einem Elternobjekt. */
+  inherited: boolean;
+}
+
+/**
+ * Rechte einer Person auf Objekte, mit Vererbung (KONZEPT.md, Abschnitt 8, „Verschachtelt“): Ein Recht auf einen
+ * Ordner gilt für alles darunter, bis ein Unterobjekt eine eigene Zeile hat (auch „kein Recht“). Objekte, die einer
+ * anderen Person gehören (persönliche Postfächer), zählen nie.
+ */
+export async function grantedObjects(sql: AnySql, userId: string): Promise<ObjectGrantRow[]> {
+  return sql<ObjectGrantRow[]>`
+    with recursive granted as (
+      select o.id, g.can_read, g.can_write, g.can_execute, false as inherited, 0 as depth
+      from user_object_grants g join source_objects o on o.id = g.object_id
+      where g.user_id = ${userId}
+      union all
+      select c.id, p.can_read, p.can_write, p.can_execute, true, p.depth + 1
+      from granted p join source_objects c on c.parent_id = p.id
+      where p.depth < 50
+        and not exists (select 1 from user_object_grants x where x.user_id = ${userId} and x.object_id = c.id)
+    )
+    select o.id, o.source_id, o.external_id, o.kind, o.name, o.metadata, o.classification, o.missing_since,
+      o.parent_id, o.owner_user_id, g.can_read, g.can_write, g.can_execute, g.inherited
+    from granted g join source_objects o on o.id = g.id
+    where g.can_read and (o.owner_user_id is null or o.owner_user_id = ${userId})
+    order by lower(o.name)`;
 }
 
 function grantLevel(row: Pick<ObjectGrantRow, "can_read" | "can_write" | "can_execute">): ActionLevel | null {
@@ -166,12 +196,7 @@ export async function effectiveRights(
   const stoppedSources = stoppedSourceIds(stops);
   const sources = await sql<SourceRow[]>`select id, kind, name, access_level from sources`;
   const byId = new Map(sources.map((source) => [source.id, source]));
-  const rows = await sql<ObjectGrantRow[]>`
-    select o.id, o.source_id, o.external_id, o.kind, o.name, o.metadata, o.classification, o.missing_since,
-      g.can_read, g.can_write, g.can_execute
-    from user_object_grants g join source_objects o on o.id = g.object_id
-    where g.user_id = ${input.userId}
-    order by lower(o.name)`;
+  const rows = await grantedObjects(sql, input.userId);
 
   const objects: EffectiveObject[] = [];
   const usableLevels = new Set<string>();
@@ -188,6 +213,8 @@ export async function effectiveRights(
       metadata: row.metadata,
       classification: row.classification,
       missingSince: row.missing_since?.toISOString() ?? null,
+      parentId: row.parent_id,
+      ownerUserId: row.owner_user_id,
     };
     const granted = grantLevel(row);
     const cell = (level: ActionLevel, honorPersonStop = true): Cell => {
@@ -214,6 +241,7 @@ export async function effectiveRights(
       object,
       sourceName: source.name,
       sourceKind: source.kind,
+      inherited: row.inherited,
       read: cell("read"),
       draft: cell("draft"),
       execute: cell("execute"),

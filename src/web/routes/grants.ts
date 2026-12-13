@@ -3,7 +3,7 @@ import { z } from "zod";
 import { appendAuditTx } from "../../audit/audit.js";
 import { getUser, userLabel } from "../../auth/users.js";
 import { LEVEL_RANK, type ActionLevel, type Classification, type SourceKind } from "../../connectors/types.js";
-import { listGrants, objectCapabilities, setGrant } from "../../mcp/grants.js";
+import { inheritedLevel, listGrants, objectCapabilities, setGrant } from "../../mcp/grants.js";
 import { currentSession, firstIssue, requireRole, type AppDeps } from "../context.js";
 
 /**
@@ -16,14 +16,15 @@ const grantSchema = z
   .object({
     userId: z.uuid("Unbekannte Person."),
     objectId: z.uuid("Unbekanntes Objekt."),
-    level: z.enum(["none", "read", "draft", "execute"]).optional(),
+    /** "inherit": eigene Zeile entfernen, es gilt wieder das Recht des Elternobjekts. */
+    level: z.enum(["none", "read", "draft", "execute", "inherit"]).optional(),
     read: z.boolean().optional(),
     write: z.boolean().optional(),
     execute: z.boolean().optional(),
   })
   .refine((value) => value.level !== undefined || value.read !== undefined, "Bitte die Stufe angeben.")
   .transform(({ userId, objectId, level, read, write, execute }) => {
-    const resolved: ActionLevel | null =
+    const resolved: ActionLevel | null | "inherit" =
       level !== undefined
         ? level === "none"
           ? null
@@ -54,7 +55,10 @@ interface ObjectInfo {
   metadata: Record<string, unknown>;
   source_name: string;
   kind: SourceKind;
+  object_kind: string;
   access_level: ActionLevel;
+  owner_user_id: string | null;
+  parent_id: string | null;
 }
 
 export function registerGrantRoutes(app: FastifyInstance, deps: AppDeps): void {
@@ -75,15 +79,23 @@ export function registerGrantRoutes(app: FastifyInstance, deps: AppDeps): void {
     const target = await getUser(deps.sql, input.userId);
     if (!target) return reply.code(404).send({ error: "not_found", message: "Person nicht gefunden." });
     const [object] = await deps.sql<ObjectInfo[]>`
-      select o.id, o.name, o.classification, o.missing_since, o.metadata, s.name as source_name, s.kind, s.access_level
+      select o.id, o.name, o.classification, o.missing_since, o.metadata, o.kind as object_kind, o.owner_user_id, o.parent_id,
+        s.name as source_name, s.kind, s.access_level
       from source_objects o join sources s on s.id = o.source_id where o.id = ${input.objectId}`;
     if (!object) return reply.code(404).send({ error: "not_found", message: "Objekt nicht gefunden." });
+    // Grundregel Postfächer: Ein persönliches Postfach ist nie für jemand anderen freigebbar.
+    if (object.owner_user_id && object.owner_user_id !== target.id) {
+      return reply.code(400).send({ error: "not_available", message: "Persönliches Postfach: Rechte darauf kann nur die Person bekommen, der es gehört." });
+    }
+    if (input.level === "inherit" && !object.parent_id) {
+      return reply.code(400).send({ error: "invalid", message: "Nur Unterobjekte können ein Recht erben." });
+    }
 
     const caps = objectCapabilities(
-      { classification: object.classification, missingSince: object.missing_since?.toISOString() ?? null, metadata: object.metadata },
+      { classification: object.classification, missingSince: object.missing_since?.toISOString() ?? null, metadata: object.metadata, kind: object.object_kind },
       { kind: object.kind, accessLevel: object.access_level },
     );
-    if (input.level && !caps.canRead) {
+    if (input.level && input.level !== "inherit" && !caps.canRead) {
       return reply.code(400).send({
         error: "not_available",
         message: "Dieses Objekt ist nicht freigegeben (nicht eingestuft, gesperrt oder verschwunden).",
@@ -99,10 +111,14 @@ export function registerGrantRoutes(app: FastifyInstance, deps: AppDeps): void {
     // Eigene Rechte: Einschränken geht immer, erweitern nur, wenn es keinen weiteren Admin gibt (dann markiert).
     const [current] = await deps.sql<{ can_read: boolean; can_write: boolean; can_execute: boolean }[]>`
       select can_read, can_write, can_execute from user_object_grants where user_id = ${target.id} and object_id = ${object.id}`;
-    const currentLevel: ActionLevel | null = current?.can_execute ? "execute" : current?.can_write ? "draft" : current?.can_read ? "read" : null;
+    const fromParent = object.parent_id ? await inheritedLevel(deps.sql, target.id, object.id) : null;
+    const ownLevel: ActionLevel | null = current?.can_execute ? "execute" : current?.can_write ? "draft" : current?.can_read ? "read" : null;
+    // Wirksam ist die eigene Zeile, sonst das geerbte Recht.
+    const currentLevel = current ? ownLevel : fromParent;
+    const nextLevel = input.level === "inherit" ? fromParent : input.level;
     const rank = (level: ActionLevel | null) => (level ? LEVEL_RANK[level] : 0);
     let selfGranted = false;
-    if (target.id === session.user.id && rank(input.level) > rank(currentLevel)) {
+    if (target.id === session.user.id && rank(nextLevel) > rank(currentLevel)) {
       const [others] = await deps.sql<{ count: number }[]>`
         select count(*)::int as count from users
         where role = 'admin' and active and password_hash is not null and id <> ${session.user.id}`;
@@ -113,8 +129,12 @@ export function registerGrantRoutes(app: FastifyInstance, deps: AppDeps): void {
     }
 
     const changed = await deps.sql.begin(async (tx) => {
-      const before = await setGrant(tx, { ...input, grantedBy: session.user.id, selfGranted });
-      if (before === input.level) return false;
+      await setGrant(tx, { ...input, grantedBy: session.user.id, selfGranted });
+      const [after] = await tx<{ can_read: boolean; can_write: boolean; can_execute: boolean }[]>`
+        select can_read, can_write, can_execute from user_object_grants where user_id = ${target.id} and object_id = ${object.id}`;
+      const same = (a: typeof current, b: typeof current) =>
+        (!a && !b) || (a && b && a.can_read === b.can_read && a.can_write === b.can_write && a.can_execute === b.can_execute);
+      if (same(current, after)) return false;
       await appendAuditTx(tx, {
         category: "admin",
         action: "grant.changed",
@@ -127,8 +147,10 @@ export function registerGrantRoutes(app: FastifyInstance, deps: AppDeps): void {
           source: object.source_name,
           object: object.name,
           objectId: object.id,
-          from: LEVEL_TO_FLAGS(before),
-          to: LEVEL_TO_FLAGS(input.level),
+          from: LEVEL_TO_FLAGS(currentLevel),
+          to: LEVEL_TO_FLAGS(nextLevel),
+          ...(input.level === "inherit" ? { inherit: true } : {}),
+          ...(after && !after.can_read && fromParent ? { exception: true } : {}),
           ...(selfGranted ? { selfGranted: true } : {}),
         },
       });
@@ -147,7 +169,7 @@ export function registerGrantRoutes(app: FastifyInstance, deps: AppDeps): void {
       select g.object_id, o.name, s.name as source_name, o.classification, g.can_read, g.can_write, g.can_execute,
         (o.classification in ('public', 'internal', 'personal') and o.missing_since is null) as effective
       from user_object_grants g join source_objects o on o.id = g.object_id join sources s on s.id = o.source_id
-      where g.user_id = ${session.user.id}
+      where g.user_id = ${session.user.id} and g.can_read
       order by lower(s.name), lower(o.name)`;
     return reply.send({
       grants: rows.map((row) => ({

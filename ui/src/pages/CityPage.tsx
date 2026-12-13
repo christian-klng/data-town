@@ -9,6 +9,7 @@ import type { McpEditorValue } from "../city/McpEditor";
 import { AccessBar, ClassDots, effectiveState, type ToggleState } from "../city/parts";
 import { PersonPopup } from "../city/PersonPopup";
 import { SourcePopup } from "../city/SourcePopup";
+import { viewSource } from "../city/tree";
 import { navigate, useLocation } from "../router";
 import { PageHeader, useCity } from "../shell";
 
@@ -48,7 +49,9 @@ export function CityPage({ me }: { me: Me }) {
     navigate(query ? `/?${query}` : "/");
   };
 
-  const source = city?.sources.find((s) => s.id === sourceId) ?? null;
+  // Persönliche Postfächer: ohne gewählte Person nur als Anzahl, mit Person nur ihre eigenen.
+  const sources = useMemo(() => (city?.sources ?? []).map((s) => viewSource(s, personId)), [city, personId]);
+  const source = sources.find((s) => s.id === sourceId) ?? null;
   const person = city?.residents.find((r) => r.id === personId) ?? null;
 
   const grants = useMemo(() => {
@@ -59,7 +62,7 @@ export function CityPage({ me }: { me: Me }) {
 
   const access = useMemo(() => {
     const map = new Map<string, Access>();
-    for (const s of city?.sources ?? []) {
+    for (const s of sources) {
       let level: Access = "none";
       for (const object of s.objects) {
         const granted = grantLevel(grants.get(object.id));
@@ -69,7 +72,7 @@ export function CityPage({ me }: { me: Me }) {
       map.set(s.id, level);
     }
     return map;
-  }, [city, grants]);
+  }, [sources, grants]);
 
   if (error && !city) {
     return (
@@ -107,9 +110,9 @@ export function CityPage({ me }: { me: Me }) {
     }
   };
 
-  const setGrant = (objectId: string, level: ActionLevel | null) =>
+  const setGrant = (objectId: string, level: ActionLevel | null | "inherit") =>
     run(() => api.put("/api/admin/grants", { userId: personId, objectId, level: level ?? "none" }));
-  const classify = (ids: string[], classification: Classification) => run(() => api.post("/api/admin/objects/classify", { ids, classification }));
+  const classify = (ids: string[], classification: Classification | "inherit") => run(() => api.post("/api/admin/objects/classify", { ids, classification }));
 
   const sourceActions = (s: CitySource) => ({
     onSync: () => run(() => api.post(`/api/admin/sources/${s.id}/sync`), "Synchronisiert."),
@@ -133,6 +136,11 @@ export function CityPage({ me }: { me: Me }) {
     onDiscardAccess: () => run(() => api.post(`/api/admin/sources/${s.id}/access/discard`), "Anfrage verworfen."),
     onStop: (reason: string) => run(() => api.post("/api/admin/emergency", { scope: "source", sourceId: s.id, reason: reason || undefined }), "Quelle gestoppt."),
     onEndStop: (stopId: string, reason: string) => run(() => api.post(`/api/admin/emergency/${stopId}/end`, { reason }), "Not-Aus aufgehoben."),
+    onAccount: (method: "put" | "post" | "delete", path: string, body: unknown, success: string) =>
+      run(() => {
+        const url = `/api/admin/sources/${s.id}/accounts${path}`;
+        return method === "delete" ? api.delete(url) : method === "put" ? api.put(url, body) : api.post(url, body);
+      }, success),
   });
 
   const scopeBody = (value: McpEditorValue) => ({
@@ -224,7 +232,7 @@ export function CityPage({ me }: { me: Me }) {
 
       {view === "city" ? (
         <CityMap
-          sources={city.sources}
+          sources={sources}
           residents={city.residents}
           showPlaceholder={city.canEdit}
           selectedSourceId={adding ? null : sourceId}
@@ -243,12 +251,12 @@ export function CityPage({ me }: { me: Me }) {
           }}
         />
       ) : (
-        <SourceList narrow={source !== null || adding} sources={city.sources} selectedId={sourceId} access={personId ? access : null} grants={grants} full={full} onPick={(id) => select({ quelle: id === sourceId ? null : id })} />
+        <SourceList narrow={source !== null || adding} sources={sources} selectedId={sourceId} access={personId ? access : null} grants={grants} full={full} onPick={(id) => select({ quelle: id === sourceId ? null : id })} />
       )}
 
       {!source && !person && !adding && view === "city" && (
         <div className="dt-hint">
-          {city.sources.length === 0 && city.canEdit
+          {sources.length === 0 && city.canEdit
             ? "Noch keine Quelle angebunden. Klicken Sie auf das gestrichelte Gebäude."
             : "Bürogebäude sind Datenquellen, Häuser gehören den Mitarbeitenden. Wählen Sie ein Haus, um Rechte zu sehen."}
         </div>
@@ -274,6 +282,7 @@ export function CityPage({ me }: { me: Me }) {
           viewer={city.viewer}
           busy={busy}
           onClose={() => select({ quelle: null })}
+          residents={city.residents}
           onSetGrant={setGrant}
           onClassify={classify}
           {...sourceActions(source)}
@@ -282,7 +291,7 @@ export function CityPage({ me }: { me: Me }) {
       {person && (
         <PersonPopup
           person={person}
-          sources={city.sources}
+          sources={sources}
           grants={grants}
           access={access}
           selectedSourceId={sourceId}

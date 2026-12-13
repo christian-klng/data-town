@@ -1,5 +1,5 @@
 import { Menu, Tooltip } from "@mantine/core";
-import { IconBolt, IconCheck, IconEye, IconPencil } from "@tabler/icons-react";
+import { IconArrowBackUp, IconBolt, IconCheck, IconEye, IconPencil } from "@tabler/icons-react";
 import { CLASSIFICATION_HINTS, CLASSIFICATION_LABELS, CLASSIFICATIONS, type ActionLevel, type Classification, type CityObject } from "../api";
 
 /** Kleine Bausteine der Stadt-Oberfläche: Einstufungspunkte, Rechte-Schalter, Anteilsbalken. */
@@ -41,22 +41,35 @@ export function ClassDots({ objects, large }: { objects: CityObject[]; large?: b
   );
 }
 
-/** Einstufungspunkt, den ein Admin anklicken kann, um die Stufe zu ändern. */
+/**
+ * Einstufungspunkt, den ein Admin anklicken kann, um die Stufe zu ändern.
+ * Unterobjekte (Ordner) können zurück auf „geerbt“; eine geerbte Stufe zeigt der Punkt mit gestricheltem Ring.
+ */
 export function ClassPicker({
   value,
   editable,
+  inheritable = false,
+  inherited = false,
   onChange,
 }: {
   value: Classification;
   editable: boolean;
-  onChange: (value: Classification) => void;
+  /** Hat ein Elternobjekt: „Vom Ordner darüber erben“ anbieten. */
+  inheritable?: boolean;
+  inherited?: boolean;
+  onChange: (value: Classification | "inherit") => void;
 }) {
-  const label = `Einstufung: ${CLASSIFICATION_LABELS[value]}`;
+  const label = `Einstufung: ${CLASSIFICATION_LABELS[value]}${inherited ? " (geerbt)" : ""}`;
+  const dot = (
+    <span className={inherited ? "dt-dot-inherited" : undefined} style={{ display: "inline-flex" }}>
+      <ClassDot value={value} large />
+    </span>
+  );
   if (!editable) {
     return (
       <Tooltip label={label} withArrow openDelay={300}>
         <span className="dt-dot-button" aria-label={label} role="img">
-          <ClassDot value={value} large />
+          {dot}
         </span>
       </Tooltip>
     );
@@ -65,7 +78,7 @@ export function ClassPicker({
     <Menu position="bottom-start" shadow="xl" width={250}>
       <Menu.Target>
         <button type="button" className="dt-dot-button" aria-label={`${label}. Ändern`}>
-          <ClassDot value={value} large />
+          {dot}
         </button>
       </Menu.Target>
       <Menu.Dropdown>
@@ -74,13 +87,26 @@ export function ClassPicker({
           <Menu.Item
             key={option}
             leftSection={<ClassDot value={option} large />}
-            onClick={() => option !== value && onChange(option)}
-            style={option === value ? { background: "var(--dt-accent-soft)" } : undefined}
+            onClick={() => (option !== value || inherited) && onChange(option)}
+            style={option === value && !inherited ? { background: "var(--dt-accent-soft)" } : undefined}
           >
             <span style={{ fontWeight: 500 }}>{CLASSIFICATION_LABELS[option]}</span>
             <span style={{ color: "var(--dt-muted)", fontSize: 12 }}> · {CLASSIFICATION_HINTS[option]}</span>
           </Menu.Item>
         ))}
+        {inheritable && (
+          <>
+            <Menu.Divider />
+            <Menu.Item
+              leftSection={<IconArrowBackUp size={15} stroke={1.8} />}
+              onClick={() => !inherited && onChange("inherit")}
+              style={inherited ? { background: "var(--dt-accent-soft)" } : undefined}
+            >
+              <span style={{ fontWeight: 500 }}>Geerbt</span>
+              <span style={{ color: "var(--dt-muted)", fontSize: 12 }}> · wie der Ordner darüber</span>
+            </Menu.Item>
+          </>
+        )}
       </Menu.Dropdown>
     </Menu>
   );
@@ -106,6 +132,7 @@ export function RightToggle({
   state,
   disabled,
   reason,
+  inherited = false,
   onToggle,
 }: {
   level: ActionLevel;
@@ -113,15 +140,18 @@ export function RightToggle({
   state: ToggleState;
   disabled: boolean;
   reason?: string | null;
+  /** Recht kommt vom Ordner darüber (heller dargestellt). */
+  inherited?: boolean;
   onToggle: () => void;
 }) {
   const label = TOGGLE_LABELS[level];
-  const title = state === "na" ? `${label}: ${reason ?? "nicht möglich"}` : `${label}: ${state === "on" ? "erlaubt" : "nicht erlaubt"}`;
+  const title =
+    state === "na" ? `${label}: ${reason ?? "nicht möglich"}` : `${label}: ${state === "on" ? (inherited ? "erlaubt (geerbt)" : "erlaubt") : "nicht erlaubt"}`;
   return (
     <Tooltip label={title} withArrow openDelay={300}>
       <button
         type="button"
-        className={`dt-toggle${state === "na" ? " na" : ""}`}
+        className={`dt-toggle${state === "na" ? " na" : ""}${inherited ? " inherited" : ""}`}
         aria-label={`${objectName} · ${title}`}
         aria-pressed={state === "on"}
         disabled={disabled || state === "na"}

@@ -169,7 +169,7 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
 ## M4 – Mail und Nextcloud (L)
 
 - IMAP-Connector mit Master-User und App-Passwort pro Mitarbeiter
-- Kontozuordnung (Vorschlag über E-Mail-Adresse, Bestätigung durch Admin)
+- Kontozuordnung (automatisch über die E-Mail-Adresse, geprüft mit einer echten Anmeldung; der Admin ändert oder entfernt sie)
 - Grundregel Postfächer: nur das eigene Postfach, gemeinsame Postfächer gezielt freigeben
 - Nextcloud-Connector mit technischem Nutzer und KI-Ablage
 - Vererbung der Einstufung, Namens-Vorschläge
@@ -178,6 +178,34 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
 **Testbar, wenn:** ein MCP nur das eigene Postfach liest und Entwürfe ablegt, aber nicht senden kann.
 
 **Warum erst hier:** Mail enthält die sensibelsten Daten. Bis dahin ist das Rechtemodell vollständig und getestet.
+
+**Stand 13.12.2026: umgesetzt und lokal getestet, noch nicht committet und nicht ausgerollt. Der Test mit echtem Mailserver (Dovecot) und echter Nextcloud steht noch aus.** Die sieben Einzelfragen (Mail-Zugang, Kontozuordnung, Postfächer, Mail-Aktionen, Nextcloud, Vererbung, Ampel) sind vorher bestätigt und in KONZEPT.md eingetragen (Abschnitte 5, 6, 7, 8, 16).
+- **Erledigt (Backend):**
+  - Migration 0007: Quellen-Arten `imap` und `nextcloud`, Objekte als Baum (`parent_id`), geerbte Einstufung (`classification_inherited`), persönliche Objekte (`owner_user_id`), Tabelle `source_accounts` für die Kontozuordnung (Person oder gemeinsames Postfach, automatisch oder von Hand, App-Passwort verschlüsselt im Tresor, Prüfstatus),
+  - Vererbung: Unterordner erben die Einstufung, bis sie eine eigene bekommen; neue Unterordner erben sofort, auch mit heiklem Namen. Namens-Vorschläge (Gehalt, Bewerbung, Krank, Privat, Personal … → 🔴; Kunden, Kontakte, Bewerber … → 🟡) erscheinen als Hinweis mit „Übernehmen“, lockerer als darüber als Warnung. Rechte gelten nach unten; eine eigene Zeile auf einem Ordner ist eine Ausnahme, auch „kein Recht“, und lässt sich auf „geerbt“ zurücksetzen,
+  - Kontozuordnung: Beim Synchronisieren meldet sich Data Town (Master-User) für jede aktive Person ohne Zuordnung mit ihrer E-Mail-Adresse an; klappt es, ist das Postfach zugeordnet (Log `account.linked`, System). Bei App-Passwort pro Person entsteht die Zuordnung, wenn die Person ihr Passwort unter „Mein Konto“ hinterlegt und die Anmeldung klappt. Der Admin ändert den Login, entfernt Zuordnungen (sie entstehen dann nicht neu), legt gemeinsame Postfächer an und widerruft App-Passwörter,
+  - persönliches Postfach: gehört der Person, bekommt beim Anlegen 🟡, Rechte darauf nur für sie (sonst 400). Im Quellen-Popup, in der Einstufung und im Sync-Log nur als Anzahl,
+  - IMAP-Connector (imapflow, postal-mime): Anmeldung per `AUTHENTICATE PLAIN` mit Postfach als authzid oder in der Dovecot-Form „postfach*master“, oder mit dem App-Passwort der Person. 👁 Postfächer und Ordner auflisten, Mails suchen, Mail lesen (markiert nicht als gelesen), Anhang lesen (Text-Formate als Text, nicht in „Nur lesen“). ✏️ Entwurf speichern (neu oder als Antwort, nur per APPEND in den Entwürfe-Ordner, mit `\Draft` und Fußzeile), markieren, verschieben nur zwischen Ordnern mit ✏️. ⚡ Löschen verschiebt in den Papierkorb, aus dem Papierkorb löscht Data Town nie. **Senden gibt es nicht,**
+  - Nextcloud-Connector (WebDAV, OCS): freigegebene Ordner mit Unterordnern bis 3 Ebenen als Baum, Ordner auflisten, Dateien suchen und lesen, Unterordner mit 🔴 bleiben unsichtbar (auch in Listen und Suche). ✏️ nur in „KI-Ablage/‹Person›/“, die Data Town bei Bedarf anlegt, nie überschreibend („(2)“). Höchstens „Lesen + Entwürfe“,
+  - Gesundheitsampel streng wie bei GitHub: Erreichbarkeit, Zertifikat bzw. Verschlüsselung, Zugang, Konten (fehlende oder abgelehnte App-Passwörter), Entwürfe-Ordner bzw. KI-Ablage (bei ✏️), Papierkorb (bei ⚡), Nextcloud-Admin als technischer Nutzer 🔴, Schreibrechte bei „Nur lesen“ 🔴, Hinweis zum Master-User,
+  - MCP-Endpunkt: Objekte über Pfade auflösen (tiefster bekannter Ordner gilt), zusätzliche Objekte eines Aufrufs mitprüfen (Zielordner beim Verschieben, Ordner der Antwort), Log mit Betreff, Empfängern und Text nur als Länge,
+  - Schnittstellen: `POST /api/admin/sources/imap` und `…/nextcloud` (prüfen vor dem Anlegen), `GET /api/admin/sources/:id/accounts`, `PUT|DELETE …/accounts/user/:userId`, `POST …/accounts/shared`, `DELETE …/accounts/shared/:id`, `POST …/accounts/:id/revoke-secret`, `GET /api/my/accounts`, `PUT /api/my/accounts/:sourceId`, `DELETE /api/my/accounts/:sourceId/secret`; Einstufen und Rechte kennen „inherit“.
+- **Erledigt (Oberfläche):**
+  - „Quelle anbinden“ mit Wahl GitHub, Mail (Server, TLS oder STARTTLS, Master-User oder App-Passwort pro Person) und Nextcloud (Adresse, technischer Nutzer, App-Passwort),
+  - Quellen-Popup: Objekte als Baum mit Einrückung, geerbte Einstufung mit gestricheltem Ring, „Geerbt“ im Einstufungsmenü, Vorschlag als roter Chip zum Übernehmen, Warnung „lockerer als darüber“, geerbte Rechte heller, Pfeil „wieder erben“ bei Ausnahmen. Persönliche Postfächer erscheinen nur mit gewählter Person (nur ihr eigenes), sonst als Anzahl. Block „Postfächer“ mit Zuordnung, Herkunft, Passwort-Status und Aktionen,
+  - Einstellung der Quelle nur bis zur höchsten Stufe des Connectors (Nextcloud ohne ⚡), Symbole für Mail und Nextcloud,
+  - Einstufung: persönliche Postfächer nur als Anzahl, „geerbt“, Vorschläge, Arten Postfach, Ordner, KI-Ablage,
+  - „Mein Konto“: Karte „Postfach“ mit Zuordnung; bei App-Passwort pro Person hinterlegen, prüfen, ersetzen und löschen,
+  - Protokoll mit lesbaren Einträgen für Kontozuordnung und App-Passwörter, Vererbung und Ausnahmen.
+- **Lokal geprüft:**
+  - 105 automatische Tests gegen echtes Postgres, davon 19 neu für M4 über echtes HTTP mit einem MCP-Client aus dem offiziellen SDK, dem echten IMAP-Client gegen einen nachgebauten IMAP-Server (`test/fake-imap.ts`) und gegen eine nachgebaute Nextcloud (`test/fake-nextcloud.ts`): automatische Zuordnung über die E-Mail-Adresse, MCP liest nur das eigene Postfach (fremdes Postfach, 🔴-Ordner und nicht freigegebenes gemeinsames Postfach „Nicht gefunden“, am Server nicht geöffnet), Entwurf als Antwort landet nur im Entwürfe-Ordner (einziger schreibender Befehl am Server: APPEND), kein Werkzeug zum Senden, Verschieben nie nach 🔴, ⚡ Löschen erst nach Freigabe von Quelle und MCP durch eine zweite Person und nur in den Papierkorb, Ausnahme und „wieder erben“, neue Unterordner erben, App-Passwort pro Person mit Prüfung und Widerruf, Nextcloud liest nichts unter 🔴 und Fremdes, schreibt nur nach „KI-Ablage/‹Person›/“ mit „(2)“, rote Ampel bei Admin-Nutzer und Schreibrecht unter „Nur lesen“, Log ohne Inhalte und Passwörter,
+  - `npm run typecheck` und `npx vite build` ohne Fehler,
+  - Durchlauf im Browser mit Demo-Daten in eigener Datenbank `data_town_m4` (nachgebauter Mailserver und Nextcloud): Baum mit Vererbung, Vorschlag übernehmen, Ausnahme mit Zurück-Pfeil, Postfächer-Block, Assistent für Mail, Nextcloud mit KI-Ablage, App-Passwort unter „Mein Konto“.
+- **Noch offen:**
+  - Test mit echtem Dovecot und echter Nextcloud (Profil `testenv` in `dev/docker-compose.yml`). Dafür fehlt in der Dovecot-Konfiguration noch der Master-User; danach mit Claude: eigenes Postfach lesen, Antwort als Entwurf, nichts senden,
+  - Admins und Prüfer bekommen über `/api/city` die Namen persönlicher Ordner, weil der Admin darauf Ausnahmen setzt; die Oberfläche zeigt sie nur mit gewählter Person. Ob Prüfer sie überhaupt sehen sollen, klärt M6,
+  - unverschlüsselte Verbindung (nur lokale Testserver) gibt es nur über die Schnittstelle, nicht im Assistenten,
+  - Senden (SMTP) und ⚡ bei Nextcloud kommen später.
 
 ## M5 – Regeln und Benachrichtigungen (M)
 

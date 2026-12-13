@@ -3,7 +3,8 @@ import { ROLE_LABELS, userLabel } from "../../auth/users.js";
 import { appPermissionsUrl } from "../../connectors/github/setup.js";
 import { CONNECTORS, connectorFor } from "../../connectors/registry.js";
 import { RELEASABLE } from "../../connectors/types.js";
-import { listGrants, objectCapabilities } from "../../mcp/grants.js";
+import { listAccounts } from "../../access/accounts.js";
+import { expandGrants, listGrants, objectCapabilities } from "../../mcp/grants.js";
 import { listMcps, TEMPLATE_LABELS } from "../../mcp/mcps.js";
 import { actionKey } from "../../mcp/permissions.js";
 import { activeStops } from "../../safety/emergency.js";
@@ -20,8 +21,13 @@ import { mcpUrl } from "./oauth.js";
  */
 
 function connectionLabel(source: Source): string {
-  const config = source.config as { owner?: string; slug?: string };
+  const config = source.config as { owner?: string; slug?: string; host?: string; mode?: string; url?: string; user?: string };
   if (source.kind === "github") return `GitHub App${config.owner ? ` · ${config.owner}` : ""}`;
+  if (source.kind === "imap") return `IMAP · ${config.host ?? "?"} · ${config.mode === "app_password" ? "App-Passwort pro Person" : "Master-User"}`;
+  if (source.kind === "nextcloud") {
+    const host = config.url ? new URL(config.url).host : "?";
+    return `Nextcloud · ${host} · Nutzer ${config.user ?? "?"}`;
+  }
   return connectorFor(source.kind).label;
 }
 
@@ -42,29 +48,51 @@ export function registerCityRoutes(app: FastifyInstance, deps: AppDeps): void {
     }
     const base = baseUrl(request, deps);
 
-    const [sources, grants, mcps, connections, stops] = await Promise.all([
+    const [sources, ownGrants, mcps, connections, stops, accounts] = await Promise.all([
       listSources(deps.sql),
       listGrants(deps.sql, full ? {} : { userId: viewer.id }),
       listMcps(deps.sql, full ? {} : { userId: viewer.id }),
       listConnections(deps.sql, full ? {} : { userId: viewer.id }),
       activeStops(deps.sql),
+      listAccounts(deps.sql, full ? { includeRemoved: true } : { userId: viewer.id, includeRemoved: true }),
     ]);
+    // Objekte aller Quellen einmal laden; geerbte Rechte gelten wie eigene (Recht auf einen Ordner gilt darunter).
+    const objectsBySource = new Map(
+      await Promise.all(sources.map(async (source) => [source.id, await listObjects(deps.sql, source.id, full ? "all" : { userId: viewer.id })] as const)),
+    );
+    const grants = expandGrants(ownGrants, [...objectsBySource.values()].flat());
     const stopView = (stop: (typeof stops)[number] | undefined) =>
       stop ? { id: stop.id, startedAt: stop.startedAt, startedByLabel: stop.startedByLabel, reason: stop.startReason } : null;
     const ownGranted = new Set(grants.filter((grant) => grant.read).map((grant) => grant.objectId));
 
     const sourceViews = [];
     for (const source of sources) {
-      const objects = (await listObjects(deps.sql, source.id))
+      const objects = (objectsBySource.get(source.id) ?? [])
         .filter((object) => full || (ownGranted.has(object.id) && RELEASABLE.includes(object.classification) && !object.missingSince))
         .map((object) => ({
           id: object.id,
           name: object.name,
           kind: object.kind,
-          parentId: null as string | null,
+          parentId: object.parentId,
+          ownerUserId: object.ownerUserId,
           classification: object.classification,
+          inherited: object.inherited,
+          suggestion: full ? object.suggestion : null,
+          looserThanParent: object.looserThanParent,
           missing: object.missingSince !== null,
           ...objectCapabilities(object, source),
+        }));
+      const sourceAccounts = accounts
+        .filter((account) => account.sourceId === source.id)
+        .map((account) => ({
+          id: account.id,
+          userId: account.userId,
+          userLabel: account.userLabel,
+          login: account.login,
+          origin: account.origin,
+          state: account.state,
+          hasSecret: account.hasSecret,
+          checkStatus: account.checkStatus,
         }));
       // Mitarbeiter sehen nur Quellen, in denen sie etwas dürfen.
       if (!full && objects.length === 0) continue;
@@ -75,6 +103,9 @@ export function registerCityRoutes(app: FastifyInstance, deps: AppDeps): void {
         connection: connectionLabel(source),
         health: source.healthStatus,
         accessLevel: source.accessLevel,
+        maxAccessLevel: connectorFor(source.kind).maxAccessLevel ?? "execute",
+        mode: source.kind === "imap" ? ((source.config as { mode?: string }).mode ?? "master") : null,
+        accounts: connectorFor(source.kind).verifyAccount ? sourceAccounts : null,
         stop: stopView(stops.find((stop) => stop.scope === "source" && stop.sourceId === source.id)),
         ...(full
           ? {

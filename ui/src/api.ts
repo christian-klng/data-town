@@ -137,7 +137,15 @@ export interface CityObject {
   name: string;
   kind: string;
   parentId: string | null;
+  /** Persönliches Postfach (und seine Ordner): gehört dieser Person. */
+  ownerUserId: string | null;
   classification: Classification;
+  /** Einstufung vom Elternobjekt geerbt, nicht selbst gesetzt. */
+  inherited: boolean;
+  /** Vorschlag nach dem Namen (nur Admins und Prüfer), wenn strenger als die jetzige Stufe. */
+  suggestion: Classification | null;
+  /** Lockerer eingestuft als das Elternobjekt: Hinweis. */
+  looserThanParent: boolean;
   missing: boolean;
   canRead: boolean;
   canWrite: boolean;
@@ -184,7 +192,41 @@ export interface CitySource {
   pendingAccessRequestedBy?: string | null;
   pendingAccessRequestedByLabel?: string | null;
   accessWithoutSecondPerson?: boolean;
+  /** Höchste Einstellung, die der Connector kennt (Nextcloud: Lesen + Entwürfe). */
+  maxAccessLevel: ActionLevel;
+  /** Mail: Zugangsart. */
+  mode: "master" | "app_password" | null;
+  /** Kontozuordnung (Mail), sonst null. */
+  accounts: SourceAccount[] | null;
   objects: CityObject[];
+  /** Nur in der Oberfläche: ausgeblendete persönliche Objekte anderer Personen (nur oberste Ebene gezählt). */
+  hiddenPersonal?: number;
+}
+
+export interface SourceAccount {
+  id: string;
+  /** null = gemeinsames Postfach. */
+  userId: string | null;
+  userLabel: string | null;
+  login: string;
+  origin: "auto" | "manual";
+  state: "active" | "removed";
+  hasSecret: boolean;
+  checkStatus: "unknown" | "ok" | "invalid" | "missing";
+}
+
+export interface MyAccount {
+  sourceId: string;
+  sourceName: string;
+  host: string | null;
+  mode: "master" | "app_password";
+  login: string | null;
+  removed: boolean;
+  suggestedLogin: string;
+  origin: "auto" | "manual" | null;
+  hasSecret: boolean;
+  checkStatus: "unknown" | "ok" | "invalid" | "missing";
+  secretSetAt: string | null;
 }
 
 export interface Connection {
@@ -260,6 +302,8 @@ export interface Grant {
   grantedAt: string;
   grantedByLabel: string | null;
   selfGranted: boolean;
+  /** Vom Elternobjekt geerbt, nicht selbst gesetzt. */
+  inherited?: boolean;
 }
 
 export interface City {

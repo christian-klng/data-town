@@ -1,6 +1,6 @@
 # data-town – Konzept
 
-Stand: 13.12.2026 · Status: Konzept vollständig, alle Grundsatzentscheidungen und die Einzelfragen zu M3 bestätigt
+Stand: 13.12.2026 · Status: Konzept vollständig, alle Grundsatzentscheidungen und die Einzelfragen zu M3 und M4 bestätigt
 
 ## 1. Zweck und Abgrenzung
 
@@ -89,11 +89,15 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
 
 | Quelle | Zugang | Hinweis |
 |---|---|---|
-| **Mailserver (IMAP)** | beides möglich, der Admin wählt beim Einrichten: A (zentraler Master-User, z.B. bei eigenem Dovecot) oder C (App-Passwort pro Mitarbeiter, z.B. bei gehostetem Mail) | IMAP kann nicht senden, dafür wäre SMTP nötig |
+| **Mailserver (IMAP)** | beides möglich, der Admin wählt beim Einrichten: A (zentraler Master-User, z.B. bei eigenem Dovecot) oder C (App-Passwort pro Mitarbeiter, z.B. bei gehostetem Mail) | IMAP kann nicht senden, dafür wäre SMTP nötig. Details siehe 8, „Mail und Nextcloud“ |
 | **Nextcloud** | B: technischer Nutzer, Ordner werden für ihn freigegeben | **Voraussetzung:** Der Kunde hat einen Nextcloud-Admin, der den technischen Nutzer anlegt. Sieht keine privaten Dateien der Mitarbeiter. |
 | **GitHub** | B: GitHub App, Repos einzeln ausgewählt. Installierbar in einer Organisation (empfohlen) oder in einem persönlichen Konto. | Rechte der App je nach Einstellung der Quelle (siehe 8). Für Pull Requests muss der Standard-Branch geschützt sein. |
 
-**Kontozuordnung:** Für jeden Mitarbeiter speichert die App, welches Konto er in welcher Quelle hat (Postfach, GitHub-Nutzer …). Die App schlägt das über die E-Mail-Adresse vor, der Admin bestätigt.
+**Kontozuordnung:** Für jeden Mitarbeiter speichert die App, welches Konto er in welcher Quelle hat (Postfach, GitHub-Nutzer …).
+- **Automatisch über die E-Mail-Adresse** (bestätigt am 13.12.2026, statt Vorschlag mit Bestätigung): Gibt es bei der Mail-Quelle ein Postfach mit der E-Mail-Adresse der Person als Login, ist die Zuordnung sofort aktiv. Geprüft wird das mit einer echten Anmeldung: bei A mit dem Master-User für dieses Postfach, bei C mit dem App-Passwort, das die Person hinterlegt.
+- Der Admin kann eine Zuordnung im Personen-Popup ändern (abweichender Login) oder entfernen. Jede Zuordnung, Änderung und Entfernung steht im Log.
+- IMAP kann keine Postfächer auflisten. Pro Person gibt es deshalb genau die Postfächer aus der Kontozuordnung, dazu die gemeinsamen, die der Admin anlegt.
+- In M4 nur für Mail. GitHub-Nutzer und Nextcloud-Konten folgen bei Bedarf.
 
 ## 6. Synchronisierung und Gesundheitsprüfung
 
@@ -106,6 +110,10 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
   - Zugang gültig?
   - Läuft ein Token oder Zertifikat bald ab?
   - Hat das technische Konto plötzlich **mehr** Rechte als vorgesehen?
+- **Mail und Nextcloud** (bestätigt am 13.12.2026, streng wie bei GitHub):
+  - 🔴: nicht erreichbar, Zugang ungültig, Zertifikat abgelaufen, technischer Nextcloud-Nutzer ist Admin, Schreibrecht auf freigegebenen Ordnern bei „Nur lesen“ (mehr Rechte als vorgesehen).
+  - 🟡: Zertifikat läuft in weniger als 14 Tagen ab; Entwürfe-Ordner bzw. KI-Ablage fehlt oder ist nicht beschreibbar (nur bei ✏️); Papierkorb fehlt (nur bei ⚡); bei C fehlende oder ungültige App-Passwörter (mit Anzahl).
+  - Bei Mail mit Master-User (A) lässt sich „mehr Rechte als vorgesehen“ nicht prüfen. Das steht als Hinweis im Zustand.
 
 ## 7. Einstufung
 
@@ -119,6 +127,13 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
 
 - **Vererbung:** Unterordner erben die Stufe des Ordners. Eine lockerere Ausnahme erzeugt eine Warnung.
 - **Vorschläge:** Die App schlägt anhand von Namen eine Stufe vor. Entscheiden muss ein Admin.
+- **Vererbung und Vorschläge im Detail** (bestätigt am 13.12.2026):
+  - Ein Unterordner erbt die Stufe seines Elternordners, bis ein Admin ihn selbst einstuft. Er kann auch wieder auf „erben“ zurückgesetzt werden.
+  - **Neue Unterordner erben immer sofort**, auch bei heiklen Namen. So ist nicht jeder neue Mailordner gesperrt.
+  - Passt der Name auf eine Liste heikler Begriffe (Gehalt, Lohn, Bewerbung, Kranken, Arzt, Gesundheit, Personal, Privat, Vertraulich, Betriebsrat, Kündigung, Abmahnung), schlägt die App 🔴 vor und gibt einen Hinweis. Namen wie Kunden, Kontakte, Bewerber schlagen 🟡 vor. Der Ordner bleibt bis zur Entscheidung mit der geerbten Stufe sichtbar.
+  - Vorschläge stehen in der Einstufung mit „Übernehmen“. Entscheiden muss ein Admin.
+  - Lockerer als der Elternordner geht, erzeugt aber eine Warnung.
+  - Ein oberstes Objekt ohne eigene Stufe ist ⬜. Ausnahme: Ein persönliches Postfach bekommt beim Anlegen 🟡.
 - **Die Einstufung regelt nur das Lesen.** Für das Schreiben gelten die Schreibziele (siehe 8).
 - **Genau eine Stufe pro Objekt** (bestätigt am 13.12.2026). Es gibt keine weitere Stufe „vertraulich“ und keine Mehrfach-Klassen. Normale Firmendaten wie Verträge oder Belege sind ⚪, was die KI nie sehen darf, ist 🔴.
 - **Farben in der Oberfläche:** 🟢 Grün, ⚪ Grau, 🟡 Gelb, 🔴 Rot, ⬜ grau umrandet mit Hinweis. Rot bedeutet überall „für die KI unsichtbar“. Objekte mit 🔴 erscheinen sichtbar, aber ausgegraut.
@@ -134,8 +149,8 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
 
 | Quelle | 👁 Lesen | ✏️ Entwurf | ⚡ Ausführen (standardmäßig gesperrt) |
 |---|---|---|---|
-| Mail | Ordner auflisten, Mails suchen, Mail lesen, Anhang lesen | Entwurf speichern, markieren, verschieben | Senden (braucht SMTP), Löschen |
-| Nextcloud | Ordner auflisten, Dateien suchen, Datei lesen | Datei in KI-Ablage schreiben | Überschreiben, Löschen, Freigabelink erstellen |
+| Mail | Ordner auflisten, Mails suchen, Mail lesen, Anhang lesen | Entwurf speichern, markieren, verschieben | Löschen (in den Papierkorb); später Senden (braucht SMTP) |
+| Nextcloud | Ordner auflisten, Dateien suchen, Datei lesen | Datei in KI-Ablage schreiben | später: Überschreiben, Löschen, Freigabelink erstellen |
 | GitHub | Repos auflisten, Code lesen, Issues/PRs lesen | Issue anlegen, kommentieren, Branch + Entwurfs-PR anlegen, auf Branches außer dem Standard-Branch pushen, Issues/PRs bearbeiten, schließen und wieder öffnen | PR mergen, auf den Standard-Branch pushen, Branch löschen, Kommentar löschen |
 
 **Mitarbeiter-Ebene: Rechte pro Person auf Objekte** (bestätigt am 13.12.2026, ⚡ ergänzt am 13.12.2026):
@@ -151,8 +166,8 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
 - Nicht erlaubte Aktionen werden der KI **gar nicht angeboten**.
 
 **Schreibziele:** Geschrieben wird nur an feste Orte:
-- Mail: Entwürfe-Ordner
-- Nextcloud: Ordner „KI-Ablage“
+- Mail: Entwürfe-Ordner des Postfachs (neue Inhalte). Markieren, Verschieben und Löschen wirken auf Mails in Ordnern mit ✏️ bzw. ⚡.
+- Nextcloud: Ordner „KI-Ablage“, darin ein Unterordner pro Person
 - GitHub: das Repo selbst, wenn es freigegeben (🟢 ⚪ 🟡), nicht verschwunden und nicht archiviert ist. Pull Requests nur, wenn der Standard-Branch geschützt ist.
 
 **✏️ und ⚡ bei GitHub** (bestätigt am 13.12.2026):
@@ -177,6 +192,24 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
 - Der MCP eines Mitarbeiters sieht nur dessen **eigenes Postfach**.
 - Gemeinsame Postfächer (info@, rechnung@) gibt der Admin gezielt frei.
 - Fremde persönliche Postfächer sind nie freigebbar.
+
+**Mail und Nextcloud** (bestätigt am 13.12.2026):
+- **Mail, Zugang:** In M4 kommen beide Zugangsarten. Beim Einrichten fragt die App Server, Port, Verschlüsselung (TLS oder STARTTLS), Zugangsart und die Einstellung der Quelle ab.
+  - **A – Master-User:** Name und Passwort des Master-Users. Anmeldung standardmäßig per `AUTHENTICATE PLAIN` mit dem Postfach als authzid (RFC 4616), wahlweise in der Dovecot-Form „postfach*master“.
+  - **C – App-Passwort pro Person:** Jede Person hinterlegt ihr App-Passwort selbst unter „Mein Konto“, verschlüsselt im Tresor. Der Admin kann es widerrufen. Gemeinsame Postfächer legt der Admin mit Login und Passwort an.
+- **Mail, Objekte:** Das Postfach ist das oberste Objekt, seine Ordner sind Kinder. Rechte und Einstufung gelten nach unten (siehe 7 und „Verschachtelt“).
+  - **Persönliches Postfach:** entsteht über die Kontozuordnung, gehört der Person und bekommt beim Anlegen 🟡. Rechte darauf kann nur die Inhaberin bekommen, der Admin schaltet sie. Ausnahmen für einzelne Ordner (z.B. „Privat“ → 🔴) setzt der Admin im Personen-Popup. Im Quellen-Popup und in der Einstufung stehen persönliche Postfächer nur als Anzahl.
+  - **Gemeinsames Postfach** (info@, rechnung@): legt der Admin mit Login an, bei C mit Passwort. Es wird eingestuft wie jedes Objekt und an beliebige Personen vergeben.
+- **Mail, Aktionen:**
+  - 👁 Postfächer und Ordner auflisten, Mails suchen, Mail lesen, Anhang lesen. Anhänge in Text-Formaten kommen als Text, sonst nur Name, Typ und Größe. „Anhang lesen“ ist nicht Teil von „Nur lesen“.
+  - ✏️ Entwurf speichern (neu oder als Antwort), nur im Entwürfe-Ordner des Postfachs und mit Fußzeile „Über Data Town erstellt für …“. Markieren (gelesen, Fahne). Verschieben nur zwischen Ordnern mit ✏️, nie in oder aus 🔴.
+  - ⚡ Löschen: verschiebt die Mail in den Papierkorb des Postfachs. Freischalten wie bei GitHub mit zweiter Person.
+  - **Senden gibt es nicht**, IMAP kann es nicht. Es kommt später über SMTP.
+- **Nextcloud:**
+  - **Zugang:** technischer Nutzer mit App-Passwort, über WebDAV.
+  - **Objekte:** die Ordner, die für ihn freigegeben sind, mit Unterordnern als Baum, bis 3 Ebenen tief.
+  - **KI-Ablage:** ein Ordner „KI-Ablage“ im Bereich des technischen Nutzers, den data-town bei Bedarf anlegt. Geschrieben wird nach „KI-Ablage/‹Person›/“, nie überschreibend: Bei gleichem Namen bekommt die Datei „(2)“. Wer die Dateien sieht, regelt der Nextcloud-Admin über Freigaben. In data-town ist die KI-Ablage ein eigenes Objekt; ✏️ darauf erlaubt das Schreiben.
+  - **Aktionen:** 👁 Ordner auflisten, Dateien suchen, Datei lesen. ✏️ Datei in KI-Ablage schreiben. ⚡ (Überschreiben, Löschen, Freigabelink) kommt nicht in M4, die Quelle geht höchstens bis „Lesen + Entwürfe“.
 
 **MCP-Ebene** (bestätigt am 13.12.2026):
 - Ein MCP darf weniger als die Person, nie mehr. Er schränkt auf zwei Arten ein:
@@ -495,4 +528,4 @@ Grundlage ist das UI-Konzept „Datenstadt“ (Konzept 6). Datenquellen erschein
 
 ## 16. Offene Punkte
 
-Keine. Die Einzelfragen zu M3 sind am 13.12.2026 bestätigt: ✏️ und ⚡ bei GitHub und die MCP-Ebene (siehe 8), die Sperrregeln (siehe 9), der Not-Aus (siehe 11). Die Reihenfolge der Umsetzung steht in [UMSETZUNG.md](UMSETZUNG.md).
+Keine. Die Einzelfragen zu M4 sind am 13.12.2026 bestätigt: Zugangsarten und Kontozuordnung (siehe 5), Mail- und Nextcloud-Objekte, Aktionen und Schreibziele (siehe 8, „Mail und Nextcloud“), Vererbung und Vorschläge (siehe 7), Gesundheitsampel (siehe 6). Die Einzelfragen zu M3 sind am 13.12.2026 bestätigt: ✏️ und ⚡ bei GitHub und die MCP-Ebene (siehe 8), die Sperrregeln (siehe 9), der Not-Aus (siehe 11). Die Reihenfolge der Umsetzung steht in [UMSETZUNG.md](UMSETZUNG.md).

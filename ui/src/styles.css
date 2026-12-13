@@ -624,6 +624,7 @@ button {
 }
 
 .dt-area-name span.text {
+  min-width: 4.5em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -702,6 +703,106 @@ button {
 .dt-dot-button:disabled {
   cursor: default;
   background: transparent;
+}
+
+/* Geerbte Einstufung: Punkt mit gestricheltem Ring. */
+.dt-dot-inherited {
+  padding: 2px;
+  border: 1px dashed var(--dt-faint);
+  border-radius: 50%;
+}
+
+/* Baum: Einrückung für Ordner unter Postfach oder Ordner. */
+.dt-area-row.child .dt-area-name {
+  padding-left: calc(var(--depth) * 16px);
+}
+
+.dt-area-row.child .dt-area-name::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin-right: -4px;
+  border-left: 1px solid var(--dt-border);
+  border-bottom: 1px solid var(--dt-border);
+  flex-shrink: 0;
+  transform: translateY(-3px);
+}
+
+.dt-tag {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--dt-muted);
+  white-space: nowrap;
+}
+
+.dt-tag.warn {
+  color: #b7791f;
+}
+
+.dt-suggest {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border: 1px solid #f5c2c2;
+  border-radius: 10px;
+  background: #fdf3f3;
+  color: #b42318;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dt-suggest:disabled {
+  cursor: default;
+}
+
+.dt-toggle.inherited[aria-pressed="true"] {
+  background: var(--dt-accent-soft-2);
+  border-color: var(--dt-accent-soft-2);
+  color: var(--dt-accent);
+}
+
+.dt-reset {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dt-faint);
+  cursor: pointer;
+}
+
+.dt-reset:hover:not(:disabled) {
+  color: var(--dt-accent);
+}
+
+.dt-accounts {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.dt-account-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  border-bottom: 1px solid var(--dt-divider-2);
+}
+
+.dt-account-row .who {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Personen-Popup */

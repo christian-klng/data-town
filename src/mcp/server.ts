@@ -9,10 +9,12 @@ import {
   LEVEL_LABELS,
   RELEASABLE,
   UserFacingError,
+  type ActionLevel,
   type ConnectorDocument,
   type Document,
   type SourceKind,
   type SourceObject,
+  type ToolDefinition,
 } from "../connectors/types.js";
 import type { GrantInfo } from "../oauth/oauth.js";
 import { activeStops, STOP_MESSAGE } from "../safety/emergency.js";
@@ -27,7 +29,7 @@ import {
 import {
   connectorContext,
   errorMessage,
-  findObjectByName,
+  findObjectCandidates,
   sourceInfo,
   type SourceDeps,
 } from "../sources/sources.js";
@@ -140,11 +142,38 @@ async function runTool(
     return errorResult(hours.message);
   }
 
-  // 4. Objekt prüfen, bevor die Quelle überhaupt gefragt wird.
-  let targets: { object: SourceObject } | { objects: SourceObject[] };
-  if (tool.objectParam) {
-    const name = String(args[tool.objectParam] ?? "");
-    const object = await findObjectByName(deps.sql, connector.kind, name);
+  // 4. Objekt prüfen, bevor die Quelle überhaupt gefragt wird. Weitere Objekte (z.B. Zielordner) ebenso.
+  const extras: Record<string, SourceObject> = {};
+  for (const extra of tool.alsoRequires ?? []) {
+    const value = args[extra.param];
+    if (value === undefined || value === null || value === "") continue;
+    const name = String(value);
+    const object = await resolveObject(deps, rights, connector.kind, tool, name);
+    const cell = object ? cellFor(rights, object.id, extra.level) : null;
+    if (!object || !cell || !cell.allowed) {
+      const visible = object && cellFor(rights, object.id, "read")?.allowed;
+      await log("blocked", {
+        object: name,
+        ...(object ? { objectId: object.id, classification: object.classification } : {}),
+        reason: !visible ? "object_unknown" : "level_not_granted",
+        param: extra.param,
+        results: 0,
+      });
+      if (cell?.blockedBy === "not_aus") return errorResult(STOP_MESSAGE);
+      return errorResult(
+        visible
+          ? `Für ${object!.name} fehlt das Recht ${LEVEL_LABELS[extra.level]} (${cell?.reason ?? "nicht vergeben"}).`
+          : `Nicht gefunden: ${name}. Die freigegebenen Objekte zeigt das Werkzeug zum Auflisten.`,
+      );
+    }
+    extras[extra.param] = object;
+  }
+  let targets: { object: SourceObject; extra?: Record<string, SourceObject> } | { objects: SourceObject[] };
+  if (tool.objectParam || tool.fixedObjectKind) {
+    const name = tool.objectParam ? String(args[tool.objectParam] ?? "") : (tool.fixedObjectKind ?? "");
+    const object = tool.objectParam
+      ? await resolveObject(deps, rights, connector.kind, tool, name)
+      : fixedObject(rights, connector.kind, tool.fixedObjectKind!, action.level);
     const read = object ? cellFor(rights, object.id, "read") : null;
     if (!object || !read || (!read.allowed && read.blockedBy !== "not_aus")) {
       const released = object && !object.missingSince && RELEASABLE.includes(object.classification);
@@ -161,7 +190,11 @@ async function runTool(
         results: 0,
       });
       // Für die KI identisch, ob es das Objekt nicht gibt, ob es gesperrt oder nicht gegeben ist: 🔴 bleibt unsichtbar.
-      return errorResult(`Nicht gefunden: ${name}. Die freigegebenen Objekte zeigt das Werkzeug zum Auflisten.`);
+      return errorResult(
+        tool.fixedObjectKind
+          ? "Für diesen Zugang gibt es kein freigegebenes Schreibziel."
+          : `Nicht gefunden: ${name}. Die freigegebenen Objekte zeigt das Werkzeug zum Auflisten.`,
+      );
     }
     if (!read.allowed) {
       await log("blocked", { object: object.name, objectId: object.id, reason: "emergency_stop", stopScope: "source", results: 0 });
@@ -178,7 +211,7 @@ async function runTool(
         );
       }
     }
-    targets = { object };
+    targets = { object, extra: extras };
   } else {
     targets = { objects: readableObjects(rights, connector.kind) };
   }
@@ -213,12 +246,15 @@ async function runTool(
       currentSource = sourceId;
       const source = await sourceInfo(deps.sql, sourceId);
       if (!source) continue;
+      const readable = new Set(rights.objects.filter((entry) => entry.read.allowed).map((entry) => entry.object.id));
+      const all = await deps.sql<{ id: string; name: string }[]>`select id, name from source_objects where source_id = ${sourceId}`;
       const ctx = {
         ...connectorContext(deps, source),
         actor: { label: userLabel(call.user), mcp: call.mcp.name },
         maxRecords: rules.maxRecords,
+        knownObjects: all.map((row) => ({ name: row.name, readable: readable.has(row.id) })),
       };
-      const raw = await tool.run(ctx, args, "object" in targets ? { object: objects[0]! } : { objects });
+      const raw = await tool.run(ctx, args, "object" in targets ? { object: objects[0]!, extra: targets.extra } : { objects });
       documents.push(...toDocuments(source.name, source.kind, objects, raw));
     }
   } catch (error) {
@@ -259,6 +295,37 @@ async function runTool(
     content.push({ type: "text", text: `Gekürzt auf ${rules.maxRecords} von ${total} Einträgen (Regel: höchstens ${rules.maxRecords} pro Abfrage).` });
   }
   return { content };
+}
+
+/**
+ * Objekt zu einem Namen aus den Eingaben. Bei "path" das tiefste bekannte Objekt über dem Pfad. Unter mehreren
+ * gleichnamigen (z.B. zwei Quellen derselben Art) zählt das erste, das die Person lesen darf.
+ */
+async function resolveObject(
+  deps: SourceDeps,
+  rights: EffectiveRights,
+  kind: SourceKind,
+  tool: ToolDefinition,
+  name: string,
+): Promise<SourceObject | null> {
+  const clean = name.trim().replace(/^\/+|\/+$/g, "");
+  const names = [clean];
+  if (tool.objectMatch === "path") {
+    const parts = clean.split("/").filter(Boolean);
+    for (let length = parts.length - 1; length > 0; length -= 1) names.push(parts.slice(0, length).join("/"));
+  }
+  const candidates = await findObjectCandidates(deps.sql, kind, names);
+  if (candidates.length === 0) return null;
+  // Der genaueste Name gewinnt, damit ein 🔴-Unterordner nicht über sein Elternobjekt erreichbar ist.
+  const best = candidates[0]!.name.toLowerCase();
+  const sameName = candidates.filter((candidate) => candidate.name.toLowerCase() === best);
+  return sameName.find((candidate) => cellFor(rights, candidate.id, "read")?.allowed) ?? sameName[0]!;
+}
+
+/** Festes Objekt einer Art (z.B. die KI-Ablage): das erste, auf dem die Stufe geht, sonst das erste lesbare. */
+function fixedObject(rights: EffectiveRights, kind: SourceKind, objectKind: string, level: ActionLevel): SourceObject | null {
+  const entries = rights.objects.filter((entry) => entry.sourceKind === kind && entry.object.kind === objectKind);
+  return (entries.find((entry) => entry[level].allowed) ?? entries.find((entry) => entry.read.allowed) ?? entries[0])?.object ?? null;
 }
 
 /** Schritt 5: Nur Dokumente aus freigegebenen Objekten, ergänzt um Quelle, Objekt und Einstufung. */
@@ -312,7 +379,7 @@ function errorResult(text: string): CallToolResult {
 }
 
 /** Parameter, die Inhalte tragen (Text eines Issues, Dateien, Commit-Nachricht): im Log nur ihre Länge. */
-const CONTENT_PARAMS = new Set(["title", "body", "message", "files", "content"]);
+const CONTENT_PARAMS = new Set(["title", "body", "message", "files", "content", "subject", "to", "cc", "text"]);
 
 /** Parameter fürs Log: kurz, ohne Inhalte und ohne verschachtelte Werte. */
 function loggableParams(args: Record<string, unknown>): Record<string, unknown> {

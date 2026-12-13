@@ -1,4 +1,4 @@
-import { IconBrandGithub, IconDatabase, IconPlus } from "@tabler/icons-react";
+import { IconBrandGithub, IconCloud, IconDatabase, IconMail, IconPlus } from "@tabler/icons-react";
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { CitySource, Resident } from "../api";
 import { cityLayout, frameOf, HOUSE_D, HOUSE_W, officeHeight, projector, type Footprint, type P3 } from "./geometry";
@@ -19,6 +19,8 @@ export type Access = "none" | "read" | "write";
 
 export function sourceIcon(kind: string, size: number, stroke = 1.9): ReactNode {
   if (kind === "github") return <IconBrandGithub size={size} stroke={stroke} />;
+  if (kind === "imap") return <IconMail size={size} stroke={stroke} />;
+  if (kind === "nextcloud") return <IconCloud size={size} stroke={stroke} />;
   return <IconDatabase size={size} stroke={stroke} />;
 }
 
