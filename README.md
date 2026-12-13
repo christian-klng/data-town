@@ -138,13 +138,16 @@ GitHub Actions prüft, dass Tag und `package.json` übereinstimmen, testet, baut
 5. **Einrichten:** Im Log des Dienstes `web` steht `Einrichtungscode: XXXX-XXXX-XXXX`. Die Adresse der Instanz öffnen und dem Assistenten folgen:
    1. Code eingeben,
    2. ersten Admin anlegen (Name, E-Mail-Adresse, Passwort),
-   3. zweiten Faktor mit einer Authenticator-App einrichten und die Wiederherstellungscodes sichern.
+   3. zweiten Faktor mit einer Authenticator-App einrichten und die Wiederherstellungscodes sichern,
+   4. freiwillig den E-Mail-Versand über den Mailserver der Firma eintragen (geht auch später unter „Regeln“).
 
-   Weitere Nutzer legt der Admin unter „Nutzer“ an und gibt ihnen den Einladungslink weiter.
+   Weitere Nutzer legt der Admin unter „Nutzer“ an und gibt ihnen den Einladungslink weiter, mit eingerichtetem E-Mail-Versand auch per E-Mail.
 
    Der Code gilt, bis die Einrichtung abgeschlossen ist. Nach 10 Fehlversuchen ist die Eingabe 15 Minuten gesperrt.
 
 **Update:** `DATA_TOWN_VERSION` erhöhen und neu deployen.
+
+**Update von 0.5.0 auf 0.6.0:** Die Migrationen 0007 und 0008 legen Mail- und Nextcloud-Quellen, Kontozuordnung, Alarmregeln, Benachrichtigungen und Aufgaben an, `/health` meldet danach Schema-Version 8. Die vier Alarmregeln sind ab dem Update an; „Mehrere fehlgeschlagene Logins“ sperrt die MCPs der Person automatisch (5 Fehlversuche in 15 Minuten). Damit Alarme ankommen, unter „Regeln“ → „Benachrichtigungen“ den Mailserver der Firma eintragen und eine Test-Mail schicken; der Server muss dafür den SMTP-Server erreichen (meist Port 587 oder 465). Ohne E-Mail-Versand zeigt die Seite einen gelben Hinweis. SMS über seven.io ist freiwillig.
 
 **Update von 0.4.0 auf 0.5.0:** Die Migration 0006 legt die Einstellung pro Quelle, Sperrregeln und Not-Aus an, `/health` meldet danach Schema-Version 6. Bestehende Quellen bleiben bei „Nur lesen“. Damit ein MCP bei GitHub schreiben kann (✏️ Issues, Kommentare, Entwurfs-PRs, ⚡ Mergen), braucht die GitHub App mehr Rechte: Der Link „Rechte bei GitHub anpassen“ im Quellen-Popup führt zu den Einstellungen der App, danach muss die Installation die neuen Rechte bestätigen. Der Standard-Branch eines Repos muss geschützt sein, sonst legt Data Town dort keine Branches an.
 
