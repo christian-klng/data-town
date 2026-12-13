@@ -146,4 +146,6 @@ GitHub Actions prüft, dass Tag und `package.json` übereinstimmen, testet, baut
 
 **Update:** `DATA_TOWN_VERSION` erhöhen und neu deployen.
 
+**Update von 0.3.0 auf 0.4.0:** Die Migrationen 0004 und 0005 legen Quellen, MCPs, OAuth und Rechte an, `/health` meldet danach Schema-Version 5. Für Claude und ChatGPT braucht die Instanz HTTPS. Am besten zusätzlich `PUBLIC_URL` auf die Domain setzen (z.B. `https://data-town.firma.de`), damit die OAuth-Adressen fest sind.
+
 **Update von 0.2.0 auf 0.3.0:** Der Login über einen externen Dienst entfällt. Die Einrichtung beginnt deshalb neu, mit einem neuen Einrichtungscode im Log.
