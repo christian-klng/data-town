@@ -29,9 +29,9 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
   - `v0.1.0` erschien noch unter dem alten Namen `access-one`. Ab `v0.1.1` heißt das Image `ghcr.io/christian-klng/data-town`.
 - **Auf Coolify:** Test-Instanz mit 0.1.1 läuft, `/health` meldet `ok` (Datenbank, Worker, pgvector). Erreichbar vorerst nur per HTTP unter einer sslip.io-Testadresse.
 - **Update auf Coolify:** am 12.12.2026 von 0.1.1 auf 0.2.0 erfolgreich (siehe M1).
+- **HTTPS mit eigener Domain:** seit 13.12.2026 unter `https://my.ai-up.town`, Zertifikat von Let's Encrypt über Coolify. HTTP leitet auf HTTPS um.
 - **Noch offen:**
-  - GitHub-Test-Organisation (vor M2),
-  - HTTPS mit eigener Domain (vor M2, weil OAuth für MCP HTTPS verlangt; für Kundeninstanzen ohnehin Pflicht, weil Passwörter über das Netz gehen).
+  - GitHub-Test-Organisation (vor dem Test von M2).
 
 ## M1 – Login und Grundgerüst (M)
 
@@ -44,7 +44,7 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
 
 **Kurswechsel am 12.12.2026:** Zuerst lief der Login über einen externen Login-Dienst (OIDC, Version 0.2.0, lokal mit Authentik getestet). Auf deinen Wunsch hat die App jetzt nur noch eigene Konten, ohne externen Dienst. Die Migration 0003 baut bestehende Instanzen um: Die Einrichtung beginnt neu, Nutzer mit E-Mail-Adresse bleiben erhalten (ohne Passwort).
 
-**Stand 12.12.2026: umgesetzt, lokal getestet und als 0.3.0 auf Coolify ausgerollt. Die Einrichtung dort steht noch aus.**
+**Stand 13.12.2026: umgesetzt, lokal getestet und auf Coolify ausgerollt. Die Einrichtung dort ist abgeschlossen.**
 - **Erledigt:**
   - Einrichtungsassistent: Einrichtungscode aus dem Log, erster Admin mit Passwort, zweiter Faktor, Wiederherstellungscodes,
   - Admins legen Nutzer an und geben einen Einladungslink weiter (7 Tage gültig, einmal nutzbar),
@@ -63,9 +63,11 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
 - **Lokal geprüft:**
   - 50 automatische Tests, darunter der ganze Ablauf über die Schnittstellen, die TOTP-Werte aus dem Standard (RFC 6238) und der Umbau einer 0.2.0-Datenbank,
   - Durchlauf im Browser: Einrichtung, Nutzer anlegen, Einladung annehmen, Login als Mitarbeiter, Login als Admin mit zweitem Faktor, Protokoll.
-- **Auf Coolify:** Release 0.3.0 läuft (CI und Release grün, Image für amd64 und arm64). Das Update von 0.2.0 hat die Migration 0003 eingespielt, `/health` meldet `ok` mit Version 0.3.0 und Schema-Version 3.
+- **Auf Coolify:**
+  - Release 0.3.0 lief (CI und Release grün, Image für amd64 und arm64). Das Update von 0.2.0 hat die Migration 0003 eingespielt, `/health` meldete `ok` mit Version 0.3.0 und Schema-Version 3.
+  - Am 13.12.2026 mit 0.4.0 über HTTPS eingerichtet: Einrichtungscode, erster Admin mit zweitem Faktor, Login (siehe M2).
 - **Noch offen:**
-  - Einrichtung auf der Coolify-Instanz (erster Admin mit zweitem Faktor, dann ein Nutzer per Einladung), am besten mit HTTPS,
+  - ein Nutzer per Einladung auf der Coolify-Instanz,
   - Wechsel des Hauptschlüssels (das Format ist dafür vorbereitet, die Funktion kommt später),
   - Einladungen und Passwort-Reset per E-Mail, sobald die App E-Mails verschicken kann.
 
@@ -83,7 +85,7 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
 
 **Warum hier:** Der OAuth-Server für MCP ist das größte technische Risiko, weil sich jeder KI-Client etwas anders verhält. Das Grund-Log kommt sofort, weil ab jetzt echte Daten fließen.
 
-**Stand 13.12.2026: Backend und Oberfläche umgesetzt und lokal getestet. Es fehlt der Test mit echtem GitHub, Claude und ChatGPT.**
+**Stand 13.12.2026: Backend und Oberfläche umgesetzt, lokal getestet und als 0.4.0 auf Coolify ausgerollt. Es fehlt der Test mit echtem GitHub, Claude und ChatGPT.**
 - **Erledigt (Backend):**
   - Connector-Schnittstelle mit Aktionskatalog (👁 ✏️ ⚡), einheitlichem Dokument-Format und optionalem „Änderungen seit …“,
   - Zugangs-Modul: Zugangsdaten verschlüsselt im Tresor, kurzlebige Tokens werden erneuert, Zugangsfehler setzen die Quelle auf 🔴,
@@ -107,9 +109,13 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
   - Zustimmung beim Verbinden `/oauth/freigabe` und Fehlerseite `/oauth/fehler` als Karte. Nach der Anmeldung geht es zur aufgerufenen Seite zurück,
   - Schnittstelle `/api/city` liefert die Stadt in einer Antwort, für Mitarbeiter gefiltert.
 - **Lokal geprüft:** 71 automatische Tests, die Oberfläche im Browser mit Demo-Daten in allen drei Rollen. Darunter ein Durchlauf über echtes HTTP mit einem MCP-Client aus dem offiziellen SDK gegen eine nachgebaute GitHub-API: Selbst-Registrierung, Anmeldung, Zustimmung, Lesen, gesperrte Repos, Log.
+- **Auf Coolify:** am 13.12.2026 Update von 0.3.0 auf 0.4.0 (CI und Release grün, Image für amd64 und arm64).
+  - Unter `https://my.ai-up.town` mit `PUBLIC_URL`. Die Migrationen 0004 und 0005 sind eingespielt, `/health` meldet `ok` mit Version 0.4.0 und Schema-Version 5.
+  - Die OAuth-Metadaten nennen durchgehend die Domain.
+  - Die Einrichtung ist abgeschlossen. Die Stadt zeigt das Haus des ersten Admins und das gestrichelte Gebäude „Quelle anbinden“.
 - **Noch offen:**
-  - GitHub-Test-Organisation und App,
-  - HTTPS mit eigener Domain, dann der Test mit Claude und ChatGPT.
+  - GitHub-Test-Organisation, dann die GitHub App über „Quelle anbinden“ anlegen und installieren,
+  - Repos einstufen, Rechte geben, MCP anlegen, dann der Test mit Claude und ChatGPT.
 
 ## M3 – Rechtemodell vollständig (M)
 
