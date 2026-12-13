@@ -146,6 +146,8 @@ GitHub Actions prüft, dass Tag und `package.json` übereinstimmen, testet, baut
 
 **Update:** `DATA_TOWN_VERSION` erhöhen und neu deployen.
 
+**Update von 0.4.0 auf 0.5.0:** Die Migration 0006 legt die Einstellung pro Quelle, Sperrregeln und Not-Aus an, `/health` meldet danach Schema-Version 6. Bestehende Quellen bleiben bei „Nur lesen“. Damit ein MCP bei GitHub schreiben kann (✏️ Issues, Kommentare, Entwurfs-PRs, ⚡ Mergen), braucht die GitHub App mehr Rechte: Der Link „Rechte bei GitHub anpassen“ im Quellen-Popup führt zu den Einstellungen der App, danach muss die Installation die neuen Rechte bestätigen. Der Standard-Branch eines Repos muss geschützt sein, sonst legt Data Town dort keine Branches an.
+
 **Update von 0.3.0 auf 0.4.0:** Die Migrationen 0004 und 0005 legen Quellen, MCPs, OAuth und Rechte an, `/health` meldet danach Schema-Version 5. Für Claude und ChatGPT braucht die Instanz HTTPS. Am besten zusätzlich `PUBLIC_URL` auf die Domain setzen (z.B. `https://data-town.firma.de`), damit die OAuth-Adressen fest sind.
 
 **Update von 0.2.0 auf 0.3.0:** Der Login über einen externen Dienst entfällt. Die Einrichtung beginnt deshalb neu, mit einem neuen Einrichtungscode im Log.
