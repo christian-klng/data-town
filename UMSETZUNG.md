@@ -85,7 +85,7 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
 
 **Warum hier:** Der OAuth-Server für MCP ist das größte technische Risiko, weil sich jeder KI-Client etwas anders verhält. Das Grund-Log kommt sofort, weil ab jetzt echte Daten fließen.
 
-**Stand 13.12.2026: Backend und Oberfläche umgesetzt, lokal getestet und als 0.4.0 auf Coolify ausgerollt. Es fehlt der Test mit echtem GitHub, Claude und ChatGPT.**
+**Stand 13.12.2026: abgeschlossen. Umgesetzt, lokal getestet, als 0.4.0 auf Coolify ausgerollt und mit echtem GitHub und Claude getestet. ChatGPT und ein 🔴-Repo sind noch nicht getestet, das reicht vorerst.**
 - **Erledigt (Backend):**
   - Connector-Schnittstelle mit Aktionskatalog (👁 ✏️ ⚡), einheitlichem Dokument-Format und optionalem „Änderungen seit …“,
   - Zugangs-Modul: Zugangsdaten verschlüsselt im Tresor, kurzlebige Tokens werden erneuert, Zugangsfehler setzen die Quelle auf 🔴,
@@ -113,9 +113,18 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
   - Unter `https://my.ai-up.town` mit `PUBLIC_URL`. Die Migrationen 0004 und 0005 sind eingespielt, `/health` meldet `ok` mit Version 0.4.0 und Schema-Version 5.
   - Die OAuth-Metadaten nennen durchgehend die Domain.
   - Die Einrichtung ist abgeschlossen. Die Stadt zeigt das Haus des ersten Admins und das gestrichelte Gebäude „Quelle anbinden“.
-- **Noch offen:**
-  - GitHub-Test-Organisation, dann die GitHub App über „Quelle anbinden“ anlegen und installieren,
-  - Repos einstufen, Rechte geben, MCP anlegen, dann der Test mit Claude und ChatGPT.
+- **Test mit echtem GitHub und Claude** am 13.12.2026 auf `https://my.ai-up.town`:
+  - GitHub App über „Quelle anbinden“ per Manifest angelegt und für das Konto `christian-klng` installiert, Repos synchronisiert,
+  - zwei Repos eingestuft (🟢) und dem ersten Admin zum Lesen gegeben (als „selbst vergeben“ markiert, weil es keinen weiteren Admin gibt),
+  - MCP mit Vorlage „Nur lesen“ angelegt, ohne zweite Person aktiv und markiert,
+  - Claude als eigenen Connector verbunden: Selbst-Registrierung, Anmeldung und Zustimmung über den eigenen OAuth-Server. Die Verbindung erscheint im MCP-Reiter,
+  - `github_list_repos` zeigt genau die beiden freigegebenen Repos, `github_list_files` liest den Inhalt eines bei GitHub privaten Repos, `github_list_issues` funktioniert,
+  - ein nicht freigegebenes Repo wird mit „Nicht gefunden“ blockiert, ohne GitHub zu fragen.
+- **Erkenntnis aus dem Test:** Beim Schalter 👁 sind „verfügbar, aber aus“ (weiß) und „eingeschaltet“ (indigo) leicht zu verwechseln. Beim ersten Versuch war deshalb kein Recht gesetzt. Den Unterschied machen wir später deutlicher.
+- **Noch offen (für später):**
+  - Test mit ChatGPT,
+  - Test mit einem 🔴 gesperrten Repo auf der echten Instanz (lokal automatisch getestet),
+  - Schalter 👁 deutlicher machen (siehe oben).
 
 ## M3 – Rechtemodell vollständig (M)
 
