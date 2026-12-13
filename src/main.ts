@@ -75,7 +75,7 @@ async function main(): Promise<void> {
       await ensureSetupCode(sql, logger);
       stopRole = () => app.close();
     } else {
-      const worker = await startWorker({ sql, config, logger });
+      const worker = await startWorker({ sql, config, logger, vault });
       stopRole = () => worker.stop();
     }
   } catch (error) {

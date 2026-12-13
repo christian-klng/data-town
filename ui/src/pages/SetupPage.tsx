@@ -69,7 +69,7 @@ export function SetupPage({ version }: { version: string }) {
         <Paper withBorder shadow="sm" p="xl">
           <Stack>
             <div>
-              <Title order={2}>data-town einrichten</Title>
+              <Title order={2}>Data Town einrichten</Title>
               <Text c="dimmed" size="sm">
                 Version {version}
               </Text>
@@ -100,7 +100,7 @@ export function SetupPage({ version }: { version: string }) {
                 <form onSubmit={submitAdmin}>
                   <Stack mt="md">
                     <Text size="sm">
-                      Legen Sie Ihr eigenes Konto an. Es wird der erste Admin von data-town. Weitere Nutzer legen Sie
+                      Legen Sie Ihr eigenes Konto an. Es wird der erste Admin von Data Town. Weitere Nutzer legen Sie
                       danach in der App an.
                     </Text>
                     <TextInput

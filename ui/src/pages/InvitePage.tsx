@@ -46,7 +46,7 @@ export function InvitePage({ token }: { token: string }) {
     <Center mih="100vh" p="md">
       <Paper withBorder shadow="sm" p="xl" w={460}>
         <Stack>
-          <Title order={2}>data-town</Title>
+          <Title order={2}>Data Town</Title>
           {!info && !error && <Loader />}
           {!info && error && <Alert color="red">{error}</Alert>}
           {info && done && (

@@ -26,14 +26,14 @@ describe("GET /health", () => {
     expect(response.json()).toMatchObject({
       status: "degraded",
       version: "1.2.3-test",
-      database: { ok: true, schemaVersion: 3 },
+      database: { ok: true, schemaVersion: 5 },
       worker: { ok: false, lastSeen: null },
       pgvector: true,
     });
   });
 
   it("meldet 'ok', sobald der Worker ein Lebenszeichen gibt, und räumt beim Beenden auf", async () => {
-    const worker = await startWorker({ sql, config: deps.config, logger: silentLogger });
+    const worker = await startWorker({ sql, config: deps.config, logger: silentLogger, vault: deps.vault });
     try {
       const response = await app.inject({ method: "GET", url: "/health" });
       expect(response.json()).toMatchObject({ status: "ok", worker: { ok: true } });

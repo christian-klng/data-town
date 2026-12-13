@@ -1,0 +1,925 @@
+/* Data Town – Aussehen „Linear hell“. Werte aus dem UI-Konzept (Konzept 6). */
+
+:root {
+  --dt-accent: #5e6ad2;
+  --dt-accent-soft: #f3f4fd;
+  --dt-accent-soft-2: #e3e6fb;
+  --dt-text: #1b1b1f;
+  --dt-text-2: #3f3f46;
+  --dt-muted: #6b6f76;
+  --dt-faint: #a1a1aa;
+  --dt-border: #e4e4e7;
+  --dt-divider: #ededef;
+  --dt-divider-2: #f1f1f3;
+  --dt-active: #ebebee;
+  --dt-app-bg: #f5f5f6;
+  --dt-popup-shadow: 0 16px 40px rgba(17, 17, 26, 0.12), 0 2px 6px rgba(17, 17, 26, 0.05);
+  --dt-chip-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 4px 12px rgba(0, 0, 0, 0.04);
+}
+
+html,
+body {
+  background: var(--dt-app-bg);
+  color: var(--dt-text);
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  font: inherit;
+}
+
+/* ---- Rahmen der App ------------------------------------------------------------------------------- */
+
+.dt-app {
+  position: fixed;
+  inset: 0;
+  display: flex;
+}
+
+.dt-sidebar {
+  width: 232px;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  padding: 14px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+}
+
+.dt-logo {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 34px;
+  padding: 0 8px;
+  margin-bottom: 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.dt-logo-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--dt-accent);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.dt-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 8px 0 10px;
+  margin-bottom: 10px;
+  border: 1px solid var(--dt-border);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--dt-muted);
+}
+
+.dt-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font: inherit;
+  color: var(--dt-text);
+}
+
+.dt-search:focus-within {
+  border-color: var(--dt-accent);
+}
+
+.dt-kbd {
+  font-size: 11px;
+  border: 1px solid var(--dt-border);
+  border-radius: 4px;
+  padding: 0 4px;
+  color: var(--dt-muted);
+}
+
+.dt-nav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dt-text-2);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.dt-nav:hover {
+  background: #efeff1;
+}
+
+.dt-nav[aria-current="page"] {
+  background: var(--dt-active);
+  color: var(--dt-text);
+}
+
+.dt-nav svg {
+  color: var(--dt-muted);
+  flex-shrink: 0;
+}
+
+.dt-section-label {
+  margin: 18px 10px 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--dt-muted);
+}
+
+.dt-resident {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  padding: 0 10px 0 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dt-text-2);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dt-resident:hover {
+  background: #efeff1;
+}
+
+.dt-resident[aria-pressed="true"] {
+  background: var(--dt-active);
+  color: var(--dt-text);
+}
+
+.dt-resident-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dt-resident-role {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--dt-muted);
+}
+
+.dt-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--dt-border);
+  color: var(--dt-text-2);
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.dt-avatar.on {
+  background: var(--dt-accent);
+  color: #fff;
+}
+
+.dt-avatar.dark {
+  background: var(--dt-text);
+  color: #fff;
+}
+
+.dt-account {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dt-muted);
+  text-align: left;
+  cursor: pointer;
+}
+
+.dt-account:hover {
+  background: #efeff1;
+}
+
+.dt-panel {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  margin: 8px 8px 8px 0;
+  background: #fff;
+  border: 1px solid var(--dt-border);
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+}
+
+.dt-header {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  z-index: 5;
+  height: 46px;
+  box-sizing: border-box;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--dt-divider);
+  background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(8px);
+}
+
+.dt-crumb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+  min-width: 0;
+}
+
+.dt-pill {
+  margin-left: 6px;
+  font-size: 12px;
+  color: var(--dt-muted);
+  border: 1px solid var(--dt-border);
+  border-radius: 999px;
+  padding: 1px 8px;
+  white-space: nowrap;
+}
+
+.dt-segmented {
+  display: flex;
+  border: 1px solid var(--dt-border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.dt-segmented button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  background: #fff;
+  color: var(--dt-muted);
+  cursor: pointer;
+}
+
+.dt-segmented button + button {
+  border-left: 1px solid var(--dt-border);
+}
+
+.dt-segmented button[aria-pressed="true"] {
+  background: #f4f4f5;
+  color: var(--dt-text);
+  font-weight: 500;
+}
+
+.dt-page {
+  position: absolute;
+  inset: 46px 0 0 0;
+  overflow-y: auto;
+  padding: 24px 28px 40px;
+}
+
+.dt-page-inner {
+  max-width: 1100px;
+}
+
+/* ---- Stadt ------------------------------------------------------------------------------------------- */
+
+.dt-city {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.dt-city-layer svg {
+  display: block;
+}
+
+.dt-chip svg {
+  flex-shrink: 0;
+}
+
+.dt-hit {
+  position: absolute;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.dt-hit:focus-visible {
+  outline: 2px solid var(--dt-accent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.dt-chip {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  transform-origin: 0 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  height: 26px;
+  padding: 0 9px 0 6px;
+  border: 1px solid var(--dt-border);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--dt-text);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  box-shadow: var(--dt-chip-shadow);
+  transition: opacity 150ms;
+}
+
+.dt-chip.on {
+  background: var(--dt-accent);
+  border-color: var(--dt-accent);
+  color: #fff;
+}
+
+.dt-chip.house {
+  border-radius: 999px;
+  padding: 0 9px 0 3px;
+}
+
+.dt-chip.placeholder {
+  border-style: dashed;
+  color: var(--dt-muted);
+  background: rgba(255, 255, 255, 0.9);
+}
+
+.dt-chip-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.07);
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.dt-chip.on .dt-chip-avatar {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.dt-chip-badge {
+  margin-left: 2px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.dt-chip.on .dt-chip-badge {
+  background: rgba(255, 255, 255, 0.25);
+  color: #fff;
+}
+
+.dt-chip-count {
+  margin-left: 2px;
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--dt-accent-soft-2);
+  color: var(--dt-accent);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+}
+
+.dt-chip.on .dt-chip-count {
+  background: rgba(255, 255, 255, 0.25);
+  color: #fff;
+}
+
+.dt-pending-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #f2994a;
+  box-shadow: 0 0 0 2px #fff;
+}
+
+.dt-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 28px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border: 1px solid var(--dt-border);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--dt-muted);
+  box-shadow: var(--dt-popup-shadow);
+  white-space: nowrap;
+}
+
+/* ---- Popups ---------------------------------------------------------------------------------------- */
+
+.dt-popup {
+  position: absolute;
+  z-index: 10;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border: 1px solid var(--dt-border);
+  border-radius: 12px;
+  box-shadow: var(--dt-popup-shadow);
+}
+
+.dt-popup.source {
+  right: 28px;
+  top: 70px;
+  width: 330px;
+  max-height: calc(100% - 98px);
+  padding: 18px 20px 8px;
+  gap: 16px;
+  overflow-y: auto;
+}
+
+.dt-popup.person {
+  left: 24px;
+  bottom: 28px;
+  width: 860px;
+  max-width: calc(100% - 48px);
+  max-height: 42%;
+  overflow: hidden;
+}
+
+.dt-popup.person.beside {
+  max-width: calc(100% - 24px - 370px);
+}
+
+@media (max-width: 1100px) {
+  .dt-popup.person,
+  .dt-popup.person.beside {
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-width: none;
+  }
+}
+
+.dt-popup-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.dt-popup.source > .dt-popup-head {
+  position: sticky;
+  top: -18px;
+  z-index: 2;
+  margin: -18px -20px 0;
+  padding: 18px 20px 10px;
+  background: #fff;
+  border-radius: 12px 12px 0 0;
+}
+
+.dt-popup-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dt-icon-tile {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  background: var(--dt-accent-soft);
+  color: var(--dt-accent);
+  border: 1px solid var(--dt-accent-soft-2);
+}
+
+.dt-icon-tile.small {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: #fff;
+  color: var(--dt-text-2);
+  border-color: var(--dt-border);
+}
+
+.dt-close {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--dt-muted);
+  cursor: pointer;
+}
+
+.dt-close:hover {
+  background: #f4f4f5;
+}
+
+.dt-props {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  row-gap: 10px;
+  column-gap: 8px;
+  align-items: center;
+}
+
+.dt-props > .label {
+  color: var(--dt-muted);
+}
+
+.dt-table-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--dt-divider);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--dt-muted);
+}
+
+.dt-area-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 42px;
+  border-bottom: 1px solid var(--dt-divider-2);
+}
+
+.dt-area-name {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  font-weight: 500;
+}
+
+.dt-area-name span.text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dt-toggles {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.dt-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid var(--dt-border);
+  background: #fff;
+  color: var(--dt-muted);
+  cursor: pointer;
+}
+
+.dt-toggle[aria-pressed="true"] {
+  background: var(--dt-accent);
+  border-color: var(--dt-accent);
+  color: #fff;
+}
+
+.dt-toggle.na {
+  background: transparent;
+  border-style: dashed;
+  color: #c4c4ca;
+}
+
+.dt-toggle:disabled {
+  cursor: default;
+}
+
+.dt-toggle:not(:disabled):hover {
+  border-color: var(--dt-accent);
+}
+
+.dt-dot {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  box-sizing: border-box;
+}
+
+.dt-dot.large {
+  width: 8px;
+  height: 8px;
+}
+
+.dt-dot-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.dt-dot-button:hover {
+  background: #f4f4f5;
+}
+
+.dt-dot-button:disabled {
+  cursor: default;
+  background: transparent;
+}
+
+/* Personen-Popup */
+
+.dt-person-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 52px;
+  flex-shrink: 0;
+  padding: 0 12px 0 20px;
+  border-bottom: 1px solid var(--dt-divider);
+}
+
+.dt-person-head .dt-avatar {
+  width: 26px;
+  height: 26px;
+  font-size: 10px;
+}
+
+.dt-tabs {
+  display: flex;
+  gap: 2px;
+  margin-left: 14px;
+}
+
+.dt-tabs button {
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dt-muted);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.dt-tabs button[aria-selected="true"] {
+  background: var(--dt-active);
+  color: var(--dt-text);
+}
+
+.dt-person-body {
+  overflow-y: auto;
+}
+
+.dt-grid-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.3fr) 70px minmax(0, 1fr) minmax(0, 1fr) 20px;
+  gap: 16px;
+  align-items: center;
+  padding: 0 20px;
+}
+
+.dt-grid-row.head {
+  height: 34px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--dt-muted);
+  border-bottom: 1px solid var(--dt-divider);
+}
+
+button.dt-grid-row {
+  width: 100%;
+  height: 48px;
+  border: 0;
+  border-bottom: 1px solid var(--dt-divider-2);
+  background: #fff;
+  color: var(--dt-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+button.dt-grid-row:hover {
+  background: #fafafb;
+}
+
+button.dt-grid-row[aria-pressed="true"] {
+  background: var(--dt-accent-soft);
+  box-shadow: inset 2px 0 0 var(--dt-accent);
+}
+
+button.dt-grid-row.off {
+  opacity: 0.38;
+  filter: grayscale(1);
+}
+
+.dt-ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dt-segments {
+  display: flex;
+  gap: 3px;
+  width: 100%;
+}
+
+.dt-segments span {
+  flex: 1;
+  height: 5px;
+  border-radius: 2px;
+  background: var(--dt-border);
+}
+
+.dt-segments span.on {
+  background: var(--dt-accent);
+}
+
+.dt-segments span.na {
+  background: repeating-linear-gradient(90deg, #d4d4d8 0 3px, transparent 3px 6px);
+}
+
+.dt-ratio {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.dt-ratio-bar {
+  flex: 1;
+  height: 5px;
+  border-radius: 2px;
+  background: var(--dt-border);
+  overflow: hidden;
+}
+
+.dt-ratio-bar span {
+  display: block;
+  height: 100%;
+  background: var(--dt-accent);
+}
+
+.dt-mcp {
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--dt-divider-2);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dt-url {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 4px 0 10px;
+  height: 30px;
+  border: 1px solid var(--dt-border);
+  border-radius: 6px;
+  background: #fafafb;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  color: var(--dt-text-2);
+}
+
+.dt-url button {
+  flex-shrink: 0;
+}
+
+.dt-url > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Liste */
+
+.dt-list {
+  position: absolute;
+  inset: 46px 0 0 0;
+  overflow-y: auto;
+  padding: 20px 24px 300px;
+}
+
+.dt-list table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.dt-list th {
+  text-align: left;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--dt-muted);
+  height: 34px;
+  border-bottom: 1px solid var(--dt-divider);
+  padding: 0 12px;
+}
+
+.dt-list td {
+  height: 44px;
+  border-bottom: 1px solid var(--dt-divider-2);
+  padding: 0 12px;
+}
+
+.dt-list tr.clickable {
+  cursor: pointer;
+}
+
+.dt-list tr.clickable:hover td {
+  background: #fafafb;
+}
+
+.dt-list tr[aria-selected="true"] td {
+  background: var(--dt-accent-soft);
+}
+
+/* Karten außerhalb der Stadt (Login, Einrichtung, Zustimmung) */
+
+.dt-card-page {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--dt-app-bg);
+}
+
+.dt-card {
+  width: 100%;
+  max-width: 420px;
+  box-sizing: border-box;
+  padding: 28px;
+  background: #fff;
+  border: 1px solid var(--dt-border);
+  border-radius: 12px;
+  box-shadow: var(--dt-popup-shadow);
+}

@@ -33,6 +33,7 @@ export const api = {
   post: <T>(path: string, body: unknown = {}) => request<T>("POST", path, body),
   put: <T>(path: string, body: unknown) => request<T>("PUT", path, body),
   patch: <T>(path: string, body: unknown) => request<T>("PATCH", path, body),
+  delete: <T>(path: string) => request<T>("DELETE", path),
 };
 
 // ---- Typen der Schnittstellen ----------------------------------------------------------------------------
@@ -84,7 +85,7 @@ export const PASSWORD_MIN_LENGTH = 12;
 export interface AuditEntry {
   id: number;
   at: string;
-  category: "login" | "admin" | "system";
+  category: "login" | "admin" | "mcp" | "system";
   action: string;
   actorUserId: string | null;
   actorLabel: string;
@@ -100,4 +101,128 @@ export function displayName(user: { displayName: string | null; email: string })
 export function formatDateTime(iso: string | null): string {
   if (!iso) return "–";
   return new Date(iso).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" });
+}
+
+// ---- Stadt ---------------------------------------------------------------------------------------------------
+
+export type Classification = "unclassified" | "public" | "internal" | "personal" | "blocked";
+export const CLASSIFICATIONS: Classification[] = ["unclassified", "public", "internal", "personal", "blocked"];
+export const CLASSIFICATION_LABELS: Record<Classification, string> = {
+  unclassified: "Nicht eingestuft",
+  public: "Öffentlich",
+  internal: "Intern",
+  personal: "Personenbezogen",
+  blocked: "Gesperrt",
+};
+export const CLASSIFICATION_HINTS: Record<Classification, string> = {
+  unclassified: "neu, für die KI gesperrt",
+  public: "darf jeder sehen",
+  internal: "normale Firmendaten",
+  personal: "vergebbar, überall markiert",
+  blocked: "für die KI unsichtbar",
+};
+export const RELEASABLE: Classification[] = ["public", "internal", "personal"];
+
+export type Health = "green" | "yellow" | "red" | "unknown";
+
+export interface HealthCheck {
+  id: string;
+  label: string;
+  status: "green" | "yellow" | "red";
+  message: string;
+}
+
+export interface CityObject {
+  id: string;
+  name: string;
+  kind: string;
+  parentId: string | null;
+  classification: Classification;
+  missing: boolean;
+  canRead: boolean;
+  canWrite: boolean;
+}
+
+export interface CitySource {
+  id: string;
+  kind: string;
+  name: string;
+  connection: string;
+  health: Health;
+  healthChecks?: HealthCheck[];
+  healthCheckedAt?: string | null;
+  lastSyncAt?: string | null;
+  lastSyncError?: string | null;
+  unclassifiedCount?: number;
+  missingCount?: number;
+  installUrl?: string | null;
+  objects: CityObject[];
+}
+
+export interface Connection {
+  id: string;
+  mcpId: string;
+  clientName: string | null;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
+export type McpStatus = "pending" | "active" | "disabled";
+
+export interface Mcp {
+  id: string;
+  userId: string;
+  userLabel: string;
+  name: string;
+  template: string;
+  templateLabel: string;
+  status: McpStatus;
+  createdAt: string;
+  approvedAt: string | null;
+  approvedByLabel: string | null;
+  approvedWithoutSecondPerson: boolean;
+  connections: number;
+  lastUsedAt: string | null;
+  url: string;
+  connectionList: Connection[];
+}
+
+export interface Resident {
+  id: string;
+  name: string;
+  email: string;
+  initials: string;
+  role: Role;
+  roleLabel: string;
+  active: boolean;
+  mcps: Mcp[];
+}
+
+export interface Grant {
+  userId: string;
+  objectId: string;
+  read: boolean;
+  write: boolean;
+  grantedAt: string;
+  grantedByLabel: string | null;
+  selfGranted: boolean;
+}
+
+export interface City {
+  viewer: { id: string; role: Role };
+  canEdit: boolean;
+  sources: CitySource[];
+  residents: Resident[];
+  grants: Grant[];
+  templates: Record<string, string>;
+}
+
+export function formatRelative(iso: string | null | undefined): string {
+  if (!iso) return "nie";
+  const minutes = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  if (minutes < 1) return "gerade eben";
+  if (minutes < 60) return `vor ${minutes} Min.`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `vor ${hours} Std.`;
+  return formatDateTime(iso);
 }

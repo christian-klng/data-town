@@ -13,6 +13,8 @@ export interface AppDeps {
   config: Pick<Config, "APP_VERSION" | "WORKER_HEARTBEAT_SECONDS" | "PUBLIC_URL" | "SESSION_HOURS">;
   logger: Logger;
   vault: Vault;
+  /** Für Tests austauschbar (z.B. eine nachgebaute GitHub-API). */
+  fetch?: typeof fetch;
 }
 
 export const COOKIES = {

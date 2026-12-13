@@ -83,9 +83,37 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
 
 **Warum hier:** Der OAuth-Server für MCP ist das größte technische Risiko, weil sich jeder KI-Client etwas anders verhält. Das Grund-Log kommt sofort, weil ab jetzt echte Daten fließen.
 
+**Stand 13.12.2026: Backend und Oberfläche umgesetzt und lokal getestet. Es fehlt der Test mit echtem GitHub, Claude und ChatGPT.**
+- **Erledigt (Backend):**
+  - Connector-Schnittstelle mit Aktionskatalog (👁 ✏️ ⚡), einheitlichem Dokument-Format und optionalem „Änderungen seit …“,
+  - Zugangs-Modul: Zugangsdaten verschlüsselt im Tresor, kurzlebige Tokens werden erneuert, Zugangsfehler setzen die Quelle auf 🔴,
+  - GitHub-Connector, nur 👁: Repos auflisten, Code lesen, Issues/PRs lesen (7 Werkzeuge). Einrichtung über das Manifest der GitHub App (nur Leserechte, keine Webhooks) oder mit App-ID und privatem Schlüssel,
+  - Synchronisierung stündlich im Worker und per Knopf, zusammen mit der Gesundheitsprüfung: erreichbar, Zugang gültig, installiert, mehr Rechte als vorgesehen, alle Repos statt Auswahl. Neue Repos ⬜, verschwundene werden markiert,
+  - Einstufung einzeln oder für mehrere Objekte, jede Änderung im Log,
+  - MCPs mit Vorlage „Nur lesen“. Den eigenen MCP eines Admins gibt ein anderer Admin frei, sonst ein Prüfer, sonst mit Markierung,
+  - OAuth-Server: Metadaten (RFC 9728, RFC 8414), Selbst-Registrierung, PKCE (S256), Token gilt nur für einen MCP, rotierende Erneuerungs-Tokens (ein zweimal benutztes trennt die Verbindung), Widerruf,
+  - MCP-Endpunkt `/mcp/<id>` (Streamable HTTP). 🔴 und ⬜ bleiben unsichtbar: Die Quelle wird gar nicht erst gefragt, die KI erfährt nicht, ob es das Repo gibt,
+  - Log: jeder Aufruf mit Person, MCP, Client, Aktion, Objekt, Parametern, Anzahl Ergebnisse, erlaubt oder blockiert (ohne Inhalte), dazu Verbindungen und Trennungen,
+  - Ein deaktivierter Mitarbeiter sperrt sofort alle seine MCPs (aus M3 vorgezogen, weil es nichts kostet),
+  - **Rechte pro Person auf Objekte** (Mitarbeiter-Ebene, aus M3 vorgezogen am 13.12.2026, weil das UI-Konzept „Datenstadt“ darauf aufbaut): standardmäßig gesperrt, nur 👁 Lesen schaltbar (✏️ kommt mit M3), jede Änderung im Log, eigene Rechte erweitert ein anderer Admin.
+- **Erledigt (Oberfläche „Data Town“, nach dem UI-Konzept, Festlegungen in KONZEPT.md, Abschnitt 14):**
+  - Aussehen „Linear hell“ für die ganze App (Inter, `#5E6AD2`), vorerst nur hell,
+  - Stadtplan: Bürogebäude sind Quellen, Häuser sind Personen. Datenleitungen zeigen die Rechte der gewählten Person, Marker die Ampel, Chips „3 neu“ und aktive Verbindungen,
+  - Quellen-Popup: Objekte mit Einstufung (anklickbar), Schalter 👁 pro Person, Zustand mit Prüfungen, „Synchronisieren“, Umbenennen, Entfernen. Suche ab 10 Objekten,
+  - Personen-Popup mit den Reitern „Quellen“ (ab 12 Objekten als Anteil „4 von 80“) und „MCPs“ (Adresse kopieren, Freigabe, Sperren, Löschen, Verbindungen trennen, MCP anlegen),
+  - „Quelle anbinden“ als gestricheltes Gebäude: GitHub App per Manifest oder mit App-ID und Schlüssel, danach Hinweis zum Installieren,
+  - Umschalter „Liste“ (per Tastatur bedienbar), Seiten „Einstufung“ (mehrere auf einmal) und „Bewohner“, Protokoll mit Filter „MCP“ und lesbaren Einträgen,
+  - Sichten je Rolle: Prüfer sehen alles ohne Schalter, Mitarbeiter nur ihr Haus, ihre Rechte und ihre MCPs,
+  - Zustimmung beim Verbinden `/oauth/freigabe` und Fehlerseite `/oauth/fehler` als Karte. Nach der Anmeldung geht es zur aufgerufenen Seite zurück,
+  - Schnittstelle `/api/city` liefert die Stadt in einer Antwort, für Mitarbeiter gefiltert.
+- **Lokal geprüft:** 71 automatische Tests, die Oberfläche im Browser mit Demo-Daten in allen drei Rollen. Darunter ein Durchlauf über echtes HTTP mit einem MCP-Client aus dem offiziellen SDK gegen eine nachgebaute GitHub-API: Selbst-Registrierung, Anmeldung, Zustimmung, Lesen, gesperrte Repos, Log.
+- **Noch offen:**
+  - GitHub-Test-Organisation und App,
+  - HTTPS mit eigener Domain, dann der Test mit Claude und ChatGPT.
+
 ## M3 – Rechtemodell vollständig (M)
 
-- drei Ebenen (global → Mitarbeiter → MCP)
+- drei Ebenen (global → Mitarbeiter → MCP); die Mitarbeiter-Ebene mit 👁 pro Objekt ist schon in M2
 - Aktionskatalog mit Stufen 👁 ✏️ ⚡ (⚡ gesperrt)
 - Vorlagen und Ansicht „effektive Rechte“
 - Schreibziele, ✏️ bei GitHub: Issue, Kommentar, Branch + PR

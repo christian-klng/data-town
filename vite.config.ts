@@ -18,6 +18,13 @@ export default defineConfig({
       "/api": "http://localhost:3000",
       "/auth": "http://localhost:3000",
       "/health": "http://localhost:3000",
+      // OAuth und MCP für KI-Werkzeuge; /oauth/freigabe und /oauth/fehler sind Seiten der Oberfläche.
+      "/oauth/register": "http://localhost:3000",
+      "/oauth/authorize": "http://localhost:3000",
+      "/oauth/token": "http://localhost:3000",
+      "/oauth/revoke": "http://localhost:3000",
+      "/.well-known": "http://localhost:3000",
+      "/mcp": "http://localhost:3000",
     },
   },
 });

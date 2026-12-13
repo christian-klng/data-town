@@ -1,6 +1,6 @@
 # data-town – Konzept
 
-Stand: 12.12.2026 · Status: Konzept vollständig, alle Grundsatzentscheidungen bestätigt
+Stand: 13.12.2026 · Status: Konzept vollständig, alle Grundsatzentscheidungen bestätigt
 
 ## 1. Zweck und Abgrenzung
 
@@ -120,6 +120,8 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
 - **Vererbung:** Unterordner erben die Stufe des Ordners. Eine lockerere Ausnahme erzeugt eine Warnung.
 - **Vorschläge:** Die App schlägt anhand von Namen eine Stufe vor. Entscheiden muss ein Admin.
 - **Die Einstufung regelt nur das Lesen.** Für das Schreiben gelten die Schreibziele (siehe 8).
+- **Genau eine Stufe pro Objekt** (bestätigt am 13.12.2026). Es gibt keine weitere Stufe „vertraulich“ und keine Mehrfach-Klassen. Normale Firmendaten wie Verträge oder Belege sind ⚪, was die KI nie sehen darf, ist 🔴.
+- **Farben in der Oberfläche:** 🟢 Grün, ⚪ Grau, 🟡 Gelb, 🔴 Rot, ⬜ grau umrandet mit Hinweis. Rot bedeutet überall „für die KI unsichtbar“. Objekte mit 🔴 erscheinen sichtbar, aber ausgegraut.
 
 ## 8. Rechtemodell
 
@@ -135,6 +137,14 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
 | Mail | Ordner auflisten, Mails suchen, Mail lesen, Anhang lesen | Entwurf speichern, markieren, verschieben | Senden (braucht SMTP), Löschen |
 | Nextcloud | Ordner auflisten, Dateien suchen, Datei lesen | Datei in KI-Ablage schreiben | Überschreiben, Löschen, Freigabelink erstellen |
 | GitHub | Repos auflisten, Code lesen, Issues/PRs lesen | Issue/Kommentar anlegen, Branch + PR erstellen | Mergen, auf `main` pushen, Löschen |
+
+**Mitarbeiter-Ebene: Rechte pro Person auf Objekte** (bestätigt am 13.12.2026):
+- Pro Person und Objekt gibt es zwei Schalter: 👁 Lesen und ✏️ Schreiben.
+- **Standardmäßig gesperrt:** Neue Personen und neue Objekte haben keinen Zugriff, bis ein Admin ihn gibt.
+- Schreiben setzt Lesen voraus. Ohne Lesen gibt es kein Schreiben.
+- Vergeben lässt sich nur, was die Quelle hergibt: Lesen nur bei freigegebener Einstufung (🟢 ⚪ 🟡), Schreiben nur bei einem Schreibziel.
+- Jede Änderung wirkt sofort auf alle MCPs der Person und steht einzeln im Log.
+- **Eigene Rechte:** Einschränken darf jeder Admin selbst. Erweitern tut ein anderer Admin. Gibt es keinen, ist das Recht sichtbar markiert und geloggt.
 
 **Wann eine Aktion erlaubt ist:**
 - Eine Aktion ist nur erlaubt, wenn sie **auf allen drei Ebenen** erlaubt ist **und** das Objekt freigegeben ist.
@@ -154,6 +164,25 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
 - **Nur lesen:** 👁 ohne „Anhang lesen“
 - **Lesen + Entwürfe:** 👁 + ✏️
 - **Benutzerdefiniert:** eigene Auswahl
+
+**Viele, verschachtelte und persönliche Objekte** (bestätigt am 13.12.2026):
+- **Viele:**
+  - Listen mit mehr als etwa 10 Objekten bekommen eine Suche.
+  - Neue ⬜-Objekte stehen oben, mit dem Hinweis „einstufen“.
+  - Übersichten zeigen ab etwa 12 Objekten einen Anteil statt einzelner Felder, z.B. „4 von 80“.
+- **Verschachtelt:**
+  - Objekte kennen ihr Elternobjekt und werden als Baum gezeigt.
+  - Ein Recht auf einen Ordner gilt für alles darunter.
+  - Eine Ausnahme weiter unten ist möglich und wird markiert, wie bei der Vererbung der Einstufung.
+- **Persönlich (Postfächer):**
+  - Ein Objekt kann einer Person gehören.
+  - In der Ansicht einer Person erscheinen nur ihr eigenes Postfach (laut Kontozuordnung) und die gemeinsamen Postfächer.
+  - Fremde persönliche Postfächer erscheinen dort nie. In der Gesamtansicht stehen sie nur gesammelt als Anzahl.
+
+**Zwei getrennte Hebel** (bestätigt am 13.12.2026):
+- **Was:** pro Person und Objekt die Schalter 👁 und ✏️ (Mitarbeiter-Ebene).
+- **Wie:** welche Aktionen innerhalb von 👁 und ✏️ erlaubt sind, regelt die Vorlage des MCP, z.B. „Nur lesen“ ohne „Anhang lesen“.
+- Eine Auswahl einzelner Aktionen pro Objekt gibt es nicht. Bereiche sind immer echte Objekte der Quelle (Ordner, Postfächer, Repos), nie Aktionen wie „Anhänge“.
 
 ## 9. Regeln und Workflows
 
@@ -332,7 +361,46 @@ Die Alarmregeln wertet der Worker danach asynchron aus.
 
 TLS, Domain und tägliche Datenbank-Backups übernimmt Coolify.
 
-## 14. Umfang
+## 14. Oberfläche: Datenstadt
+
+Grundlage ist das UI-Konzept „Datenstadt“ (Konzept 6). Datenquellen erscheinen als Bürogebäude in einer isometrischen Mini-Stadt, Personen als Wohnhäuser. Wählt man eine Person, zeigen Datenleitungen zu den Gebäuden, auf die sie zugreifen darf: durchgezogen mit ✏️, gestrichelt bei nur 👁. Details stehen in Popups über der Karte. Bestätigte Festlegungen:
+
+- **Rechte, Einstufung und Objekte:** wie in den Abschnitten 7 und 8 festgelegt (eine Stufe pro Objekt, Schalter 👁/✏️ pro Person und Objekt, Aktionen über die Vorlage des MCP).
+- **MCPs** (bestätigt am 13.12.2026):
+  - Sie stehen im Personen-Popup als zweiter Reiter „MCPs“ neben „Quellen“.
+  - Pro MCP gibt es eine Zeile mit Name, Vorlage, Status und Verbindungsadresse zum Kopieren, dazu die verbundenen Clients mit „Trennen“.
+  - Die Freigabe durch eine zweite Person geschieht dort, angelegt wird ein MCP ebenfalls dort.
+  - In der Stadt zeigt der Haus-Chip die Zahl der aktiven Verbindungen und einen Punkt, wenn ein MCP auf Freigabe wartet.
+  - Die Datenleitungen zeigen die Rechte der Person, nicht einzelne MCPs.
+- **Zustand der Quellen** (bestätigt am 13.12.2026):
+  - Der Marker über dem Gebäude zeigt die Ampel. Bei Grün ist es ein kleiner grüner Punkt im weißen Kreis, Gelb und Rot füllen den Kreis.
+  - Bei Rot ist zusätzlich die Kante des Gebäudes rot gestrichelt. Indigo bleibt der Auswahl vorbehalten.
+  - Der Gebäude-Chip zeigt „3 neu“, solange Objekte nicht eingestuft sind.
+  - Das Quellen-Popup hat einen Block „Zustand“ mit den einzelnen Prüfungen, der letzten Synchronisierung und „Jetzt synchronisieren“.
+- **Neue Quellen** (bestätigt am 13.12.2026):
+  - Auf dem nächsten freien Bauplatz steht ein gestricheltes Gebäude „+ Quelle anbinden“.
+  - Es öffnet einen Assistenten im Popup: Typ wählen, Name und bei GitHub optional die Organisation angeben, App bei GitHub anlegen (oder App-ID und Schlüssel eintragen), App installieren, danach wird automatisch synchronisiert.
+  - Bauplätze kommen aus einer festen Liste und werden der Reihe nach vergeben, gespeichert wird dafür nichts. Ist die Liste voll, wächst die Stadt um einen Block.
+- **Navigation und Rollen** (bestätigt am 13.12.2026):
+
+  | Eintrag | Admin | Prüfer | Mitarbeiter |
+  |---|---|---|---|
+  | Stadtplan | alles bedienbar | alles sichtbar, Schalter gesperrt | nur das eigene Haus und die eigenen Rechte |
+  | Einstufung (Liste aller Objekte, ⬜ zuerst, mehrere auf einmal) | bedienbar | lesen | – |
+  | Nutzer | bedienbar | – | – |
+  | Protokoll (mit Filter „MCP“) | ✓ | ✓ | – (eigenes Log ab M6) |
+  | Bewohner (Personenliste) | ✓ | ✓ | – |
+  | Konto (Fuß: Mein Konto, Abmelden) | ✓ | ✓ | ✓ |
+
+  - Eine eigene Seite „Quellen“ gibt es nicht, das erledigen das Gebäude-Popup und der Umschalter „Liste“.
+  - Prüfer dürfen im MCP-Reiter einen wartenden MCP freigeben, wenn es keinen weiteren Admin gibt. Mitarbeiter sehen dort ihre Verbindungsadressen und trennen eigene Verbindungen.
+  - Login, Einrichtung, Einladung, Zustimmung beim Verbinden (`/oauth/freigabe`) und deren Fehlerseite liegen außerhalb der Stadt, als zentrierte Karte im selben Aussehen.
+- **Name und Aussehen** (bestätigt am 13.12.2026):
+  - In der Oberfläche heißt die App „Data Town“, das Logo ist ein indigofarbenes „D“. Technisch bleibt es bei „data-town“ (Repo, Image, Domain).
+  - Die ganze App nutzt das Aussehen „Linear hell“: Schrift Inter (Grundgröße 13px), Akzentfarbe `#5E6AD2`, Grautöne, Radien und Schatten aus dem UI-Konzept. Umgesetzt als Theme der bestehenden Komponenten-Bibliothek.
+  - Vorerst nur hell. Ein dunkles Thema ist eine eigene Design-Aufgabe.
+
+## 15. Umfang
 
 **v1:**
 - Quellen: Mailserver (IMAP), Nextcloud, GitHub
@@ -349,6 +417,6 @@ TLS, Domain und tägliche Datenbank-Backups übernimmt Coolify.
 - Anonymisierung live („🟡 nur anonymisiert lesen“)
 - freiwilliger Index pro Objekt mit Volltext- und semantischer Suche
 
-## 15. Offene Punkte
+## 16. Offene Punkte
 
 Keine. Alle Grundsatzentscheidungen sind bestätigt. Die Reihenfolge der Umsetzung steht in [UMSETZUNG.md](UMSETZUNG.md).

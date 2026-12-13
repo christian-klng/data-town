@@ -3,14 +3,14 @@ import type postgres from "postgres";
 import type { Sql } from "../db/client.js";
 
 /**
- * Audit-Log: Logins in die App und alle Änderungen durch Admins.
+ * Audit-Log: Logins in die App, alle Änderungen durch Admins und jeder MCP-Aufruf (ohne Inhalte der Ergebnisse).
  *
  * - Nur erweiterbar: Ein Trigger in der Datenbank verhindert Ändern und Löschen.
  * - Hash-Kette: Jeder Eintrag enthält den Hash des vorherigen. verifyAuditChain() erkennt Lücken und Änderungen.
  * - Inhalte von Geheimnissen (Passwörter, Secrets, Tokens) gehören nie in details.
  */
 
-export type AuditCategory = "login" | "admin" | "system";
+export type AuditCategory = "login" | "admin" | "system" | "mcp";
 
 export interface AuditEntryInput {
   category: AuditCategory;

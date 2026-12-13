@@ -1,34 +1,45 @@
-import { AppShell, Badge, Burger, Button, Center, Group, Loader, NavLink, Stack, Text, Title } from "@mantine/core";
-import { useDisclosure } from "@mantine/hooks";
-import { IconHome, IconListDetails, IconLogout, IconUserCircle, IconUsers } from "@tabler/icons-react";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { Center, Loader, Menu, Text } from "@mantine/core";
+import { IconBuildingCommunity, IconHistory, IconLogout, IconSearch, IconTags, IconUserCircle, IconUsers, IconUsersGroup } from "@tabler/icons-react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError, type Me, type Role, type Status } from "./api";
+import { CityContext, PageHeader, useCity, useCityLoader } from "./shell";
+import { CityPage } from "./pages/CityPage";
+import { ClassifyPage } from "./pages/ClassifyPage";
 import { AccountPage } from "./pages/AccountPage";
 import { AuditPage } from "./pages/AuditPage";
-import { HomePage } from "./pages/HomePage";
+import { ConsentPage, OAuthErrorPage } from "./pages/ConsentPage";
 import { InvitePage } from "./pages/InvitePage";
 import { LoginPage } from "./pages/LoginPage";
+import { ResidentsPage } from "./pages/ResidentsPage";
 import { SetupPage } from "./pages/SetupPage";
 import { UsersPage } from "./pages/UsersPage";
-import { navigate, usePath } from "./router";
+import { navigate, useLocation } from "./router";
 
 interface Page {
   path: string;
   label: string;
   icon: ReactNode;
   roles: Role[];
+  /** Seiten mit eigener Fläche (die Stadt); alle anderen scrollen in einer Seite mit Kopfzeile. */
+  full?: boolean;
   render: (me: Me) => ReactNode;
 }
 
+const ALL: Role[] = ["admin", "pruefer", "mitarbeiter"];
+
 const PAGES: Page[] = [
-  { path: "/", label: "Übersicht", icon: <IconHome size={18} />, roles: ["admin", "pruefer", "mitarbeiter"], render: (me) => <HomePage me={me} /> },
-  { path: "/admin/nutzer", label: "Nutzer", icon: <IconUsers size={18} />, roles: ["admin"], render: (me) => <UsersPage me={me} /> },
-  { path: "/protokoll", label: "Protokoll", icon: <IconListDetails size={18} />, roles: ["admin", "pruefer"], render: () => <AuditPage /> },
-  { path: "/konto", label: "Mein Konto", icon: <IconUserCircle size={18} />, roles: ["admin", "pruefer", "mitarbeiter"], render: (me) => <AccountPage me={me} /> },
+  { path: "/", label: "Stadtplan", icon: <IconBuildingCommunity size={15} />, roles: ALL, full: true, render: (me) => <CityPage me={me} /> },
+  { path: "/einstufung", label: "Einstufung", icon: <IconTags size={15} />, roles: ["admin", "pruefer"], render: (me) => <ClassifyPage me={me} /> },
+  { path: "/admin/nutzer", label: "Nutzer", icon: <IconUsers size={15} />, roles: ["admin"], render: (me) => <UsersPage me={me} /> },
+  { path: "/protokoll", label: "Protokoll", icon: <IconHistory size={15} />, roles: ["admin", "pruefer"], render: () => <AuditPage /> },
+  { path: "/bewohner", label: "Bewohner", icon: <IconUsersGroup size={15} />, roles: ["admin", "pruefer"], render: () => <ResidentsPage /> },
 ];
+const ACCOUNT: Page = { path: "/konto", label: "Mein Konto", icon: <IconUserCircle size={15} />, roles: ALL, render: (me) => <AccountPage me={me} /> };
+
+// ---- App ------------------------------------------------------------------------------------------------------
 
 export function App() {
-  const path = usePath();
+  const { path } = useLocation();
   const [status, setStatus] = useState<Status | null>(null);
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
@@ -51,11 +62,12 @@ export function App() {
   const inviteToken = path.startsWith("/einladung/") ? path.slice("/einladung/".length) : null;
 
   useEffect(() => {
-    if (!inviteToken) void load();
-  }, [load, inviteToken]);
+    if (!inviteToken && path !== "/oauth/fehler") void load();
+  }, [load, inviteToken, path]);
 
-  // Einladungs- und Rücksetz-Links funktionieren ohne Anmeldung.
+  // Einladungs- und Rücksetz-Links funktionieren ohne Anmeldung, die Fehlerseite beim Verbinden ebenso.
   if (inviteToken) return <InvitePage token={inviteToken} />;
+  if (path === "/oauth/fehler") return <OAuthErrorPage />;
 
   if (error) {
     return (
@@ -73,57 +85,174 @@ export function App() {
   }
   if (!status.setupComplete) return <SetupPage version={status.version} />;
   if (!me) return <LoginPage status={status} />;
+  if (path === "/oauth/freigabe") return <ConsentPage me={me} />;
 
   return <Shell me={me} status={status} path={path} />;
 }
 
 function Shell({ me, status, path }: { me: Me; status: Status; path: string }) {
-  const [opened, { toggle, close }] = useDisclosure();
+  const cityState = useCityLoader();
   const pages = PAGES.filter((page) => page.roles.includes(me.user.role));
-  const current = pages.find((page) => page.path === path) ?? pages[0]!;
+  const current =
+    path === ACCOUNT.path ? ACCOUNT : (pages.find((page) => page.path === path) ?? (path.startsWith("/admin/quellen") ? pages[0]! : pages[0]!));
+
+  return (
+    <CityContext.Provider value={cityState}>
+      <div className="dt-app">
+        <Sidebar me={me} status={status} pages={pages} current={current} />
+        <main className="dt-panel">
+          {current.full ? (
+            current.render(me)
+          ) : (
+            <>
+              <PageHeader title={current.label} />
+              <div className="dt-page">
+                <div className="dt-page-inner">{current.render(me)}</div>
+              </div>
+            </>
+          )}
+        </main>
+      </div>
+    </CityContext.Provider>
+  );
+}
+
+function Sidebar({ me, status, pages, current }: { me: Me; status: Status; pages: Page[]; current: Page }) {
+  const { city } = useCity();
+  const { search } = useLocation();
+  const [query, setQuery] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
+  const showResidents = me.user.role !== "mitarbeiter";
+  const selectedPerson = current.path === "/" ? search.get("person") : null;
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        searchRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const logout = async () => {
     await api.post("/api/auth/logout");
     window.location.href = "/";
   };
 
+  const needle = query.trim().toLowerCase();
+  const residents = (city?.residents ?? []).filter((resident) => !needle || `${resident.name} ${resident.email}`.toLowerCase().includes(needle));
+  const sources = needle ? (city?.sources ?? []).filter((source) => source.name.toLowerCase().includes(needle)) : [];
+  const name = me.user.displayName || me.user.email;
+  const initials = name
+    .replace(/@.*/, "")
+    .split(/[\s._-]+/)
+    .filter(Boolean)
+    .map((part) => part[0])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
+
   return (
-    <AppShell header={{ height: 56 }} navbar={{ width: 240, breakpoint: "sm", collapsed: { mobile: !opened } }} padding="lg">
-      <AppShell.Header>
-        <Group h="100%" px="md" justify="space-between">
-          <Group gap="sm">
-            <Burger opened={opened} onClick={toggle} hiddenFrom="sm" size="sm" />
-            <Title order={4}>data-town</Title>
-          </Group>
-          <Group gap="sm">
-            <Text size="sm">{me.user.displayName || me.user.email}</Text>
-            <Badge variant="light">{me.user.roleLabel}</Badge>
-            <Button variant="subtle" size="xs" leftSection={<IconLogout size={16} />} onClick={logout}>
-              Abmelden
-            </Button>
-          </Group>
-        </Group>
-      </AppShell.Header>
-      <AppShell.Navbar p="sm">
-        <Stack gap={4} style={{ flex: 1 }}>
-          {pages.map((page) => (
-            <NavLink
-              key={page.path}
-              label={page.label}
-              leftSection={page.icon}
-              active={page.path === current.path}
-              onClick={() => {
-                navigate(page.path);
-                close();
-              }}
-            />
+    <aside className="dt-sidebar">
+      <div className="dt-logo">
+        <span className="dt-logo-mark" aria-hidden="true">
+          D
+        </span>
+        Data Town
+      </div>
+      {showResidents && (
+        <label className="dt-search">
+          <IconSearch size={14} />
+          <input
+            ref={searchRef}
+            placeholder="Suchen"
+            value={query}
+            onChange={(event) => setQuery(event.currentTarget.value)}
+            onKeyDown={(event) => event.key === "Escape" && setQuery("")}
+            aria-label="Bewohner und Quellen suchen"
+          />
+          {!query && <span className="dt-kbd">⌘K</span>}
+        </label>
+      )}
+      <nav aria-label="Bereiche" style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+        {pages.map((page) => (
+          <a
+            key={page.path}
+            href={page.path}
+            className="dt-nav"
+            aria-current={page === current ? "page" : undefined}
+            onClick={(event) => {
+              event.preventDefault();
+              navigate(page.path);
+            }}
+          >
+            {page.icon}
+            {page.label}
+          </a>
+        ))}
+      </nav>
+
+      {sources.length > 0 && (
+        <>
+          <span className="dt-section-label">Quellen</span>
+          {sources.map((source) => (
+            <button key={source.id} type="button" className="dt-resident" onClick={() => navigate(`/?quelle=${source.id}`)}>
+              <span className="dt-resident-name">{source.name}</span>
+            </button>
           ))}
-        </Stack>
-        <Text size="xs" c="dimmed">
-          Version {status.version}
-        </Text>
-      </AppShell.Navbar>
-      <AppShell.Main>{current.render(me)}</AppShell.Main>
-    </AppShell>
+        </>
+      )}
+
+      {showResidents && (
+        <>
+          <span className="dt-section-label">Bewohner</span>
+          {residents.map((resident) => (
+            <button
+              key={resident.id}
+              type="button"
+              className="dt-resident"
+              aria-pressed={resident.id === selectedPerson}
+              onClick={() => navigate(resident.id === selectedPerson ? "/" : `/?person=${resident.id}`)}
+              style={resident.active ? undefined : { opacity: 0.55 }}
+            >
+              <span className={`dt-avatar${resident.id === selectedPerson ? " on" : ""}`} aria-hidden="true">
+                {resident.initials}
+              </span>
+              <span className="dt-resident-name">{resident.name}</span>
+              <span className="dt-resident-role">{resident.roleLabel}</span>
+            </button>
+          ))}
+          {city && residents.length === 0 && <span style={{ padding: "0 10px", color: "var(--dt-muted)" }}>Niemand gefunden.</span>}
+        </>
+      )}
+
+      <Menu position="top-start" shadow="xl" width={220}>
+        <Menu.Target>
+          <button type="button" className="dt-account" aria-label="Konto">
+            <span className="dt-avatar dark" style={{ width: 22, height: 22 }} aria-hidden="true">
+              {initials}
+            </span>
+            <span style={{ display: "flex", flexDirection: "column", minWidth: 0, lineHeight: 1.25 }}>
+              <span className="dt-ellipsis" style={{ color: "var(--dt-text)", fontWeight: 500 }}>
+                {name}
+              </span>
+              <span style={{ fontSize: 12 }}>{me.user.roleLabel}</span>
+            </span>
+          </button>
+        </Menu.Target>
+        <Menu.Dropdown>
+          <Menu.Item leftSection={<IconUserCircle size={15} />} onClick={() => navigate("/konto")}>
+            Mein Konto
+          </Menu.Item>
+          <Menu.Item leftSection={<IconLogout size={15} />} onClick={logout}>
+            Abmelden
+          </Menu.Item>
+          <Menu.Divider />
+          <Menu.Label>Version {status.version}</Menu.Label>
+        </Menu.Dropdown>
+      </Menu>
+    </aside>
   );
 }

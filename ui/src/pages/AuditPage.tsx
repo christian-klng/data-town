@@ -21,10 +21,50 @@ const ACTION_LABELS: Record<string, string> = {
   "account.totp_enabled": "Zweiter Faktor eingerichtet",
   "account.totp_disabled": "Zweiter Faktor abgeschaltet",
   "account.recovery_codes_renewed": "Neue Wiederherstellungscodes",
+  "source.created": "Quelle angebunden",
+  "source.renamed": "Quelle umbenannt",
+  "source.deleted": "Quelle entfernt",
+  "source.synced": "Quelle synchronisiert",
+  "object.classified": "Objekt eingestuft",
+  "grant.changed": "Recht geändert",
+  "mcp.created": "MCP angelegt",
+  "mcp.renamed": "MCP umbenannt",
+  "mcp.disabled": "MCP gesperrt",
+  "mcp.enabled": "MCP aktiviert",
+  "mcp.enable_requested": "MCP wartet auf Freigabe",
+  "mcp.approved": "MCP freigegeben",
+  "mcp.deleted": "MCP gelöscht",
+  "mcp.connected": "KI-Werkzeug verbunden",
+  "mcp.disconnected": "Verbindung getrennt",
+  "mcp.token_reuse": "Token doppelt benutzt, Verbindung gesperrt",
+  "mcp.tool_call": "Werkzeug-Aufruf",
 };
 
-const CATEGORY_COLORS: Record<AuditEntry["category"], string> = { login: "blue", admin: "grape", system: "gray" };
-const CATEGORY_LABELS: Record<AuditEntry["category"], string> = { login: "Anmeldung", admin: "Admin", system: "System" };
+const CLASS_LABELS: Record<string, string> = {
+  unclassified: "Nicht eingestuft",
+  public: "Öffentlich",
+  internal: "Intern",
+  personal: "Personenbezogen",
+  blocked: "Gesperrt",
+};
+
+const REASONS_MCP: Record<string, string> = {
+  object_unknown: "Objekt unbekannt",
+  object_not_released: "Objekt nicht freigegeben",
+  not_granted: "kein Recht",
+  source_message: "Meldung der Quelle",
+  access_error: "Zugang zur Quelle gestört",
+  source_error: "Fehler der Quelle",
+};
+
+function rights(value: unknown): string {
+  const r = value as { read?: boolean; write?: boolean } | null;
+  if (!r || (!r.read && !r.write)) return "kein Recht";
+  return r.write ? "Lesen und Schreiben" : "Lesen";
+}
+
+const CATEGORY_COLORS: Record<AuditEntry["category"], string> = { login: "blue", admin: "grape", mcp: "brand", system: "gray" };
+const CATEGORY_LABELS: Record<AuditEntry["category"], string> = { login: "Anmeldung", admin: "Admin", mcp: "MCP", system: "System" };
 
 interface ChainCheck {
   ok: boolean;
@@ -62,7 +102,22 @@ function describe(entry: AuditEntry): string {
       return "erster Admin mit zweitem Faktor";
     case "account.password_set":
       return typeof d.via === "string" ? `über ${d.via}` : "";
+    case "object.classified":
+      return `${String(d.source ?? "")} / ${String(d.object ?? "")}: ${CLASS_LABELS[String(d.from)] ?? ""} → ${CLASS_LABELS[String(d.to)] ?? ""}`;
+    case "grant.changed":
+      return `${String(d.user ?? "")} · ${String(d.source ?? "")} / ${String(d.object ?? "")}: ${rights(d.from)} → ${rights(d.to)}${d.selfGranted ? " (selbst vergeben)" : ""}`;
+    case "mcp.tool_call": {
+      const target = typeof d.object === "string" ? ` · ${d.object}` : "";
+      const reason = REASONS_MCP[String(d.reason)] ?? String(d.reason ?? "");
+      const outcome = d.outcome === "allowed" ? "erlaubt" : d.outcome === "blocked" ? `abgelehnt: ${reason}` : `Fehler: ${reason}`;
+      return `${String(d.mcp ?? "")} · ${String(d.client ?? "")}: ${String(d.tool ?? "")}${target} (${outcome})`;
+    }
+    case "mcp.connected":
+    case "mcp.disconnected":
+      return `${String(d.mcp ?? "")}${d.client ? ` · ${String(d.client)}` : ""}`;
   }
+  if (typeof d.mcp === "string") return d.mcp;
+  if (typeof d.source === "string") return d.source;
   if (typeof d.user === "string") return d.user;
   return Object.keys(d).length ? JSON.stringify(d) : "";
 }
@@ -127,6 +182,7 @@ export function AuditPage() {
           { value: "all", label: "Alle" },
           { value: "login", label: "Anmeldungen" },
           { value: "admin", label: "Admin" },
+          { value: "mcp", label: "MCP" },
           { value: "system", label: "System" },
         ]}
       />

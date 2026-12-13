@@ -19,9 +19,15 @@ src/
   audit/           Log: nur erweiterbar, mit Prüfkette
   auth/            Konten, Passwörter, zweiter Faktor (TOTP), Nutzer und Rollen
   setup/           Ersteinrichtung (Einrichtungscode)
-  web/             Webserver (API, Auslieferung der Oberfläche, später MCP-Endpunkt)
-  worker/          Hintergrundprozess (Aufräumen, später Sync, Prüfungen, Regeln)
-ui/                Oberfläche (React, Mantine, Vite), wird nach dist/ui gebaut
+  access/          Zugangs-Modul: Zugangsdaten der Quellen im Tresor, Token-Erneuerung
+  connectors/      Connector-Schnittstelle und eingebaute Connectors (github/)
+  sources/         Datenquellen, Objekte, Einstufung, Synchronisierung und Gesundheitsprüfung
+  mcp/             MCPs, effektive Rechte, MCP-Server mit Filter und Log
+  oauth/           Eigener OAuth-Server für KI-Clients
+  web/             Webserver (API, OAuth, MCP-Endpunkt /mcp/<id>, Auslieferung der Oberfläche)
+  worker/          Hintergrundprozess (Aufräumen, stündliche Synchronisierung)
+ui/                Oberfläche „Data Town“ (React, Mantine, Vite), wird nach dist/ui gebaut
+  city/            Stadtplan: Geometrie, Gebäude, Popups
 migrations/        SQL-Migrationen, nummeriert (0001_name.sql)
 test/              Tests (Vitest, gegen eine echte Postgres-Datenbank)
 deploy/            Vorlage für Kundeninstanzen auf Coolify

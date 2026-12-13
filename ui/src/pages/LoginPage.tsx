@@ -14,8 +14,9 @@ export function LoginPage({ status }: { status: Status }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Zurück zur aufgerufenen Seite, z.B. zur Zustimmung beim Verbinden eines KI-Werkzeugs.
   const finish = () => {
-    window.location.href = "/";
+    window.location.href = window.location.pathname + window.location.search;
   };
 
   const run = async (action: () => Promise<void>) => {
@@ -56,7 +57,7 @@ export function LoginPage({ status }: { status: Status }) {
     <Center mih="100vh" p="md">
       <Paper withBorder shadow="sm" p="xl" w={step === "totp_setup" ? 560 : 420}>
         <Stack>
-          <Title order={2}>data-town</Title>
+          <Title order={2}>Data Town</Title>
           {step === "password" && (
             <form onSubmit={submitPassword}>
               <Stack>

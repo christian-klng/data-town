@@ -161,7 +161,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: AppDeps): void {
     "/api/audit",
     async (request, reply) => {
       if (!(await requireRole(request, reply, deps, ["admin", "pruefer"]))) return;
-      const category = ["login", "admin", "system"].includes(request.query.category ?? "")
+      const category = ["login", "admin", "system", "mcp"].includes(request.query.category ?? "")
         ? (request.query.category as AuditCategory)
         : undefined;
       const beforeId = Number(request.query.beforeId) || undefined;

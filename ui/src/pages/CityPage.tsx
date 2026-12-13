@@ -1,0 +1,350 @@
+import { Alert, Button, Center, Loader } from "@mantine/core";
+import { notifications } from "@mantine/notifications";
+import { IconBuildingCommunity, IconList, IconPlus } from "@tabler/icons-react";
+import { useEffect, useMemo, useState } from "react";
+import { api, ApiError, formatRelative, type Classification, type CitySource, type Grant, type Mcp, type Me } from "../api";
+import { AddSourcePopup } from "../city/AddSourcePopup";
+import { CityMap, HEALTH_COLORS, sourceIcon, type Access } from "../city/CityMap";
+import { AccessBar, ClassDots, type ToggleState } from "../city/parts";
+import { PersonPopup } from "../city/PersonPopup";
+import { SourcePopup } from "../city/SourcePopup";
+import { navigate, useLocation } from "../router";
+import { PageHeader, useCity } from "../shell";
+
+/**
+ * Der Stadtplan: Bürogebäude sind Quellen, Häuser sind Personen.
+ * Auswahl steht in der Adresse (?quelle=…&person=…), damit Seitenleiste und Bewohner-Liste hierher verlinken können.
+ */
+export function CityPage({ me }: { me: Me }) {
+  const { city, error, reload } = useCity();
+  const { path, search } = useLocation();
+  const [view, setView] = useState<"city" | "list">(() => (localStorage.getItem("dt-view") === "list" ? "list" : "city"));
+  const [tab, setTab] = useState<"sources" | "mcps">("sources");
+  const [adding, setAdding] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const fromPath = path.startsWith("/admin/quellen/") ? path.slice("/admin/quellen/".length) : null;
+  const sourceId = fromPath ?? search.get("quelle");
+  const installHint = search.get("installieren") === "1";
+  const isEmployee = me.user.role === "mitarbeiter";
+  const personId = isEmployee ? me.user.id : search.get("person");
+  const failure = path === "/admin/quellen" ? search.get("fehler") : null;
+
+  useEffect(() => {
+    if (failure) {
+      notifications.show({ color: "red", title: "Quelle nicht angelegt", message: failure, autoClose: false });
+      navigate("/", { replace: true });
+    }
+  }, [failure]);
+
+  const select = (next: { quelle?: string | null; person?: string | null }) => {
+    const params = new URLSearchParams();
+    const quelle = next.quelle === undefined ? sourceId : next.quelle;
+    const person = next.person === undefined ? search.get("person") : next.person;
+    if (quelle) params.set("quelle", quelle);
+    if (person && !isEmployee) params.set("person", person);
+    const query = params.toString();
+    navigate(query ? `/?${query}` : "/");
+  };
+
+  const source = city?.sources.find((s) => s.id === sourceId) ?? null;
+  const person = city?.residents.find((r) => r.id === personId) ?? null;
+
+  const grants = useMemo(() => {
+    const map = new Map<string, Grant>();
+    for (const grant of city?.grants ?? []) if (grant.userId === personId) map.set(grant.objectId, grant);
+    return map;
+  }, [city, personId]);
+
+  const access = useMemo(() => {
+    const map = new Map<string, Access>();
+    for (const s of city?.sources ?? []) {
+      let level: Access = "none";
+      for (const object of s.objects) {
+        const grant = grants.get(object.id);
+        if (grant?.write && object.canWrite) level = "write";
+        else if (grant?.read && object.canRead && level === "none") level = "read";
+      }
+      map.set(s.id, level);
+    }
+    return map;
+  }, [city, grants]);
+
+  if (error && !city) {
+    return (
+      <>
+        <PageHeader title="Stadtplan" />
+        <div className="dt-page">
+          <Alert color="red">{error}</Alert>
+        </div>
+      </>
+    );
+  }
+  if (!city) {
+    return (
+      <Center h="100%">
+        <Loader />
+      </Center>
+    );
+  }
+
+  const full = me.user.role !== "mitarbeiter";
+
+  const run = async (action: () => Promise<unknown>, success?: string) => {
+    setBusy(true);
+    try {
+      await action();
+      if (success) notifications.show({ message: success, color: "brand" });
+    } catch (err) {
+      notifications.show({ color: "red", message: err instanceof ApiError ? err.message : String(err) });
+    } finally {
+      await reload();
+      setBusy(false);
+    }
+  };
+
+  const setGrant = (objectId: string, read: boolean) =>
+    run(() => api.put("/api/admin/grants", { userId: personId, objectId, read, write: read ? (grants.get(objectId)?.write ?? false) : false }));
+  const classify = (ids: string[], classification: Classification) => run(() => api.post("/api/admin/objects/classify", { ids, classification }));
+
+  const sourceActions = (s: CitySource) => ({
+    onSync: () => run(() => api.post(`/api/admin/sources/${s.id}/sync`), "Synchronisiert."),
+    onRename: (name: string) => run(() => api.patch(`/api/admin/sources/${s.id}`, { name })),
+    onDelete: () =>
+      run(async () => {
+        await api.delete(`/api/admin/sources/${s.id}`);
+        select({ quelle: null });
+      }, "Quelle entfernt."),
+  });
+
+  const mcpActions = {
+    onCreateMcp: async (name: string, template: string) => {
+      let ok = false;
+      await run(async () => {
+        const { mcp } = await api.post<{ mcp: Mcp }>("/api/admin/mcps", { userId: personId, name, template });
+        ok = true;
+        notifications.show({
+          color: "brand",
+          message: mcp.status === "pending" ? "MCP angelegt. Er wartet auf die Freigabe durch eine zweite Person." : "MCP angelegt.",
+        });
+      });
+      return ok;
+    },
+    onApprove: (mcp: Mcp) => run(() => api.post(`/api/admin/mcps/${mcp.id}/approve`), "MCP freigegeben."),
+    onSetStatus: (mcp: Mcp, status: "active" | "disabled") => run(() => api.patch(`/api/admin/mcps/${mcp.id}`, { status })),
+    onDeleteMcp: (mcp: Mcp) => {
+      if (window.confirm(`MCP „${mcp.name}“ löschen? Alle Verbindungen werden getrennt.`)) void run(() => api.delete(`/api/admin/mcps/${mcp.id}`), "MCP gelöscht.");
+    },
+    onRevoke: (connectionId: string, own: boolean) =>
+      run(() => api.post(own ? `/api/my/connections/${connectionId}/revoke` : `/api/admin/connections/${connectionId}/revoke`), "Verbindung getrennt."),
+  };
+
+  return (
+    <>
+      <PageHeader
+        title={
+          <>
+            Stadtplan
+            {person && <span className="dt-pill">{person.name}</span>}
+          </>
+        }
+      >
+        {city.canEdit && view === "list" && (
+          <Button size="compact-sm" variant="default" leftSection={<IconPlus size={14} />} onClick={() => { setAdding(true); select({ quelle: null }); }}>
+            Quelle anbinden
+          </Button>
+        )}
+        <span className="dt-segmented" role="group" aria-label="Darstellung">
+          {(
+            [
+              ["city", "Stadt", <IconBuildingCommunity key="i" size={14} />],
+              ["list", "Liste", <IconList key="i" size={14} />],
+            ] as const
+          ).map(([value, label, icon]) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={view === value}
+              onClick={() => {
+                setView(value);
+                localStorage.setItem("dt-view", value);
+              }}
+            >
+              {icon}
+              {label}
+            </button>
+          ))}
+        </span>
+      </PageHeader>
+
+      {view === "city" ? (
+        <CityMap
+          sources={city.sources}
+          residents={city.residents}
+          showPlaceholder={city.canEdit}
+          selectedSourceId={adding ? null : sourceId}
+          selectedPersonId={personId}
+          access={access}
+          addingSource={adding}
+          onPickSource={(id) => {
+            setAdding(false);
+            select({ quelle: id === sourceId ? null : id });
+          }}
+          onPickPerson={(id) => !isEmployee && select({ person: id === personId ? null : id })}
+          onAddSource={() => {
+            setAdding(true);
+            select({ quelle: null });
+          }}
+        />
+      ) : (
+        <SourceList narrow={source !== null || adding} sources={city.sources} selectedId={sourceId} access={personId ? access : null} grants={grants} full={full} onPick={(id) => select({ quelle: id === sourceId ? null : id })} />
+      )}
+
+      {!source && !person && !adding && view === "city" && (
+        <div className="dt-hint">
+          {city.sources.length === 0 && city.canEdit
+            ? "Noch keine Quelle angebunden. Klicken Sie auf das gestrichelte Gebäude."
+            : "Bürogebäude sind Datenquellen, Häuser gehören den Mitarbeitenden. Wählen Sie ein Haus, um Rechte zu sehen."}
+        </div>
+      )}
+
+      {adding && (
+        <AddSourcePopup
+          onClose={() => setAdding(false)}
+          onCreated={(id) => {
+            setAdding(false);
+            void reload().then(() => navigate(`/?quelle=${id}&installieren=1`));
+          }}
+        />
+      )}
+      {source && !adding && (
+        <SourcePopup
+          source={source}
+          person={person}
+          grants={grants}
+          canEdit={city.canEdit}
+          full={full}
+          installHint={installHint}
+          busy={busy}
+          onClose={() => select({ quelle: null })}
+          onSetGrant={setGrant}
+          onClassify={classify}
+          {...sourceActions(source)}
+        />
+      )}
+      {person && (
+        <PersonPopup
+          person={person}
+          sources={city.sources}
+          grants={grants}
+          access={access}
+          selectedSourceId={sourceId}
+          viewer={city.viewer}
+          templates={city.templates}
+          tab={tab}
+          busy={busy}
+          beside={(source !== null || adding) && view === "city"}
+          onTab={setTab}
+          onClose={() => (isEmployee ? undefined : select({ person: null }))}
+          onPickSource={(id) => select({ quelle: id === sourceId ? null : id })}
+          {...mcpActions}
+        />
+      )}
+    </>
+  );
+}
+
+const HEALTH_TEXT = { green: "in Ordnung", yellow: "Hinweis", red: "gestört", unknown: "ungeprüft" } as const;
+
+/** Die Stadt als Tabelle: bedienbar per Tastatur, übersichtlich bei vielen Quellen. */
+function SourceList({
+  narrow,
+  sources,
+  selectedId,
+  access,
+  grants,
+  full,
+  onPick,
+}: {
+  narrow: boolean;
+  sources: CitySource[];
+  selectedId: string | null;
+  access: Map<string, Access> | null;
+  grants: Map<string, Grant>;
+  full: boolean;
+  onPick: (id: string) => void;
+}) {
+  return (
+    <div className="dt-list" style={narrow ? { paddingRight: 380 } : undefined}>
+      <table>
+        <thead>
+          <tr>
+            <th>Quelle</th>
+            <th>Verbindung</th>
+            {full && <th>Zustand</th>}
+            <th>Objekte</th>
+            <th>Klassen</th>
+            {access && <th style={{ width: 180 }}>Lesen</th>}
+            {full && <th>Synchronisiert</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {sources.map((source) => {
+            const states: ToggleState[] = source.objects
+              .filter((o) => !o.missing)
+              .map((o) => (grants.get(o.id)?.read && o.canRead ? "on" : o.canRead ? "off" : "na"));
+            return (
+              <tr
+                key={source.id}
+                className="clickable"
+                tabIndex={0}
+                aria-selected={source.id === selectedId}
+                onClick={() => onPick(source.id)}
+                onKeyDown={(event) => (event.key === "Enter" || event.key === " ") && (event.preventDefault(), onPick(source.id))}
+              >
+                <td>
+                  <span style={{ display: "flex", alignItems: "center", gap: 10, fontWeight: 500 }}>
+                    <span className="dt-icon-tile small" aria-hidden="true">
+                      {sourceIcon(source.kind, 13)}
+                    </span>
+                    {source.name}
+                    {(source.unclassifiedCount ?? 0) > 0 && <span className="dt-chip-badge">{source.unclassifiedCount} neu</span>}
+                  </span>
+                </td>
+                <td style={{ color: "var(--dt-muted)" }}>{source.connection}</td>
+                {full && (
+                  <td>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                      <span
+                        className="dt-dot large"
+                        style={{ background: source.health === "unknown" ? "#FFFFFF" : HEALTH_COLORS[source.health], border: source.health === "unknown" ? "1.5px solid #A1A1AA" : undefined }}
+                      />
+                      {HEALTH_TEXT[source.health]}
+                    </span>
+                  </td>
+                )}
+                <td>{source.objects.filter((o) => !o.missing).length}</td>
+                <td>
+                  <ClassDots objects={source.objects} />
+                </td>
+                {access && (
+                  <td>
+                    <AccessBar states={states} />
+                  </td>
+                )}
+                {full && <td style={{ color: "var(--dt-muted)" }}>{formatRelative(source.lastSyncAt)}</td>}
+              </tr>
+            );
+          })}
+          {sources.length === 0 && (
+            <tr>
+              <td colSpan={7} style={{ color: "var(--dt-muted)" }}>
+                Noch keine Quellen.
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
