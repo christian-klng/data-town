@@ -535,6 +535,11 @@ button {
   overflow-y: auto;
 }
 
+/* Das Popup scrollt als Ganzes: Teile nicht stauchen (sonst schrumpft z.B. die Typ-Auswahl bei langen Formularen auf einen Strich). */
+.dt-popup.source > * {
+  flex-shrink: 0;
+}
+
 .dt-popup.person {
   left: 24px;
   bottom: 28px;
