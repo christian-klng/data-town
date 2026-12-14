@@ -19,6 +19,7 @@ import { registerSafetyRoutes } from "./routes/safety.js";
 import { registerSourceRoutes } from "./routes/sources.js";
 import { registerSetupRoutes } from "./routes/setup.js";
 import { registerStatusRoutes } from "./routes/status.js";
+import { registerTransparencyRoutes } from "./routes/transparency.js";
 
 export type { AppDeps } from "./context.js";
 
@@ -74,6 +75,7 @@ export function buildServer(deps: AppDeps, options: { uiDir?: string } = {}) {
   registerGrantRoutes(app, deps);
   registerSafetyRoutes(app, deps);
   registerAlarmRoutes(app, deps);
+  registerTransparencyRoutes(app, deps);
   registerCityRoutes(app, deps);
   registerOAuthRoutes(app, deps);
   registerMcpRoutes(app, deps);

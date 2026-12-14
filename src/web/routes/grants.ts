@@ -1,3 +1,4 @@
+import { notifyReviewers } from "../../notify/reviewers.js";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { appendAuditTx } from "../../audit/audit.js";
@@ -154,6 +155,14 @@ export function registerGrantRoutes(app: FastifyInstance, deps: AppDeps): void {
           ...(selfGranted ? { selfGranted: true } : {}),
         },
       });
+      if (selfGranted) {
+        await notifyReviewers(tx, deps.config.PUBLIC_URL, {
+          kind: "unreviewed",
+          occasion: "grant.changed",
+          text: `${userLabel(session.user)} hat die eigenen Rechte in der Quelle „${object.source_name}“ ohne zweite Person erweitert.`,
+          path: `/?person=${target.id}`,
+        });
+      }
       return true;
     });
     return reply.send({ changed, grants: await listGrants(deps.sql, { userId: target.id }) });

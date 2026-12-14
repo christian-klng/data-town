@@ -96,6 +96,36 @@ export interface AuditEntry {
   details: Record<string, unknown>;
 }
 
+/** Prüfkette des Protokolls; nach der Löschfrist ab dem ersten verbliebenen Eintrag. */
+export interface ChainCheck {
+  ok: boolean;
+  checked: number;
+  brokenAtId: number | null;
+  since: string | null;
+  deletedThrough: string | null;
+}
+
+export interface Retention {
+  days: number;
+  updatedAt: string;
+  updatedByLabel: string | null;
+  approvedByLabel: string | null;
+  withoutReviewer: boolean;
+  pending: { days: number; byUserId: string | null; byLabel: string | null; at: string; reason: string | null } | null;
+  lastRunAt: string | null;
+  oldestEntryAt: string | null;
+}
+
+/** Datei herunterladen: per Link, damit der Browser die Antwort als Download speichert. */
+export function download(path: string): void {
+  const link = document.createElement("a");
+  link.href = path;
+  link.rel = "noopener";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+
 export function displayName(user: { displayName: string | null; email: string }): string {
   return user.displayName || user.email;
 }
@@ -141,6 +171,8 @@ export interface CityObject {
   parentId: string | null;
   /** Persönliches Postfach (und seine Ordner): gehört dieser Person. */
   ownerUserId: string | null;
+  /** Nur für Prüfer, am persönlichen Postfach: Die Ordner darin kommen ohne Namen, nur gezählt. */
+  personalSummary?: { folders: number; exceptions: number; blocked: number };
   classification: Classification;
   /** Einstufung vom Elternobjekt geerbt, nicht selbst gesetzt. */
   inherited: boolean;
@@ -365,6 +397,8 @@ export interface EffectiveRights {
   mcp: { id: string; name: string; status: McpStatus; templateLabel: string };
   stop: { scope: string } | null;
   inactive: boolean;
+  /** Nur für Prüfer: so viele Ordner in persönlichen Postfächern stehen ohne Namen nicht in der Liste. */
+  hiddenPersonalFolders: number;
   objects: { objectId: string; object: string; source: string; classification: Classification; read: EffectiveCell; draft: EffectiveCell; execute: EffectiveCell }[];
   tools: { name: string; title: string; level: ActionLevel; levelLabel: string; action: string; source: string }[];
   rules: { maxRecords: number; maxWritesPerHour: number; workingHours: string[]; timezone: string };

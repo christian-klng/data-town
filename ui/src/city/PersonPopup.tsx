@@ -1,5 +1,5 @@
 import { ActionIcon, Alert, Badge, Button, CopyButton, Group, Menu, Modal, Stack, Text, Textarea, Tooltip } from "@mantine/core";
-import { IconCheck, IconChevronRight, IconCopy, IconDots, IconEye, IconPlayerStop, IconPlus, IconX } from "@tabler/icons-react";
+import { IconCheck, IconChevronRight, IconCopy, IconDots, IconEye, IconListDetails, IconPlayerStop, IconPlus, IconX } from "@tabler/icons-react";
 import { useState } from "react";
 import { formatDateTime, formatRelative, grantLevel, type ActionLevel, type City, type CitySource, type Grant, type Mcp, type Resident, type Role } from "../api";
 import { EndStopModal, StartStopModal } from "../components/StopDialogs";
@@ -8,6 +8,7 @@ import { EffectiveRightsModal } from "./EffectiveRightsModal";
 import { McpEditor, type McpEditorValue } from "./McpEditor";
 import { AccessBar, ClassDots, effectiveState, type ToggleState } from "./parts";
 import { describeHours } from "./rules";
+import { navigate } from "../router";
 
 export interface PersonPopupProps {
   person: Resident;
@@ -268,6 +269,11 @@ function McpsTab(props: PersonPopupProps) {
                 <Button size="compact-sm" variant="subtle" leftSection={<IconEye size={14} />} onClick={() => setViewing(mcp.id)}>
                   Rechte ansehen
                 </Button>
+                {own && (
+                  <Button size="compact-sm" variant="subtle" leftSection={<IconListDetails size={14} />} onClick={() => navigate(`/mein-protokoll?mcp=${mcp.id}`)}>
+                    Protokoll
+                  </Button>
+                )}
                 {(mcp.status === "pending" || mcp.pendingChange) &&
                   (viewer.role === "admin" || viewer.role === "pruefer") &&
                   !own &&

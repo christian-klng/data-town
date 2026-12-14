@@ -9,11 +9,14 @@ import { processOutbox, purgeOutbox } from "../notify/outbox.js";
 import { purgeExpiredOAuth } from "../oauth/oauth.js";
 import { checkForUpdate } from "../ops/updates.js";
 import { syncDueSources } from "../sources/sources.js";
+import { retentionDue, runRetention } from "../audit/retention.js";
 
 /** Alarmregeln jede Minute (KONZEPT.md, Abschnitt 9). */
 const ALARM_INTERVAL_MS = 60_000;
 /** Postausgang: neue Nachrichten, z.B. Einladungen aus dem Web-Prozess, gehen nach wenigen Sekunden raus. */
 const OUTBOX_INTERVAL_MS = 10_000;
+/** Löschfrist: stündlich nachsehen, ob der nächtliche Lauf fällig ist (KONZEPT.md, Abschnitt 10). */
+const RETENTION_CHECK_MS = 3_600_000;
 /** „Update verfügbar“: stündlich nachsehen, ob die letzte Abfrage älter als 24 Stunden ist (KONZEPT.md, Abschnitt 12). */
 const UPDATE_INTERVAL_MS = 60 * 60_000;
 
@@ -93,6 +96,22 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
     return sending;
   };
 
+  // Löschfrist einmal täglich nachts, dabei auch die Monatsabschnitte des Logs im Voraus anlegen.
+  let retaining: Promise<void> | null = null;
+  const retention = (): Promise<void> => {
+    retaining ??= retentionDue(sql)
+      .then(async (due) => {
+        if (!due) return;
+        const result = await runRetention({ sql, logger });
+        logger.info(result, "Löschfrist angewendet");
+      })
+      .catch((error: unknown) => logger.error({ err: error }, "Löschfrist fehlgeschlagen"))
+      .finally(() => {
+        retaining = null;
+      });
+    return retaining;
+  };
+
   let updating: Promise<void> | null = null;
   const updates = (): Promise<void> => {
     if (config.UPDATE_CHECK !== true) return Promise.resolve();
@@ -111,7 +130,9 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
   }, config.WORKER_HEARTBEAT_SECONDS * 1000);
   const alarmTimer = setInterval(() => void alarms(), ALARM_INTERVAL_MS);
   const outboxTimer = setInterval(() => void send(), OUTBOX_INTERVAL_MS);
+  const retentionTimer = setInterval(() => void retention(), RETENTION_CHECK_MS);
   const updateTimer = setInterval(() => void updates(), UPDATE_INTERVAL_MS);
+  void retention();
   void sync();
   void alarms();
   void updates();
@@ -123,8 +144,9 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
       clearInterval(timer);
       clearInterval(alarmTimer);
       clearInterval(outboxTimer);
+      clearInterval(retentionTimer);
       clearInterval(updateTimer);
-      await Promise.all([syncing, alarming, sending, updating]);
+      await Promise.all([syncing, alarming, sending, retaining, updating]);
       await sql`delete from worker_heartbeat where worker_id = ${workerId}`;
       logger.info({ workerId }, "Worker beendet");
     },

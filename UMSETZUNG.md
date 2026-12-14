@@ -244,13 +244,38 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
 
 ## M6 – Mitbestimmung und Transparenz (M)
 
-- Pseudonymisierte Auswertungen
-- Klarnamen nur mit Begründung und Zustimmung eines Prüfers
+- ~~Pseudonymisierte Auswertungen~~ und ~~Klarnamen nur mit Begründung und Zustimmung eines Prüfers~~: neu zugeschnitten am 13.12.2026. Gemeint ist die Anonymisierung personenbezogener Daten Dritter in den Quellen, pro Quelle schaltbar (siehe M8). Zurückgestellt, bis die Oberfläche dafür entworfen ist.
 - Prüfer-Ansicht
 - „Meine MCPs“ mit eigenem Log für Mitarbeiter
 - Löschfrist (Monatsabschnitte), Export
 
 **Testbar, wenn:** Betriebsrat und DSB die App ansehen können.
+
+**Stand 13.12.2026: umgesetzt und lokal getestet, noch nicht committet und nicht ausgerollt.** Die Einzelfragen (Prüfer-Ansicht, „Meine MCPs“ und eigenes Log, Löschfrist, Export) sind vorher bestätigt und in KONZEPT.md eingetragen (Abschnitte 3, 9, 10, 13, 14, 16). Die Anonymisierung ist zurückgestellt (M8).
+- **Erledigt (Backend):**
+  - Migration 0009: Das Protokoll ist nach Monaten (UTC) aufgeteilt. Bestehende Einträge werden beim Update unverändert übernommen, Nummern und Prüfkette laufen weiter. Änderungs-, Lösch- und Leer-Sperre gelten für die Gesamttabelle und jeden Monatsabschnitt. Neue Abschnitte legt jeder Eintrag bei Bedarf selbst an, der Worker hält drei Monate im Voraus bereit. Dazu `audit_retention` (eine Zeile) und die Funktion `audit_log_drop_month`. Sie entfernt einen Monat nur, wenn die Frist abgelaufen ist und der Vermerk dazu im Protokoll steht. Der Zweck „reviewer“ kommt für den Postausgang dazu,
+  - Löschfrist 31 bis 730 Tage, Standard 90. Der Worker läuft stündlich und löscht nachts (2 bis 4 Uhr Ortszeit) ganze Monate, sobald ihr letzter Tag länger als die Frist zurückliegt. Vorher schreibt er den Vermerk „Monat nach Löschfrist gelöscht“ mit Anzahl und letztem Prüfwert. Mitgelöscht werden Alarme, erledigte Aufgaben und beendete Not-Aus-Einträge, die älter als die Frist sind. Die Prüfung der Kette beginnt beim ersten verbliebenen Eintrag, verankert am Vermerk. Ein Monat, der ohne Vermerk fehlt, fällt als Bruch auf,
+  - Änderung der Frist: Ein Admin schlägt vor (mit freiwilliger Begründung), ein Prüfer stimmt zu oder lehnt ab. Gibt es keinen aktiven Prüfer, gilt die Änderung sofort und ist sichtbar als „ohne Prüfer“ markiert,
+  - Mails an Prüfer (KONZEPT.md, Abschnitt 9): „Wartet auf Ihre Freigabe“, wenn eine Freigabe nur noch ein Prüfer geben kann (eigener MCP oder ⚡ der einzigen Admin, Löschfrist), und „Freigabe ohne zweite Person“, wenn etwas ohne zweite Person durchging (MCP, Recht für sich selbst, ⚡). Nie Objektnamen, Inhalte oder Parameter. Jede Benachrichtigung steht als Systemeintrag im Protokoll,
+  - „Mein Protokoll“ (`GET /api/my/audit`, alle Rollen): eigene Anmeldungen, Verbindungen und Aufrufe der eigenen MCPs mit Parametern (auch gelöschter MCPs), Änderungen an Konto und Rechten mit dem Namen des Admins, Alarme, Sperren, globaler Not-Aus. Nichts über andere Personen und keine internen Systemeinträge. Filter nach Art, MCP und Zeitraum,
+  - Export als CSV (Semikolon, UTF-8 mit BOM für Excel, Zeit in der Zeitzone der Instanz, Formeln entschärft) und als JSON mit Prüfwerten, die sich außerhalb nachrechnen lassen. Gestreamt, Stand zum Zeitpunkt des Klicks. Jeder Export steht im Protokoll (wer, welcher Filter, wie viele Einträge). Ganzes Protokoll für Admins und Prüfer (`GET /api/audit/export`), eigenes für alle (`GET /api/my/audit/export`),
+  - Prüfbericht (`GET /api/report`, Admins und Prüfer): Stand mit Prüfkette und Löschfrist, Quellen, Einstufung, Rechte als Anteil pro Person und Quelle, MCPs mit Vorlage und Freigabe, Sperr- und Alarmregeln mit Abweichungen pro MCP, besondere Vorgänge (ohne zweite Person, ⚡, Not-Aus, automatische Sperren, Löschfrist),
+  - Prüfer sehen in persönlichen Postfächern keine Ordnernamen: Stadtplan, Objekte und effektive Rechte zeigen am Postfach nur „N Ordner, M Ausnahmen (k× 🔴)“,
+  - weitere Schnittstellen: `GET /api/retention`, `PUT /api/admin/retention`, `POST /api/admin/retention/approve|discard`.
+- **Erledigt (Oberfläche):**
+  - neue Seite „Prüfbericht“ für Admins und Prüfer, druckbar (Drucken → PDF, Navigation ausgeblendet),
+  - neue Seite „Mein Protokoll“: für Mitarbeiter in der Navigation, für Admins und Prüfer über das Kontomenü und „Mein Konto“. Am eigenen MCP im Personen-Popup führt „Protokoll“ direkt zum gefilterten Protokoll,
+  - Protokoll: Knopf „Exportieren“ (CSV oder JSON) mit dem aktuellen Filter, Prüfkette mit „ab …, davor nach Löschfrist gelöscht“,
+  - Seite „Regeln“: Block „Löschfrist“ mit Vorschlag, Zustimmen, Ablehnen und Verwerfen,
+  - die lesbaren Texte des Protokolls liegen jetzt in `src/shared/audit-text.ts` und gelten für Oberfläche und Export gleich.
+- **Lokal geprüft:**
+  - 143 automatische Tests gegen echtes Postgres, davon 18 neu für M6 (`test/m6-transparency.test.ts`): Update eines bestehenden Logs auf Monatsabschnitte mit durchlaufender Kette, Lösch-Sperre je Abschnitt, Löschung nach Frist mit Vermerk und Prüfung danach, Ablehnung der Datenbank-Funktion vor Fristablauf und ohne Vermerk, Lücke ohne Vermerk fällt auf, Frist vorschlagen, zustimmen, ablehnen, ohne Prüfer, Mails an Prüfer über Mailpit (ohne Objektnamen, keine Mail bei zweitem Admin), „Mein Protokoll“ ohne Einträge anderer Personen, eigenes Protokoll der Admin ohne Aufrufe fremder MCPs, CSV mit BOM, Semikolon und entschärften Formeln, JSON mit nachgerechneter Kette, Prüfbericht, keine Ordnernamen für Prüfer,
+  - `npm run typecheck`, `npm run build` und `npm audit` ohne Fehler,
+  - Durchlauf im Browser mit echtem Web-Prozess gegen eigene Datenbank `data_town_m6` als Prüferin (Prüfbericht, Postfach ohne Ordnernamen, effektive Rechte mit Hinweis, Export-Menü, Zustimmung zur Löschfrist, „Mein Protokoll“ über das Kontomenü), als Mitarbeiter (nur Stadtplan und „Mein Protokoll“, Sprung vom MCP ins gefilterte Protokoll, nichts von anderen, Export) und als Admin (Löschfrist vorschlagen, „Mein Protokoll“ über „Mein Konto“, Ordnernamen sichtbar). Der Worker hat beim Start zwei alte Demo-Monate mit Vermerk gelöscht.
+- **Noch offen:**
+  - Der Druck des Prüfberichts ist nur über die Druck-Stile gebaut, nicht in der Druckvorschau geprüft,
+  - Einträge im Protokoll selbst (z.B. „Recht geändert“, „Werkzeug-Aufruf“ mit Parametern) können weiterhin Namen von Ordnern in persönlichen Postfächern enthalten. Prüfer sehen sie dort. Ausgeblendet sind sie nur in Stadtplan, Objekten und effektiven Rechten,
+  - Migration 0009 baut die Protokoll-Tabelle beim Update einmal um. Bei sehr großen Protokollen dauert das Update entsprechend länger.
 
 ## M7 – Betrieb und Pilot (M)
 
@@ -261,7 +286,7 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
 
 **Testbar, wenn:** ein Pilotkunde selbst eine Instanz aufsetzt.
 
-**Stand 14.12.2026: umgesetzt und lokal getestet, nicht committet, nicht ausgerollt.** Offen sind das Release 0.7.0 und der Durchlauf der Anleitung auf einer neuen Coolify-Ressource. Die fünf Einzelfragen (Backup vor Migrationen, Rollback und Wiederherstellung, „Update verfügbar“, Betreiber-Sicht, Einrichtungsanleitung) sind vorher bestätigt und in KONZEPT.md eingetragen (Abschnitt 12).
+**Stand 14.12.2026: umgesetzt, lokal getestet und mit M6 zusammengeführt, nicht ausgerollt.** Offen sind das Release 0.7.0 und der Durchlauf der Anleitung auf einer neuen Coolify-Ressource. Die fünf Einzelfragen (Backup vor Migrationen, Rollback und Wiederherstellung, „Update verfügbar“, Betreiber-Sicht, Einrichtungsanleitung) sind vorher bestätigt und in KONZEPT.md eingetragen (Abschnitt 12).
 - **Erledigt (Backend):**
   - Backup vor Migrationen (`src/ops/backup.ts`, `src/ops/pgtools.ts`):
     - `pg_dump` im Custom-Format, nur wenn Migrationen ausstehen und die Datenbank nicht leer ist, innerhalb der Migrationssperre (`migrate()` hat dafür die Haken `onLocked` und `beforeApply`),
@@ -303,7 +328,7 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
   - häufige Fehler,
   - Abschnitt für betreute Instanzen.
 - **Lokal geprüft:**
-  - 145 automatische Tests gegen echtes Postgres, davon 20 neu für M7 mit echtem `pg_dump` und `pg_restore` 18. Lokal laufen sie über `docker exec` im Dev-Container, in der CI über den installierten Client. Die Tests prüfen:
+  - Nach dem Zusammenführen mit M6 163 automatische Tests gegen echtes Postgres (Schema-Version 10, der echte Rollback-Test läuft damit über das in Monatsabschnitte geteilte Protokoll), davon 20 neu für M7 mit echtem `pg_dump` und `pg_restore` 18. Lokal laufen sie über `docker exec` im Dev-Container, in der CI über den installierten Client. Die Tests prüfen:
     - Backup nur bei ausstehenden Migrationen, keine Migration ohne Backup und keine halbe Datei, Aufbewahrung.
     - **Echter Rollback:** alte Version mit Daten, Update mit echter Migration 0010, neue Daten, die alte Version startet nicht und nennt das Backup. Mit `DATA_TOWN_RESTORE` ist der alte Stand zurück, die neuen Daten fehlen, die Prüfkette ist intakt. Die Sicherung des vorherigen Stands enthält die neuen Daten. Ein zweiter Start bewirkt nichts, ein erneutes Update klappt.
     - Wiederherstellung ohne Versionswechsel, zu neues Backup abgelehnt, Pfade abgelehnt.
@@ -325,14 +350,14 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
   - Update deiner Coolify-Instanz auf 0.7.0 mit der neuen Vorlage (Volume `data-town-backups`).
   - Anleitung auf einer neuen Coolify-Ressource nachvollziehen. Dabei die Angaben zur Oberfläche von Coolify prüfen (Docker Compose Empty, Domain am Dienst web, Backups am Dienst postgres, Notifications „Container Status Changes“), danach mit einem Pilotkunden.
   - Betreiber-Sicht auf deinem Coolify anlegen.
-  - Beim Zusammenführen mit M6: `test/health.test.ts` erwartet dann Schema-Version 10 (M6: 9). KONZEPT.md, Kopfzeile und Abschnitt 16, um M7 ergänzen.
 
 ## Nach v1
 
 ### M8 – Anonymisierung live (M)
 
 - Schritt „Anonymisieren“ in der Pipeline nach dem Filtern (z.B. mit Microsoft Presidio, Deutsch)
-- Rechte-Option „🟡 nur anonymisiert lesen“
+- Schalter pro Datenquelle für Admins; Ausschalten nur mit Begründung und Zustimmung eines Prüfers (Richtung bestätigt am 13.12.2026, siehe KONZEPT.md, Abschnitt 10)
+- Vorher: Oberfläche für die Mitsprache der Admins, was anonymisiert wird und was nicht, separat entwerfen; danach die Einzelfragen
 
 **Testbar, wenn:** ein MCP eine Mail aus einem 🟡-Ordner liest und Namen sowie Adressen durch Platzhalter ersetzt sind.
 

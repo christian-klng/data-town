@@ -45,6 +45,12 @@ export function EffectiveRightsModal({ mcpId, onClose }: { mcpId: string | null;
               Not-Aus {data.stop.scope === "global" ? "global" : "für diese Person"}: Jeder Aufruf wird abgelehnt.
             </Alert>
           )}
+          {data.hiddenPersonalFolders > 0 && (
+            <Text size="xs" c="dimmed">
+              {data.hiddenPersonalFolders} {data.hiddenPersonalFolders === 1 ? "Ordner" : "Ordner"} im persönlichen Postfach ohne Namen ausgeblendet. Die Namen sehen
+              nur Admins.
+            </Text>
+          )}
           {data.objects.length === 0 ? (
             <Text size="sm" c="dimmed">
               Die Person hat noch kein Recht auf ein Objekt.
