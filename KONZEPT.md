@@ -1,6 +1,6 @@
 # data-town – Konzept
 
-Stand: 14.12.2026 · Status: Konzept vollständig, alle Grundsatzentscheidungen und die Einzelfragen zu M3, M4, M5, M6 und M7 bestätigt; Anonymisierung zurückgestellt
+Stand: 14.12.2026 · Status: Konzept vollständig, alle Grundsatzentscheidungen und die Einzelfragen zu M3, M4, M5, M6, M7 und zur MCP-Spezifikation 2026-07-28 bestätigt; Anonymisierung zurückgestellt
 
 ## 1. Zweck und Abgrenzung
 
@@ -581,9 +581,21 @@ Leitlinie: so wenige Bausteine wie möglich, denn jeder Baustein muss in jeder K
 - Nur der Löschfrist-Job entfernt ganze Monate, über eine eigene Datenbank-Funktion mit Vermerk (siehe 10, „Löschfrist im Detail“).
 
 **OAuth für MCP:**
-- Die App ist selbst der OAuth-Server für die KI-Clients, inklusive Selbst-Registrierung der Clients nach MCP-Standard.
+- Die App ist selbst der OAuth-Server für die KI-Clients.
+- Clients weisen sich bevorzugt mit einem **Client ID Metadata Document (CIMD)** aus (bestätigt am 14.12.2026):
+  - Die `client_id` ist eine HTTPS-Adresse, unter der der Client seine Angaben veröffentlicht, z.B. `https://chatgpt.com/oauth/client.json`. Claude und ChatGPT nutzen das von selbst, sobald der OAuth-Server es anbietet.
+  - Angenommen wird jede HTTPS-Adresse, so offen wie die Selbst-Registrierung (siehe 1: Welches KI-Tool genutzt wird, regelt das Unternehmen organisatorisch). Die Zustimmungsseite zeigt die Domain des Clients deutlich an, die Freigabe bleibt bei der Person.
+  - Der Abruf ist gegen SSRF geschützt: nur HTTPS, nur öffentliche Adressen, keine Weiterleitungen, Zeit- und Größenlimit, Zwischenspeicher.
+  - Ein Client per CIMD ist ein Eintrag, egal wie oft er sich verbindet.
+- Die **Selbst-Registrierung** (Dynamic Client Registration) bleibt für ältere Clients, solange die MCP-Spezifikation sie führt. Sie ist seit 2026-07-28 veraltet und frühestens ab 2027-07-28 entfernbar.
+- Die Antwort der Anmeldung nennt den Aussteller (`iss`, RFC 9207), auch bei Fehlern.
 - Angemeldet wird mit dem eigenen Konto der Person, mit zweitem Faktor, wo er eingerichtet ist.
 - Jedes Token kann sie sofort widerrufen.
+
+**MCP-Protokoll** (bestätigt am 14.12.2026):
+- Der MCP-Endpunkt spricht die Spezifikation 2026-07-28 und für ältere Clients weiter 2025-11-25. Beides läuft am selben Endpunkt, zustandslos und ohne Sitzungen. Nur 2026 anzubieten ginge nicht, denn ältere Clients können dann nicht mehr verbinden.
+- Grundlage ist das offizielle SDK v2 (`@modelcontextprotocol/server`). Die Umstellung kommt vor dem 27.01.2027, denn bis dahin hat das SDK v1 Updates zugesagt.
+- Rechte, Log und Not-Aus richten sich nur nach dem Token und dem Inhalt der Anfrage. Die neuen Kopfzeilen (`Mcp-Method`, `Mcp-Name`) prüft das SDK gegen den Inhalt.
 
 **Adressen:** Jeder MCP hat eine eigene Adresse (`/mcp/<id>`). Ein Token gilt nur für genau diesen MCP.
 

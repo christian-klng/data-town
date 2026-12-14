@@ -354,6 +354,68 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
   - Anleitung auf einer neuen Coolify-Ressource nachvollziehen. Dabei die Angaben zur Oberfläche von Coolify prüfen (Docker Compose Empty, Domain am Dienst web, Backups am Dienst postgres, Notifications „Container Status Changes“), danach mit einem Pilotkunden.
   - Betreiber-Sicht auf deinem Coolify anlegen.
 
+## M7a – MCP-Spezifikation 2026-07-28 und SDK v2 (M)
+
+Anlass: Die MCP-Spezifikation 2026-07-28 macht das Protokoll zustandslos (kein `initialize`, keine Sitzung, Version und Fähigkeiten in jeder Anfrage) und erklärt die Selbst-Registrierung zugunsten von CIMD für veraltet. Das SDK v1 (`@modelcontextprotocol/sdk`) bekommt 2026-07-28 nie. Updates hat es nur bis mindestens 27.01.2027 zugesagt. Heute bricht nichts: Neuere Clients fallen bei älteren Servern auf 2025 zurück. Entscheidungen in KONZEPT.md, Abschnitt 13 (bestätigt am 14.12.2026). Ziel: Release 0.8.0 vor dem 27.01.2027.
+
+- **0 Messen** (klein, auch vorab als 0.7.2 möglich): In `src/web/routes/mcp.ts` pro MCP-Anfrage `MCP-Protocol-Version`, `method` und bei `initialize` den `clientInfo` ins Betriebslog schreiben, nicht ins Protokoll. Danach Claude und ChatGPT verbinden. So wissen wir, welche Version sie heute sprechen.
+- **1 SDK v2:** `@modelcontextprotocol/server` und `@modelcontextprotocol/node` in 2.5.x, exakt gepinnt. `@modelcontextprotocol/client` nur für die Tests. `@modelcontextprotocol/sdk` entfernen. Vorher den Codemod als Vorschau laufen lassen (`npx @modelcontextprotocol/codemod v1-to-v2 . --dry-run`).
+  - `src/mcp/server.ts`: Imports umstellen, `inputSchema: z.object(allowed.tool.inputSchema)`, denn reine Shapes sind in v2 veraltet. `ZodRawShape` in `src/connectors/types.ts` bleibt.
+- **2 Endpunkt** `src/web/routes/mcp.ts`:
+  - `createMcpHandler(factory, { legacy: "stateless", responseMode: "json" })` einmal beim Start anlegen, mit `toNodeHandler` aus `@modelcontextprotocol/node` einhängen. Damit laufen 2025 und 2026 am selben Endpunkt.
+  - Die eigene Token-Prüfung bleibt davor (401 mit `resource_metadata` wie bisher). Grant, MCP und Person gehen als `authInfo` an die asynchrone Fabrik, die wie bisher `buildMcpServer` aufruft.
+  - GET und DELETE bleiben 405. CORS: `allow-headers` um `mcp-method` und `mcp-name` ergänzen (Inspector im Browser).
+- **3 Kennzeichnungen:**
+  - `tools/list` und `server/discover` ausdrücklich mit `cacheScope: "private"` und `ttlMs: 0` (SDK-Standard, trotzdem explizit setzen). Die Werkzeuge hängen vom Token ab, Rechte und Not-Aus sollen sofort sichtbar sein.
+  - Die feste Reihenfolge der Werkzeuge (Quellen nach Name) bleibt.
+- **4 CIMD** (`src/oauth/` mit neuer Datei für den Abruf, `src/web/routes/oauth.ts`, `ui/src/pages/ConsentPage.tsx`, Migration 0011):
+  - Metadaten: `client_id_metadata_document_supported: true`. `none` steht schon in `token_endpoint_auth_methods_supported`.
+  - Beginnt die `client_id` bei `/oauth/authorize` oder `/oauth/token` mit `https://`, das Dokument laden statt eine registrierte Zeile zu suchen. Prüfungen:
+    - `client_id` im Dokument gleich der Adresse, HTTPS mit Pfad,
+    - Name auflösen, private, Loopback- und Link-Local-Adressen ablehnen, an die geprüfte IP verbinden,
+    - keine Weiterleitungen, Zeitlimit 5 s, höchstens 64 KB,
+    - gültiges JSON mit `client_id`, `client_name` und `redirect_uris`,
+    - `redirect_uri` exakt enthalten (Loopback-Regel wie heute), nur öffentliche Clients (`none`).
+  - Zwischenspeicher nach `Cache-Control`, höchstens 24 h. Ein CIMD-Client ist eine Zeile in `oauth_clients` mit Art `cimd` und Abrufzeit (Migration 0011), damit Grants und Codes wie bisher darauf verweisen.
+  - Zustimmungsseite: Domain des Clients groß (z.B. „chatgpt.com“), der selbst gewählte Name klein. Warnhinweis, wenn nur localhost-Adressen als Rückleitung angegeben sind.
+  - Die Selbst-Registrierung bleibt unverändert. Ein mitgeschicktes `application_type` wird angenommen und ignoriert.
+- **5 Tests:**
+  - `test/mcp-client.ts` auf den v2-Client umstellen. Die bestehenden MCP-Tests laufen in beiden Epochen: 2025 über den Standard-Client, 2026 über `versionNegotiation: { mode: { pin: "2026-07-28" } }`.
+  - Neu für das Protokoll:
+    - `server/discover`,
+    - unbekannte Version ergibt `-32022` mit Liste,
+    - `Mcp-Name` ungleich Inhalt ergibt 400 mit `-32020`,
+    - `cacheScope` ist `private`, `initialize` geht weiter,
+    - GET und DELETE ergeben 405,
+    - Token für einen anderen MCP ergibt 401,
+    - Not-Aus und Sperrregeln wirken in beiden Epochen.
+  - Neu für CIMD, gegen einen nachgebauten Metadaten-Server (`http://127.0.0.1` nur im Testmodus erlaubt):
+    - Erfolg mit einer Client-Zeile für mehrere Verbindungen,
+    - Abweichende `client_id`, fehlende `redirect_uri`, zu groß, Zeitüberschreitung, Weiterleitung und private IP werden abgelehnt,
+    - Zwischenspeicher, Erneuerung mit Refresh-Token,
+    - Zustimmung zeigt die Domain.
+  - `iss` steht in allen Rückleitungen (Erfolg, Ablehnung, Fehler).
+- **6 Echt:** auf Coolify ausrollen, Claude und erstmals ChatGPT verbinden. Prüfen: CIMD wird genutzt (eine Client-Zeile), die Version steht im Betriebslog, Lesen geht, ✏️ mit Bestätigung im Client.
+
+**Bewusst nicht dabei** (Spezifikation erlaubt es, bringt uns jetzt nichts):
+- `subscriptions/listen`: wir melden `listChanged: false`.
+- Rückfragen an die Person mitten im Aufruf (MRTR/Elicitation), z.B. für ⚡. Später prüfen, aber nie als Sicherheitsmechanismus, denn der Client beantwortet sie.
+- Sampling, Roots, Logging: veraltet, nutzen wir nicht.
+- Tasks-Erweiterung.
+- `x-mcp-header`: Parameter wie Repo oder Ordner wären sonst für Proxies sichtbar.
+- `outputSchema`/`structuredContent`.
+- Scope-Step-up: wir haben einen Scope.
+
+**Risiken:**
+- Die v2-API hat sich von 2.0 bis 2.5 noch bewegt, deshalb exakt pinnen.
+- Claude und ChatGPT dokumentieren keine Protokollversion. Verhalten unter 2026 erst im echten Test sicher.
+- Rückweg: zurück auf 0.7.x mit `DATA_TOWN_RESTORE`. Vor Migration 0011 entsteht automatisch ein Backup (M7).
+- Der CIMD-Abruf ist eine neue ausgehende Verbindung des Dienstes web. Bei betreuten Instanzen läuft sie über die feste IP. SSRF ist das Hauptrisiko, daher die Prüfungen in Schritt 4.
+- Bestehende Verbindungen per Selbst-Registrierung laufen weiter. Clients wechseln erst bei einer neuen Verbindung auf CIMD, kurzzeitig gibt es dann alte und neue Einträge in „Meine MCPs“.
+- `iss` und CIMD brauchen einen festen Aussteller: Auf jeder Instanz `PUBLIC_URL` setzen (auf Coolify prüfen).
+
+**Testbar, wenn:** Claude und ChatGPT sich per CIMD verbinden, Daten lesen und das Betriebslog ihre Protokollversion zeigt. Ein Test-Client mit 2026-07-28 und einer mit 2025-11-25 bekommen dieselben Werkzeuge und Sperren.
+
 ## Nach v1
 
 ### M8 – Anonymisierung live (M)
