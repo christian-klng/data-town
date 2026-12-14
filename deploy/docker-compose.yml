@@ -13,10 +13,17 @@
 #
 # Optional:
 #   PUBLIC_URL         öffentliche Adresse, z.B. https://data-town.firma.de (sonst aus der Anfrage ermittelt)
+#   DATA_TOWN_RESTORE  Name einer Backup-Datei aus /backups: wird beim nächsten Start eingespielt (Rollback)
+#   UPDATE_CHECK       false schaltet die tägliche Abfrage „Update verfügbar“ bei GitHub ab
+#   DATA_TOWN_MANAGED  true bei betreuten Instanzen (Updates spielt der Betreiber ein)
 #
 # Ersteinrichtung: Nach dem ersten Start steht im Log von "web" ein Einrichtungscode.
 #
-# Update: DATA_TOWN_VERSION erhöhen und neu ausrollen. Datenbankänderungen spielt die App beim Start ein.
+# Update: DATA_TOWN_VERSION erhöhen und neu ausrollen. Vor Datenbankänderungen legt die App ein Backup in /backups an
+# (Volume data-town-backups) und spielt die Änderungen danach automatisch ein.
+# Rollback: DATA_TOWN_VERSION auf die vorherige Version und DATA_TOWN_RESTORE auf das Backup setzen, neu ausrollen.
+#
+# Anleitung: deploy/EINRICHTUNG.md
 
 services:
   web:
@@ -31,6 +38,11 @@ services:
       - DATA_TOWN_MASTER_KEY=${SERVICE_PASSWORD_64_MASTERKEY}
       - PUBLIC_URL=${PUBLIC_URL:-}
       - LOG_LEVEL=${LOG_LEVEL:-info}
+      - DATA_TOWN_RESTORE=${DATA_TOWN_RESTORE:-}
+      - UPDATE_CHECK=${UPDATE_CHECK:-true}
+      - DATA_TOWN_MANAGED=${DATA_TOWN_MANAGED:-false}
+    volumes:
+      - data-town-backups:/backups
     depends_on:
       postgres:
         condition: service_healthy
@@ -53,6 +65,11 @@ services:
       - DATABASE_URL=postgres://${SERVICE_USER_POSTGRES}:${SERVICE_PASSWORD_POSTGRES}@postgres:5432/${POSTGRES_DB:-data_town}
       - DATA_TOWN_MASTER_KEY=${SERVICE_PASSWORD_64_MASTERKEY}
       - LOG_LEVEL=${LOG_LEVEL:-info}
+      - DATA_TOWN_RESTORE=${DATA_TOWN_RESTORE:-}
+      - UPDATE_CHECK=${UPDATE_CHECK:-true}
+      - DATA_TOWN_MANAGED=${DATA_TOWN_MANAGED:-false}
+    volumes:
+      - data-town-backups:/backups
     depends_on:
       postgres:
         condition: service_healthy
@@ -67,6 +84,8 @@ services:
       - POSTGRES_DB=${POSTGRES_DB:-data_town}
     volumes:
       - data-town-db:/var/lib/postgresql
+      # Nur lesend, für den Notweg beim Rollback auf eine Version vor 0.7.0 (siehe deploy/EINRICHTUNG.md).
+      - data-town-backups:/backups:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -75,3 +94,4 @@ services:
 
 volumes:
   data-town-db:
+  data-town-backups:

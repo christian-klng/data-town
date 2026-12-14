@@ -245,6 +245,41 @@ button {
   background: #efeff1;
 }
 
+/* Update verfügbar (nur Admins): Punkt am Konto, Hinweis im Konto-Menü. */
+.dt-update-dot {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--dt-accent);
+  box-shadow: 0 0 0 2px #f7f7f8;
+}
+
+.dt-update-hint {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 4px 4px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--dt-accent-soft);
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--dt-muted);
+}
+
+.dt-update-hint strong {
+  color: var(--dt-text);
+  font-weight: 600;
+}
+
+.dt-update-hint a {
+  color: var(--dt-accent);
+  text-decoration: none;
+}
+
 .dt-panel {
   position: relative;
   flex: 1;

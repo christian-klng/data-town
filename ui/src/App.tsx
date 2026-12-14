@@ -258,9 +258,14 @@ function Sidebar({ me, status, pages, current }: { me: Me; status: Status; pages
 
       <Menu position="top-start" shadow="xl" width={220}>
         <Menu.Target>
-          <button type="button" className="dt-account" aria-label="Konto">
-            <span className="dt-avatar dark" style={{ width: 22, height: 22 }} aria-hidden="true">
+          <button
+            type="button"
+            className="dt-account"
+            aria-label={status.update ? `Konto, Update verfügbar: ${status.update.latestVersion}` : "Konto"}
+          >
+            <span className="dt-avatar dark" style={{ width: 22, height: 22, position: "relative" }} aria-hidden="true">
               {initials}
+              {status.update && <span className="dt-update-dot" />}
             </span>
             <span style={{ display: "flex", flexDirection: "column", minWidth: 0, lineHeight: 1.25 }}>
               <span className="dt-ellipsis" style={{ color: "var(--dt-text)", fontWeight: 500 }}>
@@ -279,9 +284,30 @@ function Sidebar({ me, status, pages, current }: { me: Me; status: Status; pages
           </Menu.Item>
           <Menu.Divider />
           <Menu.Label>Version {status.version}</Menu.Label>
+          {status.update && <UpdateHint update={status.update} />}
         </Menu.Dropdown>
       </Menu>
     </aside>
+  );
+}
+
+// ---- Update verfügbar (KONZEPT.md, Abschnitt 12) -------------------------------------------------------------
+
+function UpdateHint({ update }: { update: NonNullable<Status["update"]> }) {
+  return (
+    <div className="dt-update-hint" role="status">
+      <strong>Update verfügbar: {update.latestVersion}</strong>
+      <span>
+        {update.managed
+          ? "Der Betreiber spielt Updates ein."
+          : "Versionsnummer in Coolify erhöhen und neu ausrollen, ein Backup entsteht automatisch."}
+      </span>
+      {update.releaseUrl && (
+        <a href={update.releaseUrl} target="_blank" rel="noreferrer">
+          Was ist neu?
+        </a>
+      )}
+    </div>
   );
 }
 

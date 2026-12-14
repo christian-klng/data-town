@@ -445,9 +445,46 @@ Die App ist das wertvollste System, weil sie alle Zugänge hält. Deshalb:
 - **Updates bei betreuten Instanzen:** Dein Coolify folgt dem Repo, du spielst neue Versionen ein.
 - **Öffentlich:** Repo und Image sind öffentlich. Für das Einrichten braucht es keine Zugangsdaten zur Registry. Ein Vertragsende lässt sich deshalb nicht technisch durchsetzen (z.B. durch Sperren von Updates), sondern nur vertraglich.
 - **Updates bei selbst betriebenen Instanzen:** Der Kunde nutzt die Vorlage-Datei. Für ein Update erhöht er die Versionsnummer in Coolify. Die App zeigt „Update verfügbar“.
+- **„Update verfügbar“** (bestätigt am 13.12.2026):
+  - Der Release-Workflow legt nach dem erfolgreichen Bau des Images ein GitHub-Release mit kurzen Release-Notes an.
+  - Der Worker fragt einmal am Tag die öffentliche Schnittstelle `releases/latest` des Repos ab, ohne Zugangsdaten, und speichert das Ergebnis. Es zählen nur Versionen X.Y.Z, die höher sind als die laufende.
+  - Die App schickt dabei nichts mit, GitHub sieht nur die IP-Adresse des Servers. Mit `UPDATE_CHECK=false` ist die Abfrage aus, dann gibt es keinen Hinweis.
+  - Nur Admins sehen den Hinweis: ein Punkt am Konto-Menü, dort „Update verfügbar: X.Y.Z“ mit Link zu den Release-Notes und dem Satz „Versionsnummer in Coolify erhöhen und neu ausrollen, ein Backup entsteht automatisch.“ Kein Banner, keine Aufgabe, keine Mail.
+  - Bei betreuten Instanzen (`DATA_TOWN_MANAGED=true`) lautet der Satz „Der Betreiber spielt Updates ein“.
+  - `/api/status` liefert die neue Version nur angemeldeten Admins mit, `/health` bleibt unverändert.
 - **Kein automatisches „latest“:** Instanzen laufen nur auf freigegebenen Versionsnummern. Die Version ist in der App sichtbar.
 - **Beim Start** legt die App ein Backup an und spielt Datenbankänderungen automatisch ein. Das muss auch klappen, wenn ein Kunde Versionen überspringt. **Rollback** heißt: vorherige Version starten und das Backup einspielen.
+- **Backup vor Migrationen** (bestätigt am 13.12.2026):
+  - Die App sichert mit `pg_dump` (Custom-Format). Der Postgres-Client gehört dafür ins Image.
+  - Gesichert wird nur, wenn Migrationen ausstehen, also beim ersten Start einer neuen Version. Das geschieht innerhalb der Migrationssperre, damit nur einer von web und worker sichert.
+  - Die Backups liegen in einem eigenen Volume (`/backups`). Der Dateiname nennt Zeitpunkt, App-Version und Schema-Version.
+  - **Ohne Backup keine Migration:** Scheitert das Backup, bricht der Start mit klarer Meldung ab, und die Datenbank bleibt unverändert.
+  - Die App behält die letzten 5 Backups vor Migrationen und löscht ältere. Sie ersetzen nicht die täglichen Backups von Coolify, sondern sichern genau den Stand vor einem Update.
+  - Bei leerer Datenbank (neue Instanz) gibt es kein Backup.
+  - Das Backup enthält den Tresor nur verschlüsselt. Ohne den Hauptschlüssel ist es wertlos, er wird deshalb gesondert gesichert.
+- **Rollback und Wiederherstellung** (bestätigt am 13.12.2026):
+  - In Coolify ohne Terminal: `DATA_TOWN_VERSION` auf die vorherige Version setzen, `DATA_TOWN_RESTORE` auf den Namen der Backup-Datei, neu ausrollen.
+  - Beim Start, vor den Migrationen und innerhalb derselben Sperre, prüft die App die Datei: Sie muss existieren, und ihre Schema-Version darf nicht neuer sein als die App. Sonst bricht der Start mit klarer Meldung ab.
+  - Vor dem Einspielen sichert die App den aktuellen Stand als „vor-wiederherstellung“. So geht nichts verloren, was zwischen Update und Rollback entstanden ist, z.B. Log-Einträge.
+  - Danach leert sie die Datenbank und spielt das Backup mit `pg_restore` ein. Die Wiederherstellung wird in der Datenbank vermerkt und steht im Log (System, Datei).
+  - Anschließend läuft der Start normal weiter. Ist das Backup älter als die App, werden die fehlenden Migrationen wieder eingespielt. Derselbe Weg dient so auch der Wiederherstellung ohne Versionswechsel.
+  - Bleibt die Variable stehen, passiert beim nächsten Start nichts mehr, nur eine Warnung im Log.
+  - Ist die Datenbank neuer als die App und keine Variable gesetzt, nennt die Fehlermeldung die vorhandenen Backups und den Ablauf.
+  - Das kann erst die Version mit M7. Für einen Rollback auf ältere Versionen ist das Backup-Volume zusätzlich nur lesend im Postgres-Container eingehängt. Die Anleitung nennt den Befehl für das Coolify-Terminal als Notweg.
 - **Betreiber-Sicht:** Ein zentraler Überblick über alle Instanzen zeigt nur Gesundheit und Version, **nie Kundendaten oder Logs**. Selbst betriebene Instanzen erscheinen dort nur, wenn der Kunde zustimmt.
+- **Betreiber-Sicht im Detail** (bestätigt am 13.12.2026):
+  - Eine dritte Rolle `operator` im selben Image, als eigene kleine Bereitstellung auf dem Coolify des Betreibers (Vorlage `deploy/operator/docker-compose.yml`).
+  - Sie fragt jede Minute das öffentliche `/health` der Instanzen ab. An den Instanzen ändert sich nichts, keine Instanz schickt etwas nach außen. Zustimmung bei selbst betriebenen Instanzen heißt: Der Kunde nennt die Adresse, der Betreiber trägt sie ein.
+  - Ohne eigene Datenbank: Die Liste steht in `OPERATOR_INSTANCES` (Name=Adresse, durch Kommas getrennt), der letzte Zustand liegt im Speicher.
+  - Eine Tabelle im Aussehen der App: Name, Ampel (ok, eingeschränkt, nicht erreichbar), Version, Schema-Version, „Update verfügbar“ (eigene tägliche Abfrage bei GitHub) und „zuletzt erreichbar“.
+  - Geschützt mit Passwort (`OPERATOR_PASSWORD`, mindestens 16 Zeichen, HTTP Basic Auth) und HTTPS über Coolify, weil schon die Kundenliste vertraulich ist.
+  - Kein eigener Versand in M7. Ausfälle melden die Benachrichtigungen von Coolify („unhealthy“), die Anleitung zeigt das Einschalten.
+- **Einrichtungsanleitung** (bestätigt am 13.12.2026):
+  - Eine Datei `deploy/EINRICHTUNG.md` auf Deutsch, verlinkt aus der README, für die IT des Kunden.
+  - Nur für Coolify, weil die Vorlage dessen automatische Variablen nutzt. Ohne Coolify (eigene Variablen, eigener HTTPS-Proxy) kommt später.
+  - Aufbau: Vorbereitungsliste (Server, Domain, SMTP, seven.io, mindestens zwei Admins und ein Prüfer, pro Quelle wer was tun muss, z.B. Nextcloud-Admin legt den technischen Nutzer ohne Admin-Rechte an), Instanz in Coolify anlegen, Hauptschlüssel sichern, Backups, Ersteinrichtung, erste Quellen, KI-Client verbinden, Betrieb (Update, Rollback, Notweg, Benachrichtigungen bei Ausfall), häufige Fehler.
+  - Am Ende ein kurzer Abschnitt für den Betreiber zu betreuten Instanzen: `DATA_TOWN_MANAGED=true`, Eintrag in der Betreiber-Sicht, AVV, feste ausgehende IP.
+  - Geprüft wird sie lokal mit der Deploy-Vorlage auf leeren Volumes (inklusive Update, Backup und echtem Rollback) und danach auf einer neuen Coolify-Ressource.
 - **Pro Instanz:** eigener Tresor-Schlüssel und eigene Backups. Eine Instanz kann wiederhergestellt werden, ohne andere Kunden zu berühren.
 - **OAuth-Apps** (Google, Microsoft …) registriert jeder Kunde in seinem eigenen Konto als interne App.
 

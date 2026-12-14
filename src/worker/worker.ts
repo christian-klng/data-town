@@ -7,16 +7,19 @@ import type { Logger } from "../logger.js";
 import { evaluateAlarms } from "../alarms/evaluate.js";
 import { processOutbox, purgeOutbox } from "../notify/outbox.js";
 import { purgeExpiredOAuth } from "../oauth/oauth.js";
+import { checkForUpdate } from "../ops/updates.js";
 import { syncDueSources } from "../sources/sources.js";
 
 /** Alarmregeln jede Minute (KONZEPT.md, Abschnitt 9). */
 const ALARM_INTERVAL_MS = 60_000;
 /** Postausgang: neue Nachrichten, z.B. Einladungen aus dem Web-Prozess, gehen nach wenigen Sekunden raus. */
 const OUTBOX_INTERVAL_MS = 10_000;
+/** „Update verfügbar“: stündlich nachsehen, ob die letzte Abfrage älter als 24 Stunden ist (KONZEPT.md, Abschnitt 12). */
+const UPDATE_INTERVAL_MS = 60 * 60_000;
 
 export interface WorkerDeps {
   sql: Sql;
-  config: Pick<Config, "APP_VERSION" | "WORKER_HEARTBEAT_SECONDS"> & Partial<Pick<Config, "PUBLIC_URL">>;
+  config: Pick<Config, "APP_VERSION" | "WORKER_HEARTBEAT_SECONDS"> & Partial<Pick<Config, "PUBLIC_URL" | "UPDATE_CHECK">>;
   logger: Logger;
   vault: Vault;
   fetch?: typeof fetch;
@@ -90,6 +93,17 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
     return sending;
   };
 
+  let updating: Promise<void> | null = null;
+  const updates = (): Promise<void> => {
+    if (config.UPDATE_CHECK !== true) return Promise.resolve();
+    updating ??= checkForUpdate({ sql, logger, fetch: deps.fetch })
+      .catch((error: unknown) => logger.error({ err: error }, "Abfrage „Update verfügbar“ fehlgeschlagen"))
+      .finally(() => {
+        updating = null;
+      });
+    return updating;
+  };
+
   await heartbeat();
   const timer = setInterval(() => {
     void heartbeat();
@@ -97,8 +111,10 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
   }, config.WORKER_HEARTBEAT_SECONDS * 1000);
   const alarmTimer = setInterval(() => void alarms(), ALARM_INTERVAL_MS);
   const outboxTimer = setInterval(() => void send(), OUTBOX_INTERVAL_MS);
+  const updateTimer = setInterval(() => void updates(), UPDATE_INTERVAL_MS);
   void sync();
   void alarms();
+  void updates();
   logger.info({ workerId }, "Worker gestartet");
 
   return {
@@ -107,7 +123,8 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
       clearInterval(timer);
       clearInterval(alarmTimer);
       clearInterval(outboxTimer);
-      await Promise.all([syncing, alarming, sending]);
+      clearInterval(updateTimer);
+      await Promise.all([syncing, alarming, sending, updating]);
       await sql`delete from worker_heartbeat where worker_id = ${workerId}`;
       logger.info({ workerId }, "Worker beendet");
     },

@@ -23,6 +23,28 @@ export interface Migration {
   checksum: string;
 }
 
+/** Die Datenbank enthält Migrationen, die diese App-Version nicht kennt (Rollback ohne Wiederherstellung). */
+export class DatabaseNewerError extends Error {
+  constructor(
+    message: string,
+    readonly databaseVersion: number,
+    readonly appVersion: number,
+  ) {
+    super(message);
+    this.name = "DatabaseNewerError";
+  }
+}
+
+export interface MigrateHooks {
+  /**
+   * Läuft als Erstes innerhalb der Migrationssperre, z.B. für eine Wiederherstellung aus einem Backup.
+   * `schemaVersion` ist die höchste Migration, die diese App kennt.
+   */
+  onLocked?: (info: { schemaVersion: number }) => Promise<void>;
+  /** Läuft innerhalb der Sperre direkt vor dem Einspielen, nur wenn Migrationen ausstehen (z.B. für ein Backup). */
+  beforeApply?: (info: { currentVersion: number; pending: Migration[] }) => Promise<void>;
+}
+
 export interface MigrateResult {
   applied: Migration[];
   schemaVersion: number;
@@ -59,14 +81,16 @@ export async function loadMigrations(dir: string = defaultMigrationsDir): Promis
  */
 export async function migrate(
   sql: Sql,
-  options: { dir?: string; logger?: Logger } = {},
+  options: { dir?: string; logger?: Logger } & MigrateHooks = {},
 ): Promise<MigrateResult> {
   const migrations = await loadMigrations(options.dir);
   const known = new Map(migrations.map((migration) => [migration.version, migration]));
+  const schemaVersion = Math.max(0, ...migrations.map((migration) => migration.version));
   const conn = await sql.reserve();
   try {
     await conn`select pg_advisory_lock(${MIGRATION_LOCK_ID})`;
     try {
+      await options.onLocked?.({ schemaVersion });
       await conn`
         create table if not exists schema_migrations (
           version integer primary key,
@@ -80,9 +104,11 @@ export async function migrate(
       for (const row of rows) {
         const migration = known.get(row.version);
         if (!migration) {
-          throw new Error(
+          throw new DatabaseNewerError(
             `Die Datenbank enthält Migration ${row.version} (${row.name}), die diese App-Version nicht kennt. ` +
               "Die Datenbank ist neuer als die App. Für ein Rollback bitte das Backup von vor dem Update einspielen.",
+            Math.max(...rows.map((r) => r.version)),
+            schemaVersion,
           );
         }
         if (migration.checksum !== row.checksum) {
@@ -95,6 +121,9 @@ export async function migrate(
 
       const appliedVersions = new Set(rows.map((row) => row.version));
       const pending = migrations.filter((migration) => !appliedVersions.has(migration.version));
+      if (pending.length > 0) {
+        await options.beforeApply?.({ currentVersion: Math.max(0, ...appliedVersions), pending });
+      }
       for (const migration of pending) {
         options.logger?.info({ migration: label(migration) }, "Migration wird eingespielt");
         await conn`begin`;
@@ -113,7 +142,6 @@ export async function migrate(
         }
       }
 
-      const schemaVersion = Math.max(0, ...migrations.map((migration) => migration.version));
       return { applied: pending, schemaVersion };
     } finally {
       await conn`select pg_advisory_unlock(${MIGRATION_LOCK_ID})`;

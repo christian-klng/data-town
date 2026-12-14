@@ -261,6 +261,72 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
 
 **Testbar, wenn:** ein Pilotkunde selbst eine Instanz aufsetzt.
 
+**Stand 14.12.2026: umgesetzt und lokal getestet, nicht committet, nicht ausgerollt.** Offen sind das Release 0.7.0 und der Durchlauf der Anleitung auf einer neuen Coolify-Ressource. Die fünf Einzelfragen (Backup vor Migrationen, Rollback und Wiederherstellung, „Update verfügbar“, Betreiber-Sicht, Einrichtungsanleitung) sind vorher bestätigt und in KONZEPT.md eingetragen (Abschnitt 12).
+- **Erledigt (Backend):**
+  - Backup vor Migrationen (`src/ops/backup.ts`, `src/ops/pgtools.ts`):
+    - `pg_dump` im Custom-Format, nur wenn Migrationen ausstehen und die Datenbank nicht leer ist, innerhalb der Migrationssperre (`migrate()` hat dafür die Haken `onLocked` und `beforeApply`),
+    - Prüfung der fertigen Datei (enthaltene Schema-Version), erst dann umbenannt. Ohne Backup keine Migration,
+    - die letzten 5 je Art bleiben,
+    - die Verbindung geht über `PG*`-Variablen, Daten über stdin/stdout, so steht das Passwort nie in der Prozessliste.
+  - Rollback und Wiederherstellung mit `DATA_TOWN_RESTORE`:
+    - Name prüfen (ohne Pfad), Schema-Version des Backups prüfen (nicht neuer als die App),
+    - aktuellen Stand als `…_vor-wiederherstellung_…` sichern,
+    - Backup in ein neues Schema `public` einspielen, das alte erst bei Erfolg löschen. Schlägt es fehl, bleibt die Datenbank unverändert,
+    - Vermerk in `restore_history` (Datei und Prüfsumme, deshalb kein zweites Einspielen) und Log-Eintrag `system.restore`,
+    - danach normale Migrationen. Ist die Datenbank zu neu, nennt die Fehlermeldung Ablauf und vorhandene Backups.
+  - Migration 0010 (`0009` ist für M6 reserviert): `update_check` (eine Zeile) und `restore_history`.
+  - „Update verfügbar“ (`src/ops/updates.ts`):
+    - Der Worker fragt stündlich nach, ob die letzte Abfrage älter als 24 Stunden ist, dann `releases/latest` ohne Kennung (nur `accept` und `user-agent: data-town`),
+    - nur X.Y.Z zählt, ein Fehler lässt das letzte Ergebnis stehen,
+    - `UPDATE_CHECK=false` schaltet ab,
+    - `/api/status` liefert `update` nur angemeldeten Admins, mit `managed` aus `DATA_TOWN_MANAGED`.
+  - Betreiber-Sicht als Rolle `operator` (`src/operator/operator.ts`):
+    - ohne Datenbank, fragt jede Minute `/health` der Instanzen aus `OPERATOR_INSTANCES` ab und täglich GitHub nach der neuesten Version,
+    - Seite und `/api/instances` nur mit Passwort (Basic Auth, Vergleich in konstanter Zeit), eigenes `/health` ohne Passwort,
+    - Seite ohne JavaScript, mit strenger CSP und maskierten Namen.
+  - Konfiguration: `BACKUP_DIR` (im Image `/backups`), `PG_BIN_DIR`, `DATA_TOWN_RESTORE`, `UPDATE_CHECK`, `DATA_TOWN_MANAGED`. Leere Werte aus der Vorlage zählen wie nicht gesetzt.
+- **Erledigt (Oberfläche):** Punkt am Konto und im Konto-Menü „Update verfügbar: X.Y.Z“ mit Satz je Betriebsart und Link „Was ist neu?“, nur für Admins. Im Protokoll heißt der Eintrag „Backup eingespielt“, mit Datei und vorherigem Stand.
+- **Erledigt (Auslieferung):**
+  - Image mit `postgresql18-client` und `/backups` (gehört `node`, 0700). Backups sind 0600.
+  - `deploy/docker-compose.yml`:
+    - Volume `data-town-backups` für web und worker, im Postgres-Container nur lesend für den Notweg,
+    - neue Variablen.
+  - `deploy/operator/docker-compose.yml` mit `SERVICE_PASSWORD_64_OPERATOR`.
+  - Release-Workflow:
+    - legt nach dem Image-Push ein GitHub-Release an, Notes aus dem annotierten Tag, sonst automatisch,
+    - `contents: write` nur im Publish-Job.
+  - CI installiert `postgresql-client-18` für die Backup-Tests.
+- **Erledigt (Anleitung):** `deploy/EINRICHTUNG.md`, verlinkt aus der README:
+  - Vorbereitungsliste mit „wer macht was“ pro Quelle (Nextcloud-Admin, Mail-Admin, GitHub-Owner),
+  - Coolify, Hauptschlüssel, Backups, Ersteinrichtung, Quellen, KI-Client,
+  - Update, Rollback, Notweg, Überwachung,
+  - häufige Fehler,
+  - Abschnitt für betreute Instanzen.
+- **Lokal geprüft:**
+  - 145 automatische Tests gegen echtes Postgres, davon 20 neu für M7 mit echtem `pg_dump` und `pg_restore` 18. Lokal laufen sie über `docker exec` im Dev-Container, in der CI über den installierten Client. Die Tests prüfen:
+    - Backup nur bei ausstehenden Migrationen, keine Migration ohne Backup und keine halbe Datei, Aufbewahrung.
+    - **Echter Rollback:** alte Version mit Daten, Update mit echter Migration 0010, neue Daten, die alte Version startet nicht und nennt das Backup. Mit `DATA_TOWN_RESTORE` ist der alte Stand zurück, die neuen Daten fehlen, die Prüfkette ist intakt. Die Sicherung des vorherigen Stands enthält die neuen Daten. Ein zweiter Start bewirkt nichts, ein erneutes Update klappt.
+    - Wiederherstellung ohne Versionswechsel, zu neues Backup abgelehnt, Pfade abgelehnt.
+    - Scheitern beim Einspielen und beschädigte Datei lassen die Datenbank unverändert.
+    - Update-Abfrage höchstens täglich, ohne Kennung, nur für Admins.
+    - Betreiber-Sicht mit Passwort, Zuständen und Maskierung.
+  - `npm run typecheck`, `npm run build`, `npm audit` ohne Fehler, Image gebaut (`pg_dump` 18.7).
+  - **Anleitung auf frischer Instanz** mit `deploy/docker-compose.yml`, so wie Coolify sie startet, auf leeren Volumes:
+    - Start ohne Backup, `/health` `ok` mit Schema 10,
+    - Einrichtungscode aus dem Log, Einrichtung im Browser bis zum zweiten Faktor (E-Mail übersprungen),
+    - Hinweis „Update verfügbar“ am Konto,
+    - Update auf ein Probe-Image 0.7.1 mit zusätzlicher Migration: genau ein Backup, Schema 11,
+    - Rückkehr auf 0.7.0 ohne Variable verweigert, mit Liste der Backups,
+    - mit `DATA_TOWN_RESTORE` eingespielt: Der Worker hatte die Sperre, web erkannte „schon eingespielt“. Die Daten von nach dem Update sind weg, das Protokoll zeigt „Backup eingespielt“, die Prüfkette ist intakt, die Anmeldung blieb bestehen.
+  - **Update vom echten 0.6.0 (ghcr.io) auf 0.7.0** mit Backup `…_vor-0.7.0_schema-8.dump`, danach **Notweg** auf 0.6.0 wörtlich nach Anleitung im Postgres-Container: `/health` wieder 0.6.0 mit Schema 8, Daten von vor dem Update.
+  - Betreiber-Sicht als Container gegen die lokale Instanz: 401 ohne Passwort, Tabelle mit „ok“ und „nicht erreichbar“.
+- **Noch offen:**
+  - Release 0.7.0 (Version in `package.json`, annotierter Tag). Erst ab diesem Release gibt es ein GitHub-Release, vorher meldet die Abfrage 404 und zeigt keinen Hinweis.
+  - Update deiner Coolify-Instanz auf 0.7.0 mit der neuen Vorlage (Volume `data-town-backups`).
+  - Anleitung auf einer neuen Coolify-Ressource nachvollziehen. Dabei die Angaben zur Oberfläche von Coolify prüfen (Docker Compose Empty, Domain am Dienst web, Backups am Dienst postgres, Notifications „Container Status Changes“), danach mit einem Pilotkunden.
+  - Betreiber-Sicht auf deinem Coolify anlegen.
+  - Beim Zusammenführen mit M6: `test/health.test.ts` erwartet dann Schema-Version 10 (M6: 9). KONZEPT.md, Kopfzeile und Abschnitt 16, um M7 ergänzen.
+
 ## Nach v1
 
 ### M8 – Anonymisierung live (M)

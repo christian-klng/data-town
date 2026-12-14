@@ -49,6 +49,8 @@ export const ROLE_LABELS: Record<Role, string> = {
 export interface Status {
   version: string;
   setupComplete: boolean;
+  /** Nur für angemeldete Admins und nur, wenn es eine neuere Version gibt (KONZEPT.md, Abschnitt 12). */
+  update?: { latestVersion: string; releaseUrl: string; managed: boolean };
 }
 
 export interface Me {

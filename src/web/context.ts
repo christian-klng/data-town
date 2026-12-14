@@ -10,7 +10,8 @@ import type { Logger } from "../logger.js";
 
 export interface AppDeps {
   sql: Sql;
-  config: Pick<Config, "APP_VERSION" | "WORKER_HEARTBEAT_SECONDS" | "PUBLIC_URL" | "SESSION_HOURS">;
+  config: Pick<Config, "APP_VERSION" | "WORKER_HEARTBEAT_SECONDS" | "PUBLIC_URL" | "SESSION_HOURS"> &
+    Partial<Pick<Config, "UPDATE_CHECK" | "DATA_TOWN_MANAGED">>;
   logger: Logger;
   vault: Vault;
   /** Für Tests austauschbar (z.B. eine nachgebaute GitHub-API). */

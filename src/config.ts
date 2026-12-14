@@ -21,13 +21,34 @@ const configSchema = z.object({
     .transform((value) => value?.replace(/\/+$/, "")),
   /** Höchstdauer einer Sitzung in der Oberfläche. */
   SESSION_HOURS: z.coerce.number().int().min(1).max(72).default(12),
+  /**
+   * Verzeichnis für Backups vor Migrationen (KONZEPT.md, Abschnitt 12). Im Image /backups. Ohne Angabe außerhalb
+   * des Images (Entwicklung) gibt es kein Backup vor Migrationen.
+   */
+  BACKUP_DIR: z.string().optional().transform((value) => value || undefined),
+  /** Verzeichnis mit pg_dump und pg_restore, falls sie nicht im PATH liegen. */
+  PG_BIN_DIR: z.string().optional().transform((value) => value || undefined),
+  /** Name einer Backup-Datei, die beim Start eingespielt wird (Rollback, Wiederherstellung). */
+  DATA_TOWN_RESTORE: z.string().optional().transform((value) => value?.trim() || undefined),
+  /** Tägliche Abfrage „Update verfügbar“ bei GitHub. */
+  UPDATE_CHECK: emptyAsDefault(z.stringbool().default(true)),
+  /** Betreute Instanz: Updates spielt der Betreiber ein. */
+  DATA_TOWN_MANAGED: emptyAsDefault(z.stringbool().default(false)),
 });
+
+/** Leere Umgebungsvariablen (z.B. „${VAR:-}“ in der Deploy-Vorlage) zählen wie nicht gesetzt. */
+function emptyAsDefault<T extends z.ZodType>(schema: T) {
+  return z.preprocess((value) => (value === "" ? undefined : value), schema);
+}
 
 export type Config = z.infer<typeof configSchema>;
 
 /** Liest die Konfiguration aus Umgebungsvariablen und bricht mit klarer Meldung ab, wenn etwas fehlt. */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const result = configSchema.safeParse(env);
+  const result = configSchema.safeParse({
+    ...env,
+    BACKUP_DIR: env.BACKUP_DIR ?? (env.NODE_ENV === "production" ? "/backups" : undefined),
+  });
   if (!result.success) {
     const details = result.error.issues
       .map((issue) => `  - ${issue.path.join(".")}: ${issue.message}`)

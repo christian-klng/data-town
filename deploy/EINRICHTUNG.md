@@ -1,0 +1,246 @@
+# Data Town einrichten
+
+Diese Anleitung richtet sich an die IT eines Unternehmens, das Data Town selbst betreibt. Sie führt von einem leeren Server bis zum ersten KI-Client, der über Data Town Daten liest. Rechnen Sie mit etwa einer Stunde, ohne die Vorbereitung bei den Datenquellen.
+
+Data Town läuft auf [Coolify](https://coolify.io), einer selbst gehosteten Plattform für Docker-Anwendungen. Coolify kümmert sich um HTTPS, Domain, Neustarts und Backups. Ohne Coolify geht es derzeit nicht, weil die Vorlage dessen automatische Variablen nutzt.
+
+**Inhalt**
+
+1. [Vorbereitungsliste](#1-vorbereitungsliste)
+2. [Instanz in Coolify anlegen](#2-instanz-in-coolify-anlegen)
+3. [Hauptschlüssel sichern](#3-hauptschlüssel-sichern)
+4. [Backups einschalten](#4-backups-einschalten)
+5. [Ersteinrichtung](#5-ersteinrichtung)
+6. [Erste Quellen anbinden](#6-erste-quellen-anbinden)
+7. [KI-Client verbinden](#7-ki-client-verbinden)
+8. [Betrieb: Update, Rollback, Überwachung](#8-betrieb-update-rollback-überwachung)
+9. [Häufige Fehler](#9-häufige-fehler)
+10. [Für den Betreiber: betreute Instanzen](#10-für-den-betreiber-betreute-instanzen)
+
+## 1. Vorbereitungsliste
+
+Klären Sie diese Punkte, bevor Sie anfangen. Die Quellen müssen nicht alle am ersten Tag angebunden sein.
+
+**Server und Netz**
+
+- [ ] Ein Linux-Server mit [Coolify v4](https://coolify.io/docs/get-started/installation). Richtwert: 2 CPU-Kerne, 4 GB Arbeitsspeicher, 20 GB Platte. Coolify selbst braucht davon etwa die Hälfte.
+- [ ] Eine Domain für Data Town, z.B. `data-town.firma.de`, mit einem DNS-Eintrag (A bzw. AAAA) auf den Server. Data Town läuft nur mit HTTPS, das Zertifikat holt Coolify automatisch bei Let's Encrypt. Dafür müssen Port 80 und 443 aus dem Internet erreichbar sein.
+- [ ] Der Server darf nach außen verbinden zu:
+  - den Datenquellen (IMAP meist Port 993, Nextcloud und GitHub Port 443),
+  - Ihrem Mailserver für den Versand (meist Port 587 oder 465),
+  - `api.github.com` für den Hinweis „Update verfügbar“ (abschaltbar, siehe 8),
+  - `ghcr.io` zum Laden des Images,
+  - freiwillig `gateway.seven.io` für SMS-Alarme.
+
+**Konten und Personen**
+
+- [ ] **Mindestens zwei Admins.** Ein Admin darf seine eigenen MCPs und Rechte nicht selbst freigeben, das tut eine zweite Person. Mit nur einem Admin springt ein Prüfer ein, sonst wird die Freigabe sichtbar markiert.
+- [ ] **Ein Prüfer**, z.B. Betriebsrat oder Datenschutzbeauftragte. Prüfer lesen Regeln, Rechte und Protokoll und ändern nichts.
+- [ ] Alle Admins haben eine Authenticator-App (z.B. Google Authenticator, Microsoft Authenticator, 1Password). Der zweite Faktor ist für Admins Pflicht.
+- [ ] **E-Mail-Versand (empfohlen):** ein SMTP-Konto Ihres Mailservers für Data Town, z.B. `data-town@firma.de`, mit TLS oder STARTTLS. Darüber gehen Einladungen und Alarme raus.
+- [ ] **SMS (freiwillig):** ein Konto bei [seven.io](https://www.seven.io) mit API-Schlüssel und Guthaben.
+
+**Pro Datenquelle: wer was tun muss**
+
+| Quelle | Wer | Was |
+|---|---|---|
+| **Mailserver (IMAP)** | Mail-Admin | **Entweder** einen Master-User einrichten (z.B. bei eigenem Dovecot), mit dem Data Town im Namen der Mitarbeiter auf deren Postfach zugreift, **oder** jeder Mitarbeiter legt später selbst ein App-Passwort in Data Town ab (üblich bei gehostetem Mail). Data Town kann nicht senden, nur Entwürfe ablegen. |
+| **Nextcloud** | **Nextcloud-Admin** | Einen technischen Nutzer anlegen, z.B. `data-town`, **ohne Admin-Rechte**. Für ihn ein App-Passwort erzeugen (als dieser Nutzer: Einstellungen → Sicherheit). Die Ordner, auf die KI zugreifen darf, für ihn freigeben, bei Bedarf mit Schreibrecht für einen Ordner „KI-Ablage“. Private Dateien der Mitarbeiter sieht Data Town nie. |
+| **GitHub** | **Owner der Organisation** | Data Town legt beim Anbinden eine GitHub App an (ein Klick). Ein Owner muss sie danach in der Organisation installieren und die Repos auswählen. Damit KI Pull Requests anlegen darf, muss der Standard-Branch geschützt sein (Branch protection). |
+
+Was Data Town darf, ist bei der Quelle selbst schon auf das Nötigste beschränkt. Die Regeln in Data Town kommen obendrauf.
+
+## 2. Instanz in Coolify anlegen
+
+1. In Coolify ein Projekt öffnen oder anlegen, z.B. „Data Town“, dann **+ New** → **Docker Compose Empty**.
+2. Den Inhalt von [`deploy/docker-compose.yml`](docker-compose.yml) aus diesem Repo einfügen und speichern. Sie brauchen keinen Zugriff auf das Repo, das Image ist öffentlich.
+3. Unter **Environment Variables** zwei Werte setzen:
+
+   | Variable | Wert |
+   |---|---|
+   | `DATA_TOWN_IMAGE` | `ghcr.io/christian-klng/data-town` |
+   | `DATA_TOWN_VERSION` | die aktuelle Version, z.B. `0.7.0` (die neueste steht unter [Releases](https://github.com/christian-klng/data-town/releases)). Nie `latest`. |
+
+   Datenbanknutzer, Datenbankpasswort, Hauptschlüssel und eine vorläufige Domain erzeugt Coolify selbst (Variablen, die mit `SERVICE_` beginnen). Diese Werte nicht ändern.
+
+   Die übrigen Variablen sind freiwillig:
+
+   | Variable | Bedeutung |
+   |---|---|
+   | `PUBLIC_URL` | öffentliche Adresse, z.B. `https://data-town.firma.de`. Empfohlen, damit die Adressen für KI-Clients fest sind. |
+   | `UPDATE_CHECK` | `false` schaltet den Hinweis „Update verfügbar“ und damit die tägliche Abfrage bei GitHub ab. |
+   | `DATA_TOWN_RESTORE` | nur für einen Rollback, siehe 8. Sonst leer lassen. |
+   | `DATA_TOWN_MANAGED` | nur bei betreuten Instanzen, siehe 10. |
+   | `LOG_LEVEL` | `info` (Standard), für die Fehlersuche `debug`. |
+
+4. Beim Dienst **web** unter **Domains** Ihre Domain mit `https://` eintragen, z.B. `https://data-town.firma.de`. Coolify leitet sie auf Port 3000 von `web` und holt das Zertifikat. Die Dienste `worker` und `postgres` bekommen keine Domain.
+5. **Deploy**. Beim ersten Mal lädt Coolify die Images, das dauert ein bis zwei Minuten.
+6. Prüfen: `https://data-town.firma.de/health` im Browser öffnen. Erwartet wird etwa:
+
+   ```json
+   {"status":"ok","version":"0.7.0","database":{"ok":true,"schemaVersion":10},"worker":{"ok":true,"lastSeen":"…"},"pgvector":true}
+   ```
+
+   `degraded` heißt: Die App läuft, der Hintergrundprozess `worker` fehlt noch. Nach einer Minute erneut prüfen.
+
+## 3. Hauptschlüssel sichern
+
+Data Town verschlüsselt alle Zugangsdaten zu Ihren Quellen, die Schlüssel des zweiten Faktors und die SMTP- und SMS-Zugänge mit einem Hauptschlüssel. Er liegt nur in Coolify, **nicht in der Datenbank und nicht in den Backups**.
+
+1. In Coolify unter **Environment Variables** den Wert von `SERVICE_PASSWORD_64_MASTERKEY` kopieren.
+2. Getrennt von den Backups aufbewahren, z.B. im Passwort-Manager der IT oder ausgedruckt im Tresor.
+3. **Nie ändern.** Mit einem anderen Schlüssel kann Data Town gespeicherte Geheimnisse nicht mehr lesen. Die Quellen müssten neu angebunden werden, und alle Nutzer müssten ihren zweiten Faktor neu einrichten.
+
+Ein Backup ohne diesen Schlüssel ist nur zum Teil brauchbar.
+
+## 4. Backups einschalten
+
+Es gibt zwei Arten von Backups:
+
+- **Vor jedem Update** sichert Data Town die Datenbank selbst, bevor es Datenbankänderungen einspielt. Die Dateien liegen im Volume `data-town-backups` (im Container unter `/backups`), die letzten 5 bleiben erhalten. Schlägt das Backup fehl, startet die neue Version nicht, und die Datenbank bleibt unverändert. Diese Backups dienen dem Rollback (siehe 8), nicht dem Schutz vor Plattenausfall.
+- **Täglich** sichert Coolify die Datenbank. Das müssen Sie einmal einschalten:
+  1. In der Ressource den Dienst **postgres** öffnen → **Backups**.
+  2. Einen Zeitplan anlegen, z.B. täglich um 3 Uhr (`0 3 * * *`).
+  3. Am besten zusätzlich einen S3-Speicher außerhalb des Servers eintragen (Coolify: **Storages**), damit die Backups einen Ausfall des Servers überstehen.
+  4. Einmal **Backup Now** auslösen und prüfen, dass eine Datei entsteht.
+
+Bewahren Sie die täglichen Backups so lange auf, wie es Ihre Betriebsvereinbarung für das Protokoll vorsieht.
+
+## 5. Ersteinrichtung
+
+1. In Coolify die **Logs** des Dienstes `web` öffnen. Dort steht eine Zeile mit `Einrichtungscode` und einem Code der Form `XXXX-XXXX-XXXX`.
+2. `https://data-town.firma.de` öffnen und dem Assistenten folgen:
+   1. Einrichtungscode eingeben (nach 10 Fehlversuchen ist die Eingabe 15 Minuten gesperrt),
+   2. ersten Admin anlegen: Name, E-Mail-Adresse, Passwort mit mindestens 12 Zeichen,
+   3. zweiten Faktor einrichten: QR-Code mit der Authenticator-App scannen, Code eingeben. **Die 10 Wiederherstellungscodes sicher aufbewahren**, sie ersetzen das Handy, falls es verloren geht,
+   4. E-Mail-Versand eintragen (SMTP-Server, Port, Absender, Zugang) und eine Test-Mail an sich selbst schicken. Der Schritt lässt sich überspringen und später unter **Regeln** → **Benachrichtigungen** nachholen.
+3. Unter **Nutzer** den zweiten Admin und den Prüfer anlegen. Jede Person bekommt einen Einladungslink, 7 Tage gültig und nur einmal nutzbar. Mit eingerichtetem E-Mail-Versand verschickt Data Town ihn per **Per E-Mail senden**, sonst geben Sie ihn selbst weiter.
+4. Unter **Mein Konto** die eigene Handynummer eintragen, wenn Alarme auch per SMS kommen sollen (nur Admins, SMS unter **Regeln** einrichten).
+5. Mitarbeiter, die KI nutzen sollen, unter **Nutzer** anlegen und einladen.
+
+## 6. Erste Quellen anbinden
+
+Auf dem Stadtplan steht ein gestricheltes Gebäude **+ Quelle anbinden**. Es öffnet einen Assistenten. Nach dem Anbinden synchronisiert Data Town die Struktur (Ordner, Repos). Neue Objekte sind ⬜ **nicht eingestuft** und damit für KI gesperrt, bis ein Admin sie unter **Einstufung** einstuft:
+
+- 🟢 öffentlich und ⚪ intern: frei vergebbar,
+- 🟡 personenbezogen: vergebbar, überall markiert und von Alarmregeln beobachtet,
+- 🔴 gesperrt: für KI unsichtbar, z.B. Gehalt, Bewerbungen, Gesundheit.
+
+Danach bekommt jede Person im Personen-Popup Rechte pro Objekt: 👁 lesen, ✏️ schreiben (nur an feste Schreibziele), ⚡ heikle Aktionen.
+
+**Mailserver (IMAP)**
+- Typ „Mail“, Name, IMAP-Server, Port (993 mit TLS oder 143 mit STARTTLS).
+- **Mit Master-User:** Master-User, sein Passwort und ein vorhandenes Postfach zum Prüfen eintragen. Bei Dovecot je nach Konfiguration das Häkchen „postfach*master“ setzen.
+- **Ohne Master-User:** Jeder Mitarbeiter hinterlegt unter **Mein Konto** ein App-Passwort für sein Postfach.
+- Jede Person bekommt automatisch das Postfach mit ihrer E-Mail-Adresse. Gemeinsame Postfächer legt der Admin im Quellen-Popup an.
+
+**Nextcloud**
+- Typ „Nextcloud“, Name, Adresse der Nextcloud, technischer Nutzer und dessen App-Passwort.
+- Die Ampel wird rot, wenn der technische Nutzer Admin ist oder Schreibrechte hat, obwohl die Quelle auf „Nur lesen“ steht.
+
+**GitHub**
+- Typ „GitHub“, Name und die Organisation. Data Town führt Sie zu GitHub, legt dort eine eigene GitHub App an und kommt zurück.
+- Ein Owner installiert die App über den angezeigten Link in der Organisation und wählt die Repos aus.
+- Standardmäßig darf die App nur lesen. Mehr Rechte stellen Sie im Quellen-Popup ein und bestätigen sie danach bei GitHub.
+
+## 7. KI-Client verbinden
+
+Jeder Mitarbeiter hat einen oder mehrere **MCPs**, das sind persönliche Zugänge für einen KI-Client.
+
+1. Ein Admin legt im Personen-Popup im Reiter **MCPs** einen MCP an, z.B. mit der Vorlage „Nur lesen“. Den MCP eines Admins gibt ein anderer Admin frei.
+2. Die Person kopiert die **Verbindungsadresse** (`https://data-town.firma.de/mcp/…`) aus „Meine MCPs“ bzw. dem Reiter MCPs.
+3. Im KI-Client einen eigenen Connector mit dieser Adresse hinzufügen:
+   - **Claude:** Einstellungen → Connectors → eigenen Connector hinzufügen, Adresse einfügen.
+   - **ChatGPT:** Einstellungen → Apps/Connectors → im Entwicklermodus einen eigenen Connector mit der Adresse anlegen.
+4. Der Client öffnet die Anmeldung von Data Town. Die Person meldet sich mit ihrem Konto an und stimmt zu. Ab jetzt steht jeder Zugriff im Protokoll.
+
+## 8. Betrieb: Update, Rollback, Überwachung
+
+### Update
+
+Ist eine neuere Version erschienen, sehen Admins einen Punkt am Konto-Menü und dort „Update verfügbar“ mit einem Link zu den Release-Notes.
+
+1. Release-Notes lesen, ob die Version besondere Hinweise hat.
+2. In Coolify `DATA_TOWN_VERSION` auf die neue Version setzen, z.B. `0.8.0`.
+3. **Deploy**.
+
+Beim Start sichert Data Town die Datenbank nach `/backups` und spielt danach die Datenbankänderungen ein. Übersprungene Versionen sind kein Problem, es wird alles Fehlende nachgeholt. Im Log von `web` stehen `Backup angelegt` mit dem Dateinamen und `Datenbank bereit`. Danach `/health` prüfen: neue Version, `status` `ok`.
+
+### Rollback
+
+Läuft die neue Version nicht wie erwartet, gehen Sie auf die vorherige zurück. Die Datenbank muss dabei auf den Stand vor dem Update zurück, sonst startet die ältere Version nicht.
+
+1. Im Log von `web` den Namen des Backups suchen, das beim Update entstanden ist, z.B. `2026-12-14T08-00-00Z_vor-0.8.0_schema-10.dump`. Startet die alte Version wegen einer zu neuen Datenbank nicht, listet ihre Fehlermeldung alle vorhandenen Backups auf.
+2. In Coolify setzen:
+   - `DATA_TOWN_VERSION` auf die vorherige Version, z.B. `0.7.0`,
+   - `DATA_TOWN_RESTORE` auf den Dateinamen des Backups (nur der Name, ohne Pfad).
+3. **Deploy**.
+
+Data Town sichert dann zuerst den aktuellen Stand als `…_vor-wiederherstellung_….dump`, damit nichts verloren geht, was seit dem Update entstanden ist, z.B. Protokolleinträge. Danach spielt es das Backup ein. Schlägt das fehl, bleibt die Datenbank unverändert. Die Wiederherstellung steht im Protokoll. Im Log von `web` steht `Backup eingespielt`.
+
+Danach können Sie `DATA_TOWN_RESTORE` wieder leeren. Bleibt die Variable stehen, passiert nichts mehr, Data Town schreibt nur eine Warnung ins Log.
+
+Derselbe Weg stellt auch ohne Versionswechsel einen früheren Stand her: Nur `DATA_TOWN_RESTORE` setzen und neu ausrollen.
+
+**Wichtig:** Alles, was zwischen Update und Rollback in Data Town geändert wurde (Rechte, Einstufungen, neue Nutzer), ist danach nicht mehr in der laufenden Datenbank. Es steht nur noch in der Datei `…_vor-wiederherstellung_….dump`.
+
+### Notweg: Rollback auf eine Version vor 0.7.0
+
+Versionen vor 0.7.0 kennen `DATA_TOWN_RESTORE` noch nicht. Für sie geht es über das Terminal des Datenbank-Containers.
+
+1. `DATA_TOWN_VERSION` auf die alte Version setzen und **Deploy**. `web` und `worker` starten dann nicht und melden, die Datenbank sei neuer als die App.
+2. In Coolify **Terminal** öffnen, den Container `postgres` wählen.
+3. Die Backups anzeigen:
+
+   ```bash
+   ls -l /backups
+   ```
+
+4. Sicherheitshalber den aktuellen Stand sichern:
+
+   ```bash
+   pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f /var/lib/postgresql/vor-wiederherstellung.dump
+   ```
+
+5. Das Backup in einer einzigen Transaktion einspielen. `DATEI` durch den Namen ersetzen. Bei einem Fehler bleibt die Datenbank, wie sie war.
+
+   ```bash
+   { echo 'drop schema public cascade; create schema public;'; pg_restore -f - /backups/DATEI; } | psql -v ON_ERROR_STOP=1 --single-transaction -q -o /dev/null -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+   ```
+
+6. `web` und `worker` starten danach von selbst. Sonst in Coolify **Restart**.
+
+### Überwachung
+
+- **`/health`** meldet `ok`, `degraded` (Hintergrundprozess fehlt) oder `down` (Datenbank nicht erreichbar, HTTP 503). Es enthält nur Zustand und Version, keine Daten.
+- **Benachrichtigungen von Coolify:** Unter **Notifications** einen Kanal einrichten (E-Mail, Telegram, Discord …) und **Container Status Changes** einschalten. Dann meldet Coolify, wenn ein Dienst ausfällt oder „unhealthy“ wird. Fällt Data Town aus, fallen alle MCPs aus.
+- **Not-Aus:** Bei einem Verdacht stoppt der rote Knopf in der Navigation sofort alle MCPs, ohne die App anzuhalten.
+
+## 9. Häufige Fehler
+
+| Beobachtung | Ursache und Lösung |
+|---|---|
+| Kein Einrichtungscode im Log | Die Einrichtung ist schon abgeschlossen, oder Sie sehen die Logs von `worker` oder `postgres`. Im Log von `web` nach „Einrichtungscode“ suchen. Solange die Einrichtung offen ist, erzeugt jeder Neustart von `web` einen neuen Code, der alte gilt dann nicht mehr. |
+| `/health` meldet `degraded` | Der Dienst `worker` läuft nicht oder hat sich seit über 90 Sekunden nicht gemeldet. In Coolify seine Logs ansehen und ihn neu starten. |
+| `web` startet nicht: „Die Datenbank ist neuer als die App“ | Die Version wurde zurückgesetzt, ohne ein Backup einzuspielen. Siehe 8, Rollback. Die Fehlermeldung listet die Backups auf. |
+| `web` startet nicht: „Backup … fehlgeschlagen“ | Vor einem Update konnte kein Backup angelegt werden, z.B. weil die Platte voll ist. Die Datenbank ist unverändert. Platz schaffen, erneut ausrollen. Bis dahin läuft die alte Version weiter, wenn Sie `DATA_TOWN_VERSION` zurücksetzen. |
+| `web` startet nicht: „DATA_TOWN_MASTER_KEY fehlt“ | Die Variable `SERVICE_PASSWORD_64_MASTERKEY` wurde gelöscht. Den gesicherten Wert wieder eintragen (siehe 3). |
+| Quelle bleibt rot | Im Quellen-Popup unter „Zustand“ steht, welche Prüfung fehlschlägt: nicht erreichbar (Firewall, Adresse), Zugang ungültig (Passwort, App-Passwort widerrufen), mehr Rechte als vorgesehen (z.B. technischer Nextcloud-Nutzer ist Admin). |
+| Claude oder ChatGPT können sich nicht verbinden | Die Instanz muss per HTTPS erreichbar sein. `PUBLIC_URL` auf die Domain setzen. Der MCP muss aktiv und freigegeben sein. |
+| Keine Alarm-Mails | Unter **Regeln** → **Benachrichtigungen** den E-Mail-Versand prüfen und eine Test-Mail schicken. Der Server muss den SMTP-Server erreichen. |
+| Kein Hinweis „Update verfügbar“ | Er erscheint nur für Admins, höchstens einmal am Tag aktualisiert. `UPDATE_CHECK=false` schaltet ihn ab. Der Server muss `api.github.com` erreichen. |
+
+## 10. Für den Betreiber: betreute Instanzen
+
+Bei einer betreuten Instanz läuft Data Town auf dem Coolify des Betreibers, der Kunde nutzt nur die Oberfläche.
+
+- **Vertrag:** Mit jedem Kunden einen Auftragsverarbeitungsvertrag (AVV) schließen.
+- **Anlegen** wie in Abschnitt 2, als eigene Ressource pro Kunde. Zusätzlich `DATA_TOWN_MANAGED=true`: Der Hinweis „Update verfügbar“ sagt dann „Der Betreiber spielt Updates ein“. Hauptschlüssel und Backups wie in 3 und 4, pro Kunde getrennt.
+- **Netz:** Dem Kunden die feste ausgehende IP des Servers nennen, damit er sie in seiner Firewall für Mailserver und Nextcloud freigibt. Wer seine Quellen nicht nach außen öffnen will, betreibt Data Town selbst.
+- **Einrichtungscode:** Der Betreiber liest ihn aus dem Log und gibt ihn dem ersten Admin des Kunden. Die Einrichtung selbst macht der Kunde.
+- **Updates:** Der Betreiber erhöht `DATA_TOWN_VERSION` in Coolify, siehe 8.
+- **Betreiber-Sicht:** Eine eigene Ressource aus [`deploy/operator/docker-compose.yml`](operator/docker-compose.yml) zeigt alle Instanzen mit Zustand und Version, nie Kundendaten oder Logs.
+  - In `OPERATOR_INSTANCES` die Instanzen eintragen, z.B. `Kunde A=https://data-town.kunde-a.de, Kunde B=https://dt.kunde-b.de`.
+  - Selbst betriebene Instanzen nur eintragen, wenn der Kunde zustimmt.
+  - Anmeldung im Browser mit beliebigem Nutzernamen und dem Passwort aus `SERVICE_PASSWORD_64_OPERATOR`.
+  - Die Betreiber-Sicht fragt jede Minute das öffentliche `/health` ab.

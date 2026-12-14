@@ -2,7 +2,7 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createDb } from "../src/db/client.js";
-import { getSchemaVersion, migrate } from "../src/db/migrate.js";
+import { getSchemaVersion, loadMigrations, migrate } from "../src/db/migrate.js";
 import { TEST_DATABASE_URL, migrationsDir, resetDatabase, testDb } from "./helpers.js";
 
 const sql = testDb();
@@ -32,7 +32,8 @@ describe("migrate", () => {
     const other = createDb(TEST_DATABASE_URL, { max: 2 });
     try {
       const [a, b] = await Promise.all([migrate(sql), migrate(other)]);
-      expect(a.applied.length + b.applied.length).toBe(a.schemaVersion);
+      // Die Nummern müssen nicht lückenlos sein (0009 ist z.B. für M6 reserviert).
+      expect(a.applied.length + b.applied.length).toBe((await loadMigrations()).length);
     } finally {
       await other.end();
     }

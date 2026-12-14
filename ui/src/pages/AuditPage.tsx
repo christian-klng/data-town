@@ -76,6 +76,7 @@ const ACTION_LABELS: Record<string, string> = {
   "account.phone_set": "Handynummer hinterlegt",
   "account.phone_removed": "Handynummer entfernt",
   "user.link_emailed": "Link per E-Mail verschickt",
+  "system.restore": "Backup eingespielt",
 };
 
 const ALARM_RULES: Record<string, string> = {
@@ -174,6 +175,8 @@ function describe(entry: AuditEntry): string {
       return `${String(d.user ?? "")} (${String(d.email ?? "")})`;
     case "setup.completed":
       return "erster Admin mit zweitem Faktor";
+    case "system.restore":
+      return `${String(d.file ?? "")} mit Version ${String(d.appVersion ?? "")}${typeof d.safetyBackup === "string" ? `, vorheriger Stand in ${d.safetyBackup}` : ""}`;
     case "account.password_set":
       return typeof d.via === "string" ? `über ${d.via}` : "";
     case "object.classified":

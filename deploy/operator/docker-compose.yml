@@ -1,0 +1,38 @@
+# data-town – Betreiber-Sicht: Überblick über alle Instanzen, nur Gesundheit und Version (KONZEPT.md, Abschnitt 12).
+# Läuft als eigene Ressource auf dem Coolify des Betreibers, nicht bei Kunden.
+#
+# Pflichtwerte in Coolify (Environment Variables):
+#   DATA_TOWN_IMAGE      z.B. ghcr.io/christian-klng/data-town
+#   DATA_TOWN_VERSION    freigegebene Versionsnummer, z.B. 0.7.0
+#   OPERATOR_INSTANCES   Name=Adresse, durch Kommas getrennt, z.B.
+#                        Kunde A=https://data-town.kunde-a.de, Kunde B=https://dt.kunde-b.de
+#                        Selbst betriebene Instanzen nur mit Zustimmung des Kunden eintragen.
+#
+# Von Coolify automatisch erzeugt:
+#   SERVICE_FQDN_OPERATOR_3000      Domain der Betreiber-Sicht
+#   SERVICE_PASSWORD_64_OPERATOR    Passwort (Anmeldung im Browser: beliebiger Nutzername, dieses Passwort)
+#
+# Abgefragt wird jede Minute nur das öffentliche /health der Instanzen. Keine Datenbank, keine Kundendaten.
+
+services:
+  operator:
+    image: ${DATA_TOWN_IMAGE:?DATA_TOWN_IMAGE fehlt}:${DATA_TOWN_VERSION:?DATA_TOWN_VERSION fehlt}
+    command: ["operator"]
+    restart: unless-stopped
+    expose:
+      - "3000"
+    environment:
+      - SERVICE_FQDN_OPERATOR_3000
+      - OPERATOR_INSTANCES=${OPERATOR_INSTANCES:?OPERATOR_INSTANCES fehlt}
+      - OPERATOR_PASSWORD=${SERVICE_PASSWORD_64_OPERATOR}
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3

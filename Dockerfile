@@ -1,6 +1,7 @@
-# Ein Image für beide Rollen: "web" (Standard) und "worker".
+# Ein Image für alle Rollen: "web" (Standard), "worker" und die Betreiber-Sicht "operator".
 #   docker run IMAGE web
 #   docker run IMAGE worker
+#   docker run IMAGE operator
 
 FROM node:24-alpine AS build
 WORKDIR /app
@@ -12,6 +13,12 @@ COPY ui ./ui
 RUN npm run build && npm prune --omit=dev
 
 FROM node:24-alpine
+# pg_dump und pg_restore für das Backup vor Migrationen und den Rollback (KONZEPT.md, Abschnitt 12).
+# Die Hauptversion muss mindestens der des Datenbank-Images entsprechen (pgvector/pgvector:pg18).
+RUN apk add --no-cache postgresql18-client \
+ && mkdir -p /backups \
+ && chown node:node /backups \
+ && chmod 700 /backups
 ARG APP_VERSION=dev
 ENV NODE_ENV=production \
     APP_VERSION=${APP_VERSION}

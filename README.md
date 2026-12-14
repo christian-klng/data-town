@@ -4,6 +4,7 @@ Zentrale Steuerung, was KI über MCP aus den Datenquellen eines Unternehmens les
 
 - **Was gebaut wird:** [KONZEPT.md](KONZEPT.md)
 - **In welcher Reihenfolge:** [UMSETZUNG.md](UMSETZUNG.md)
+- **Eine Instanz einrichten und betreiben:** [deploy/EINRICHTUNG.md](deploy/EINRICHTUNG.md)
 
 Stand: **M1 (Login und Grundgerüst)**. Eigene Konten mit Einladungslink, Passwort und zweitem Faktor (Authenticator-App, für Admins Pflicht), Rollen, Einrichtungsassistent und ein manipulationssicheres Log. Ein externer Login-Dienst ist nicht nötig. Datenquellen und MCP folgen ab M2.
 
@@ -11,7 +12,7 @@ Stand: **M1 (Login und Grundgerüst)**. Eigene Konten mit Einladungslink, Passwo
 
 ```
 src/
-  main.ts          Einstieg: startet die Rolle "web" oder "worker"
+  main.ts          Einstieg: startet die Rolle "web", "worker" oder "operator"
   config.ts        Konfiguration aus Umgebungsvariablen (geprüft)
   health.ts        Gesundheitsprüfung (Datenbank, Worker, pgvector)
   db/              Datenbankzugang und Migrations-Runner
@@ -26,15 +27,17 @@ src/
   oauth/           Eigener OAuth-Server für KI-Clients
   web/             Webserver (API, OAuth, MCP-Endpunkt /mcp/<id>, Auslieferung der Oberfläche)
   worker/          Hintergrundprozess (Aufräumen, stündliche Synchronisierung)
+  ops/             Betrieb: Backup vor Migrationen, Wiederherstellung, „Update verfügbar“
+  operator/        Betreiber-Sicht: Gesundheit und Version aller Instanzen
 ui/                Oberfläche „Data Town“ (React, Mantine, Vite), wird nach dist/ui gebaut
   city/            Stadtplan: Geometrie, Gebäude, Popups
 migrations/        SQL-Migrationen, nummeriert (0001_name.sql)
 test/              Tests (Vitest, gegen eine echte Postgres-Datenbank)
-deploy/            Vorlage für Kundeninstanzen auf Coolify
+deploy/            Vorlage für Kundeninstanzen auf Coolify, Anleitung, Vorlage der Betreiber-Sicht (operator/)
 dev/               Lokale Entwicklungs- und Testumgebung
 ```
 
-Ein Image, zwei Rollen: `docker run IMAGE web` bzw. `docker run IMAGE worker`.
+Ein Image, drei Rollen: `docker run IMAGE web`, `docker run IMAGE worker` und die Betreiber-Sicht `docker run IMAGE operator`.
 
 ## Lokal entwickeln
 
@@ -51,6 +54,8 @@ docker compose -f dev/docker-compose.yml up -d --wait
 ```bash
 npm test
 ```
+
+Die Tests für Backup und Rollback brauchen `pg_dump` und `pg_restore` der Version 18. Sind sie nicht installiert, rufen die Tests sie über `docker exec` im Postgres-Container aus `dev/docker-compose.yml` auf. Mit `PG_BIN_DIR` lässt sich ein eigenes Verzeichnis angeben.
 
 App lokal starten: einmal die Oberfläche bauen, dann Web und Worker in zwei Terminals.
 
@@ -97,6 +102,13 @@ Alle Zugangsdaten in `dev/` sind reine Testwerte für die lokale Umgebung.
 | `DATA_TOWN_MASTER_KEY` | ja | – | Hauptschlüssel des Tresors, mindestens 32 Zeichen. **Nie ändern, gesondert sichern.** |
 | `PUBLIC_URL` | nein | aus der Anfrage | öffentliche Adresse, z.B. `https://data-town.firma.de` |
 | `SESSION_HOURS` | nein | `12` | maximale Dauer einer Anmeldung (nach 2 Stunden ohne Aktivität endet sie früher) |
+| `BACKUP_DIR` | nein | im Image `/backups`, sonst keins | Verzeichnis für Backups vor Migrationen. Ohne Angabe (nur bei der Entwicklung) wird ohne Backup migriert. |
+| `PG_BIN_DIR` | nein | aus `PATH` | Verzeichnis mit `pg_dump` und `pg_restore` |
+| `DATA_TOWN_RESTORE` | nein | – | Name einer Backup-Datei aus `BACKUP_DIR`, die beim Start eingespielt wird (Rollback) |
+| `UPDATE_CHECK` | nein | `true` | tägliche Abfrage „Update verfügbar“ bei GitHub |
+| `DATA_TOWN_MANAGED` | nein | `false` | betreute Instanz: Der Hinweis sagt „Der Betreiber spielt Updates ein“ |
+
+Die Betreiber-Sicht (`operator`) braucht nur `OPERATOR_INSTANCES` (Name=Adresse, durch Kommas getrennt) und `OPERATOR_PASSWORD` (mindestens 16 Zeichen), dazu freiwillig `PORT`, `LOG_LEVEL` und `UPDATE_CHECK`.
 
 ## Datenbank-Migrationen
 
@@ -104,7 +116,8 @@ Alle Zugangsdaten in `dev/` sind reine Testwerte für die lokale Umgebung.
 - Die App spielt beim Start alle fehlenden Migrationen ein, jede in einer eigenen Transaktion. Starten Web und Worker gleichzeitig, spielt nur einer ein.
 - Übersprungene App-Versionen werden nachgeholt.
 - **Eingespielte Migrationen nie ändern.** Die App erkennt das über eine Prüfsumme und startet nicht.
-- Ist die Datenbank neuer als die App (Rollback ohne Backup), startet die App nicht. Rollback heißt: vorherige Version starten **und** das Backup von vor dem Update einspielen.
+- Stehen Migrationen aus, legt die App vorher mit `pg_dump` ein Backup in `BACKUP_DIR` an. Scheitert es, wird nichts eingespielt. Die letzten 5 Backups bleiben.
+- Ist die Datenbank neuer als die App (Rollback ohne Backup), startet die App nicht und nennt die vorhandenen Backups. Rollback heißt: vorherige Version starten **und** mit `DATA_TOWN_RESTORE` das Backup von vor dem Update einspielen (siehe [deploy/EINRICHTUNG.md](deploy/EINRICHTUNG.md), Abschnitt 8).
 
 ## Release
 
@@ -112,16 +125,18 @@ Alle Zugangsdaten in `dev/` sind reine Testwerte für die lokale Umgebung.
 2. Tag setzen und pushen:
 
 ```bash
-git tag v0.2.0
+git tag -a v0.2.0 -m "Kurze Release-Notes: was neu ist, worauf beim Update zu achten ist"
 ```
 
 ```bash
 git push origin v0.2.0
 ```
 
-GitHub Actions prüft, dass Tag und `package.json` übereinstimmen, testet, baut das Image für `amd64` und `arm64` und legt es als `ghcr.io/<konto>/data-town:0.2.0` ab. Ein `latest` gibt es bewusst nicht.
+GitHub Actions prüft, dass Tag und `package.json` übereinstimmen, testet, baut das Image für `amd64` und `arm64` und legt es als `ghcr.io/<konto>/data-town:0.2.0` ab. Ein `latest` gibt es bewusst nicht. Danach legt der Workflow ein GitHub-Release an, mit dem Text des annotierten Tags als Release-Notes (bei einem einfachen Tag automatisch erzeugt). Aus diesem Release erfahren die Instanzen „Update verfügbar“.
 
 ## Kundeninstanz auf Coolify
+
+Die vollständige Anleitung für Kunden, mit Vorbereitungsliste, Backups, Rollback und häufigen Fehlern, steht in [deploy/EINRICHTUNG.md](deploy/EINRICHTUNG.md). Kurzfassung:
 
 1. In Coolify eine neue Ressource vom Typ **Docker Compose** anlegen.
    - **Betreute Instanz:** aus diesem Repo, Datei `deploy/docker-compose.yml`.
@@ -146,6 +161,8 @@ GitHub Actions prüft, dass Tag und `package.json` übereinstimmen, testet, baut
    Der Code gilt, bis die Einrichtung abgeschlossen ist. Nach 10 Fehlversuchen ist die Eingabe 15 Minuten gesperrt.
 
 **Update:** `DATA_TOWN_VERSION` erhöhen und neu deployen.
+
+**Update von 0.6.0 auf 0.7.0:** Ab jetzt legt die App vor jeder Datenbankänderung ein Backup im neuen Volume `data-town-backups` an (Migration 0010, `/health` meldet danach Schema-Version 10). Damit das Volume entsteht, die Vorlage `deploy/docker-compose.yml` in Coolify durch die neue ersetzen und erst dann ausrollen. Schon dieses Update erzeugt das erste Backup (`…_vor-0.7.0_schema-8.dump`). Ein Rollback auf 0.6.0 geht nur über den Notweg in [deploy/EINRICHTUNG.md](deploy/EINRICHTUNG.md), Abschnitt 8.
 
 **Update von 0.5.0 auf 0.6.0:** Die Migrationen 0007 und 0008 legen Mail- und Nextcloud-Quellen, Kontozuordnung, Alarmregeln, Benachrichtigungen und Aufgaben an, `/health` meldet danach Schema-Version 8. Die vier Alarmregeln sind ab dem Update an; „Mehrere fehlgeschlagene Logins“ sperrt die MCPs der Person automatisch (5 Fehlversuche in 15 Minuten). Damit Alarme ankommen, unter „Regeln“ → „Benachrichtigungen“ den Mailserver der Firma eintragen und eine Test-Mail schicken; der Server muss dafür den SMTP-Server erreichen (meist Port 587 oder 465). Ohne E-Mail-Versand zeigt die Seite einen gelben Hinweis. SMS über seven.io ist freiwillig.
 

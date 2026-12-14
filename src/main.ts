@@ -1,13 +1,15 @@
 import { loadConfig } from "./config.js";
 import { createVault } from "./crypto/vault.js";
 import { createDb, type Sql } from "./db/client.js";
-import { migrate } from "./db/migrate.js";
 import { createLogger, type Logger } from "./logger.js";
+import { prepareDatabase } from "./ops/backup.js";
+import { createPgTools } from "./ops/pgtools.js";
+import { startOperator } from "./operator/operator.js";
 import { ensureSetupCode } from "./setup/setup.js";
 import { buildServer } from "./web/server.js";
 import { startWorker } from "./worker/worker.js";
 
-const ROLES = ["web", "worker"] as const;
+const ROLES = ["web", "worker", "operator"] as const;
 type Role = (typeof ROLES)[number];
 
 function parseRole(value: string | undefined): Role {
@@ -33,6 +35,8 @@ async function waitForDatabase(sql: Sql, logger: Logger, attempts = 30, delayMs 
 
 async function main(): Promise<void> {
   const role = parseRole(process.argv[2]);
+  // Die Betreiber-Sicht ist eigenständig: keine Datenbank, kein Tresor (KONZEPT.md, Abschnitt 12).
+  if (role === "operator") return startOperator();
 
   let config;
   try {
@@ -66,8 +70,15 @@ async function main(): Promise<void> {
 
   try {
     await waitForDatabase(sql, logger);
-    const { applied, schemaVersion } = await migrate(sql, { logger });
-    logger.info({ schemaVersion, newlyApplied: applied.length }, "Datenbank bereit");
+    const { applied, schemaVersion, backup, restored } = await prepareDatabase({
+      sql,
+      logger,
+      appVersion: config.APP_VERSION,
+      backupDir: config.BACKUP_DIR,
+      tools: createPgTools(config.DATABASE_URL, { binDir: config.PG_BIN_DIR }),
+      restore: config.DATA_TOWN_RESTORE,
+    });
+    logger.info({ schemaVersion, newlyApplied: applied.length, backup, restored }, "Datenbank bereit");
 
     if (role === "web") {
       const app = buildServer({ sql, config, logger, vault });

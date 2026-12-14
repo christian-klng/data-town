@@ -45,3 +45,32 @@ export async function migrationsDir(files: Record<string, string>): Promise<stri
   await Promise.all(Object.entries(files).map(([name, content]) => writeFile(path.join(dir, name), content)));
   return dir;
 }
+
+/**
+ * Verzeichnis mit pg_dump und pg_restore für die Tests von Backup und Rollback (M7).
+ * - PG_BIN_DIR gesetzt oder pg_dump im PATH (z.B. in der CI): diese Werkzeuge.
+ * - Sonst Hüllskripte, die die Werkzeuge im Postgres-Container aus dev/docker-compose.yml aufrufen. Daten fließen
+ *   über stdin/stdout, die Verbindung über PG*-Variablen (im Container: 127.0.0.1:5432).
+ */
+export async function pgToolsBinDir(): Promise<string | undefined> {
+  if (process.env.PG_BIN_DIR) return process.env.PG_BIN_DIR;
+  const { execFileSync } = await import("node:child_process");
+  try {
+    execFileSync("pg_dump", ["--version"], { stdio: "ignore" });
+    return undefined;
+  } catch {
+    // weiter mit Docker
+  }
+  const container = process.env.TEST_PG_CONTAINER ?? "data-town-dev-postgres-1";
+  const dir = await mkdtemp(path.join(tmpdir(), "data-town-pgtools-"));
+  const { chmod } = await import("node:fs/promises");
+  for (const tool of ["pg_dump", "pg_restore"]) {
+    const file = path.join(dir, tool);
+    await writeFile(
+      file,
+      `#!/bin/sh\nexec docker exec -i -e PGHOST=127.0.0.1 -e PGPORT=5432 -e PGUSER -e PGPASSWORD -e PGDATABASE ${container} ${tool} "$@"\n`,
+    );
+    await chmod(file, 0o755);
+  }
+  return dir;
+}
