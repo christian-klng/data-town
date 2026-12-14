@@ -9,12 +9,12 @@ import { cityLayout, frameOf, HOUSE_D, HOUSE_W, officeHeight, projector, type Fo
 const AC = "#E94100";
 export const HEALTH_COLORS = { green: "#4CB782", yellow: "#F2C94C", red: "#EB5757" } as const;
 
-const OFFICE = {
+export const OFFICE = {
   norm: { top: "#FFFFFF", left: "#F4F4F6", right: "#E6E6EA", stroke: "#A1A1AA", slot: "#DCDCE1", sw: 0.9, dash: "none", op: 1 },
   sel: { top: "#FFF4EF", left: "#FFE6DB", right: "#FFCDB8", stroke: AC, slot: "#FFFFFF", sw: 1.8, dash: "none", op: 1 },
   off: { top: "#FBFBFB", left: "#F7F7F8", right: "#F0F0F2", stroke: "#C9C9CF", slot: "#F4F4F5", sw: 0.9, dash: "4 3", op: 0.7 },
 };
-type OfficeStyle = (typeof OFFICE)["norm"];
+export type OfficeStyle = (typeof OFFICE)["norm"];
 
 export type Access = "none" | "read" | "write";
 

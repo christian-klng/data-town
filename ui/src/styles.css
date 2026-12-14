@@ -1058,6 +1058,32 @@ button.dt-grid-row.off {
   background: var(--dt-accent-soft);
 }
 
+/* Illustrationen der Ersteinrichtung: unbewegter Ausschnitt der Stadt mit denselben Chips */
+
+.dt-illu {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--dt-border);
+  border-radius: 10px;
+  background: #f4f4f5;
+}
+
+.dt-illu-anchor {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+}
+
+.dt-illu-anchor > svg,
+.dt-illu-label {
+  position: absolute;
+}
+
+.dt-illu .dt-chip {
+  cursor: default;
+  pointer-events: none;
+}
+
 /* Karten außerhalb der Stadt (Login, Einrichtung, Zustimmung) */
 
 .dt-card-page {
