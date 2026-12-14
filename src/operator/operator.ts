@@ -16,6 +16,10 @@ const POLL_INTERVAL_MS = 60_000;
 const RELEASE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const HEALTH_TIMEOUT_MS = 10_000;
 
+
+/** Logo von ai up (48 px, für 24 px Anzeige), eingebettet: Der Betreiber-Server liefert keine Dateien aus. */
+const LOGO = "data:image/png;base64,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";
+
 export interface Instance {
   name: string;
   url: string;
@@ -190,7 +194,7 @@ export function buildOperator(options: {
     return reply
       .type("text/html; charset=utf-8")
       .header("cache-control", "no-store")
-      .header("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'")
+      .header("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:")
       .send(renderPage([...state.values()], latestVersion, options.version));
   });
 
@@ -280,12 +284,12 @@ function renderPage(statuses: InstanceStatus[], latestVersion: string | null, ow
 <meta http-equiv="refresh" content="60">
 <title>Data Town – Betreiber</title>
 <style>
-  :root { --accent:#5e6ad2; --text:#1b1b1f; --muted:#6b6f76; --border:#e4e4e7; --bg:#f5f5f6; }
+  :root { --accent:#e94100; --text:#1b1b1f; --muted:#6b6f76; --border:#e4e4e7; --bg:#f5f5f6; }
   * { box-sizing: border-box; }
   body { margin:0; background:var(--bg); color:var(--text); font:13px/1.5 "Inter Variable", Inter, system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-font-smoothing:antialiased; }
   main { max-width: 980px; margin: 32px auto; padding: 0 16px; }
   header { display:flex; align-items:center; gap:10px; margin-bottom:16px; }
-  .logo { width:24px; height:24px; border-radius:6px; background:var(--accent); color:#fff; display:grid; place-items:center; font-weight:700; }
+  .logo { width:24px; height:24px; display:block; }
   h1 { font-size:15px; font-weight:600; margin:0; }
   .summary { margin-left:auto; color:var(--muted); }
   .panel { background:#fff; border:1px solid var(--border); border-radius:10px; overflow:hidden; }
@@ -297,14 +301,14 @@ function renderPage(statuses: InstanceStatus[], latestVersion: string | null, ow
   .muted { color:var(--muted); }
   .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:8px; vertical-align:1px; }
   .dot.ok { background:#2f9e44; } .dot.degraded { background:#f0b400; } .dot.down { background:#e03131; } .dot.unknown { background:#a1a1aa; }
-  .chip { display:inline-block; padding:0 6px; border-radius:4px; background:#f3f4fd; color:var(--accent); font-size:12px; }
+  .chip { display:inline-block; padding:0 6px; border-radius:4px; background:#fff4ef; color:var(--accent); font-size:12px; }
   footer { margin-top:12px; color:var(--muted); font-size:12px; }
 </style>
 </head>
 <body>
 <main>
   <header>
-    <span class="logo" aria-hidden="true">D</span>
+    <img class="logo" src="${LOGO}" alt="" aria-hidden="true" />
     <h1>Data Town – Betreiber</h1>
     <span class="summary">${statuses.length} Instanzen · ${counts.ok} ok · ${counts.degraded} eingeschränkt · ${counts.down} nicht erreichbar</span>
   </header>

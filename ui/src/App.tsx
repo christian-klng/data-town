@@ -18,7 +18,7 @@ import {
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError, formatDateTime, type Me, type Role, type Status } from "./api";
 import { EndStopModal, StartStopModal } from "./components/StopDialogs";
-import { CityContext, PageHeader, useCity, useCityLoader } from "./shell";
+import { CityContext, Logo, PageHeader, useCity, useCityLoader } from "./shell";
 import { CityPage } from "./pages/CityPage";
 import { ClassifyPage } from "./pages/ClassifyPage";
 import { AccountPage } from "./pages/AccountPage";
@@ -152,6 +152,9 @@ function Sidebar({ me, status, pages, current }: { me: Me; status: Status; pages
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
   const showResidents = me.user.role !== "mitarbeiter";
+  // Not-Aus für alle MCPs: nur Admins, unten im Konto-Menü; während er läuft, zeigt das rote Band „Aufheben“.
+  const canStop = me.user.role === "admin" && city !== null && !city.emergency.global;
+  const [stopOpen, setStopOpen] = useState(false);
   const selectedPerson = current.path === "/" ? search.get("person") : null;
 
   useEffect(() => {
@@ -185,12 +188,7 @@ function Sidebar({ me, status, pages, current }: { me: Me; status: Status; pages
 
   return (
     <aside className="dt-sidebar">
-      <div className="dt-logo">
-        <span className="dt-logo-mark" aria-hidden="true">
-          D
-        </span>
-        Data Town
-      </div>
+      <Logo />
       {showResidents && (
         <label className="dt-search">
           <IconSearch size={14} />
@@ -262,8 +260,6 @@ function Sidebar({ me, status, pages, current }: { me: Me; status: Status; pages
         </>
       )}
 
-      {me.user.role === "admin" && <GlobalStopButton />}
-
       <Menu position="top-start" shadow="xl" width={220}>
         <Menu.Target>
           <button
@@ -298,8 +294,17 @@ function Sidebar({ me, status, pages, current }: { me: Me; status: Status; pages
           <Menu.Divider />
           <Menu.Label>Version {status.version}</Menu.Label>
           {status.update && <UpdateHint update={status.update} />}
+          {canStop && (
+            <>
+              <Menu.Divider />
+              <Menu.Item className="dt-menu-stop" leftSection={<IconAlertOctagon size={15} />} onClick={() => setStopOpen(true)}>
+                Not-Aus
+              </Menu.Item>
+            </>
+          )}
         </Menu.Dropdown>
       </Menu>
+      {canStop && <GlobalStopModal opened={stopOpen} onClose={() => setStopOpen(false)} />}
     </aside>
   );
 }
@@ -326,40 +331,32 @@ function UpdateHint({ update }: { update: NonNullable<Status["update"]> }) {
 
 // ---- Not-Aus (KONZEPT.md, Abschnitt 11) ------------------------------------------------------------------------
 
-/** Roter Knopf in der Navigation für Admins, mit Bestätigung. */
-function GlobalStopButton() {
-  const { city, reload } = useCity();
-  const [open, setOpen] = useState(false);
+/** Bestätigung für den globalen Not-Aus. Geöffnet über „Not-Aus“ unten im Konto-Menü (nur Admins). */
+function GlobalStopModal({ opened, onClose }: { opened: boolean; onClose: () => void }) {
+  const { reload } = useCity();
   const [busy, setBusy] = useState(false);
-  if (!city || city.emergency.global) return null;
   return (
-    <>
-      <button type="button" className="dt-nav stop" style={{ marginTop: "auto", marginBottom: 6 }} onClick={() => setOpen(true)}>
-        <IconAlertOctagon size={15} />
-        Not-Aus
-      </button>
-      <StartStopModal
-        opened={open}
-        title="Not-Aus für alle MCPs?"
-        description="Alle MCPs sind sofort gestoppt: Jeder Aufruf einer KI wird abgelehnt, laufende Aufrufe dürfen enden. Aufheben kann jeder Admin mit Begründung."
-        allowRevoke
-        busy={busy}
-        onClose={() => setOpen(false)}
-        onConfirm={async (reason, revokeConnections) => {
-          setBusy(true);
-          try {
-            await api.post("/api/admin/emergency", { scope: "global", reason: reason || undefined, revokeConnections });
-            notifications.show({ color: "red", message: "Not-Aus aktiv. Alle MCPs sind gestoppt." });
-            setOpen(false);
-          } catch (err) {
-            notifications.show({ color: "red", message: err instanceof ApiError ? err.message : String(err) });
-          } finally {
-            await reload();
-            setBusy(false);
-          }
-        }}
-      />
-    </>
+    <StartStopModal
+      opened={opened}
+      title="Not-Aus für alle MCPs?"
+      description="Alle MCPs sind sofort gestoppt: Jeder Aufruf einer KI wird abgelehnt, laufende Aufrufe dürfen enden. Aufheben kann jeder Admin mit Begründung."
+      allowRevoke
+      busy={busy}
+      onClose={onClose}
+      onConfirm={async (reason, revokeConnections) => {
+        setBusy(true);
+        try {
+          await api.post("/api/admin/emergency", { scope: "global", reason: reason || undefined, revokeConnections });
+          notifications.show({ color: "red", message: "Not-Aus aktiv. Alle MCPs sind gestoppt." });
+          onClose();
+        } catch (err) {
+          notifications.show({ color: "red", message: err instanceof ApiError ? err.message : String(err) });
+        } finally {
+          await reload();
+          setBusy(false);
+        }
+      }}
+    />
   );
 }
 

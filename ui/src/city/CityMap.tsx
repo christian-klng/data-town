@@ -5,12 +5,13 @@ import { cityLayout, frameOf, HOUSE_D, HOUSE_W, officeHeight, projector, type Fo
 
 /** Die Stadt als SVG mit Chips und Klickflächen darüber. Farben: Aussehen „Linear hell“. */
 
-const AC = "#5E6AD2";
+/** Akzentfarbe (Orange von ai up), wie T.accent in theme.ts. */
+const AC = "#E94100";
 export const HEALTH_COLORS = { green: "#4CB782", yellow: "#F2C94C", red: "#EB5757" } as const;
 
 const OFFICE = {
   norm: { top: "#FFFFFF", left: "#F4F4F6", right: "#E6E6EA", stroke: "#A1A1AA", slot: "#DCDCE1", sw: 0.9, dash: "none", op: 1 },
-  sel: { top: "#F3F4FD", left: "#E3E6FB", right: "#CBD0F6", stroke: AC, slot: "#FFFFFF", sw: 1.8, dash: "none", op: 1 },
+  sel: { top: "#FFF4EF", left: "#FFE6DB", right: "#FFCDB8", stroke: AC, slot: "#FFFFFF", sw: 1.8, dash: "none", op: 1 },
   off: { top: "#FBFBFB", left: "#F7F7F8", right: "#F0F0F2", stroke: "#C9C9CF", slot: "#F4F4F5", sw: 0.9, dash: "4 3", op: 0.7 },
 };
 type OfficeStyle = (typeof OFFICE)["norm"];
@@ -192,9 +193,9 @@ export function CityMap(props: CityMapProps) {
     const ym = (y0 + y1) / 2;
     const rh = h + 0.6;
     const selected = resident.id === selectedPersonId;
-    const roofL = selected ? "#8F98E3" : "#D4D4D8";
+    const roofL = selected ? "#FF8C61" : "#D4D4D8";
     const roofR = selected ? AC : "#BDBDC4";
-    const roofStroke = selected ? "#4A55B8" : "#A1A1AA";
+    const roofStroke = selected ? "#C73700" : "#A1A1AA";
     objects.push({
       depth: x1 + y1,
       node: (

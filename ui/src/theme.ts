@@ -1,12 +1,15 @@
 import { createTheme, type MantineColorsTuple } from "@mantine/core";
 
-/** Aussehen „Linear hell“ aus dem UI-Konzept Data Town. Vorerst nur hell. */
+/**
+ * Aussehen „Linear hell“ aus dem UI-Konzept Data Town, mit der Primärfarbe von ai up (Orange, oklch(0.62 0.213 36.5)).
+ * Vorerst nur hell.
+ */
 
 export const T = {
-  accent: "#5E6AD2",
-  accentSoft: "#F3F4FD",
-  accentSoft2: "#E3E6FB",
-  accentSoft3: "#CBD0F6",
+  accent: "#E94100",
+  accentSoft: "#FFF4EF",
+  accentSoft2: "#FFE6DB",
+  accentSoft3: "#FFCDB8",
   text: "#1B1B1F",
   text2: "#3F3F46",
   muted: "#6B6F76",
@@ -21,16 +24,16 @@ export const T = {
 } as const;
 
 const brand: MantineColorsTuple = [
-  "#F3F4FD",
-  "#E3E6FB",
-  "#CBD0F6",
-  "#AEB5EF",
-  "#8F98E3",
-  "#7681DA",
-  "#5E6AD2",
-  "#4A55B8",
-  "#3D479A",
-  "#30387A",
+  "#FFF4EF",
+  "#FFE6DB",
+  "#FFCDB8",
+  "#FFAE8E",
+  "#FF8C61",
+  "#F86A35",
+  "#E94100",
+  "#C73700",
+  "#A12E05",
+  "#7C2408",
 ];
 
 export const theme = createTheme({

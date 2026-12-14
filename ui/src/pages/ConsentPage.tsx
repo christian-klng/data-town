@@ -3,6 +3,7 @@ import { IconPlugConnected } from "@tabler/icons-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { api, ApiError, type Me } from "../api";
 import { queryParam } from "../router";
+import { Logo } from "../shell";
 
 interface ConsentRequest {
   client: { name: string | null; redirectHost: string };
@@ -16,12 +17,7 @@ export function CardPage({ children }: { children: ReactNode }) {
   return (
     <div className="dt-card-page">
       <div className="dt-card">
-        <div className="dt-logo" style={{ padding: 0, marginBottom: 18 }}>
-          <span className="dt-logo-mark" aria-hidden="true">
-            D
-          </span>
-          Data Town
-        </div>
+        <Logo style={{ padding: 0, marginBottom: 18 }} />
         {children}
       </div>
     </div>

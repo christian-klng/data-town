@@ -477,7 +477,7 @@ Die App ist das wertvollste System, weil sie alle Zugänge hält. Deshalb:
     - Prüfer sehen Zustand und Geschichte, lösen aber nichts aus.
     - Auslösen und Aufheben stehen im Log, die Geschichte bleibt erhalten (wer, wann, Grund, wer aufgehoben hat).
   - **Oberfläche:**
-    - Global: roter Knopf „Not-Aus“ in der Navigation für Admins, mit Bestätigung. Solange er aktiv ist, zeigt ein rotes Band in der ganzen App „Not-Aus aktiv seit … (‹Admin›)“ mit „Aufheben“. Alle Datenleitungen in der Stadt sind grau.
+    - Global: Eintrag „Not-Aus“ in schwachem Rot ganz unten im Konto-Menü, unter der Versionsnummer, nur für Admins, mit Bestätigung (geändert am 14.12.2026, vorher ein roter Knopf in der Navigation). Solange er aktiv ist, zeigt ein rotes Band in der ganzen App „Not-Aus aktiv seit … (‹Admin›)“ mit „Aufheben“. Alle Datenleitungen in der Stadt sind grau.
     - Quelle: „Quelle stoppen“ im Quellen-Popup. Der Gebäude-Chip zeigt „gestoppt“, die Leitungen dorthin sind grau.
     - Person: „Alle MCPs stoppen“ im Personen-Popup. Der Haus-Chip zeigt „gestoppt“.
     - In der Ansicht „effektive Rechte“ erscheint der Not-Aus als sperrende Ebene.
@@ -633,7 +633,7 @@ Grundlage ist das UI-Konzept „Datenstadt“ (Konzept 6). Datenquellen erschein
 - **Rechte, Einstufung und Objekte:** wie in den Abschnitten 7 und 8 festgelegt (eine Stufe pro Objekt, Schalter 👁/✏️/⚡ pro Person und Objekt, Aktionen über die Vorlage des MCP).
 - **Schalter 👁 ✏️ ⚡** (bestätigt am 13.12.2026):
   - Sie stehen im Quellen-Popup und im Personen-Popup nebeneinander, pro Person und Objekt.
-  - Drei Zustände: **nicht möglich** (gestrichelt, ausgegraut, ein Tooltip nennt den Grund, z.B. „Quelle nur lesend“ oder „archiviert“), **aus** (grauer Rahmen ohne Füllung), **an** (indigo gefüllt mit Haken). So sind aus und an klar zu unterscheiden.
+  - Drei Zustände: **nicht möglich** (gestrichelt, ausgegraut, ein Tooltip nennt den Grund, z.B. „Quelle nur lesend“ oder „archiviert“), **aus** (grauer Rahmen ohne Füllung), **an** (in der Akzentfarbe gefüllt mit Haken). So sind aus und an klar zu unterscheiden.
   - Die Datenleitung ist durchgezogen, sobald die Person bei der Quelle mindestens ein ✏️ hat.
   - Eigene Rechte erweitert ein anderer Admin, wie bei 👁 (siehe 8).
 - **MCPs** (bestätigt am 13.12.2026):
@@ -644,7 +644,7 @@ Grundlage ist das UI-Konzept „Datenstadt“ (Konzept 6). Datenquellen erschein
   - Die Datenleitungen zeigen die Rechte der Person, nicht einzelne MCPs.
 - **Zustand der Quellen** (bestätigt am 13.12.2026):
   - Der Marker über dem Gebäude zeigt die Ampel. Bei Grün ist es ein kleiner grüner Punkt im weißen Kreis, Gelb und Rot füllen den Kreis.
-  - Bei Rot ist zusätzlich die Kante des Gebäudes rot gestrichelt. Indigo bleibt der Auswahl vorbehalten.
+  - Bei Rot ist zusätzlich die Kante des Gebäudes rot gestrichelt. Die Akzentfarbe (Orange) bleibt der Auswahl vorbehalten.
   - Der Gebäude-Chip zeigt „3 neu“, solange Objekte nicht eingestuft sind.
   - Das Quellen-Popup hat einen Block „Zustand“ mit den einzelnen Prüfungen, der letzten Synchronisierung und „Jetzt synchronisieren“.
 - **Neue Quellen** (bestätigt am 13.12.2026):
@@ -664,14 +664,14 @@ Grundlage ist das UI-Konzept „Datenstadt“ (Konzept 6). Datenquellen erschein
   | Mein Protokoll (ab M6) | unter „Mein Konto“ | unter „Mein Konto“ | ✓ |
   | Bewohner (Personenliste) | ✓ | ✓ | – |
   | Prüfbericht (nur lesen, druckbar, ab M6) | ✓ | ✓ | – |
-  | Konto (Fuß: Mein Konto, Abmelden) | ✓ | ✓ | ✓ |
+  | Konto (Fuß: Mein Konto, Abmelden, bei Admins ganz unten „Not-Aus“, siehe 11) | ✓ | ✓ | ✓ |
 
   - Eine eigene Seite „Quellen“ gibt es nicht, das erledigen das Gebäude-Popup und der Umschalter „Liste“.
   - Prüfer dürfen im MCP-Reiter einen wartenden MCP freigeben, wenn es keinen weiteren Admin gibt. Mitarbeiter sehen dort ihre Verbindungsadressen und trennen eigene Verbindungen.
   - Login, Einrichtung, Einladung, Zustimmung beim Verbinden (`/oauth/freigabe`) und deren Fehlerseite liegen außerhalb der Stadt, als zentrierte Karte im selben Aussehen.
-- **Name und Aussehen** (bestätigt am 13.12.2026):
-  - In der Oberfläche heißt die App „Data Town“, das Logo ist ein indigofarbenes „D“. Technisch bleibt es bei „data-town“ (Repo, Image, Domain).
-  - Die ganze App nutzt das Aussehen „Linear hell“: Schrift Inter (Grundgröße 13px), Akzentfarbe `#5E6AD2`, Grautöne, Radien und Schatten aus dem UI-Konzept. Umgesetzt als Theme der bestehenden Komponenten-Bibliothek.
+- **Name und Aussehen** (bestätigt am 13.12.2026, Logo und Akzentfarbe geändert am 14.12.2026):
+  - In der Oberfläche heißt die App „Data Town“, das Logo ist das von ai up (https://ai-up.club), auch als Favicon. Technisch bleibt es bei „data-town“ (Repo, Image, Domain).
+  - Die ganze App nutzt das Aussehen „Linear hell“: Schrift Inter (Grundgröße 13px), Akzentfarbe Orange `#E94100` (die Primärfarbe von ai up), Grautöne, Radien und Schatten aus dem UI-Konzept. Umgesetzt als Theme der bestehenden Komponenten-Bibliothek.
   - Vorerst nur hell. Ein dunkles Thema ist eine eigene Design-Aufgabe.
 
 ## 15. Umfang

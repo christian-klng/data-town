@@ -1,5 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { api, type City } from "./api";
+import logoUrl from "./assets/logo.png";
 
 // ---- Daten der Stadt, geteilt von Seitenleiste und Seiten ------------------------------------------------------
 
@@ -53,3 +54,13 @@ export function PageHeader({ title, children }: { title: ReactNode; children?: R
   );
 }
 
+
+/** Logo von ai up (https://ai-up.club), daneben der Name der App. */
+export function Logo({ style }: { style?: CSSProperties }) {
+  return (
+    <div className="dt-logo" style={style}>
+      <img className="dt-logo-mark" src={logoUrl} alt="" aria-hidden="true" />
+      Data Town
+    </div>
+  );
+}

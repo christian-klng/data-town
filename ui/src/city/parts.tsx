@@ -124,7 +124,7 @@ export function LevelIcon({ level, size = 14 }: { level: ActionLevel; size?: num
 
 /**
  * Schalter 👁 Lesen, ✏️ Schreiben oder ⚡ Ausführen (KONZEPT.md, Abschnitt 14):
- * „na“ = nicht möglich (gestrichelt, Grund im Tooltip), „off“ = grauer Rahmen, „on“ = indigo gefüllt mit Haken.
+ * „na“ = nicht möglich (gestrichelt, Grund im Tooltip), „off“ = grauer Rahmen, „on“ = in der Akzentfarbe gefüllt mit Haken.
  */
 export function RightToggle({
   level,

@@ -1,9 +1,9 @@
 /* Data Town – Aussehen „Linear hell“. Werte aus dem UI-Konzept (Konzept 6). */
 
 :root {
-  --dt-accent: #5e6ad2;
-  --dt-accent-soft: #f3f4fd;
-  --dt-accent-soft-2: #e3e6fb;
+  --dt-accent: #e94100;
+  --dt-accent-soft: #fff4ef;
+  --dt-accent-soft-2: #ffe6db;
   --dt-text: #1b1b1f;
   --dt-text-2: #3f3f46;
   --dt-muted: #6b6f76;
@@ -66,17 +66,12 @@ button {
   font-weight: 600;
 }
 
+/* Logo von ai up: orangefarbenes Quadrat mit abgerundeten Ecken, als Bild. */
 .dt-logo-mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  display: block;
+  flex-shrink: 0;
   width: 22px;
   height: 22px;
-  border-radius: 6px;
-  background: var(--dt-accent);
-  color: #fff;
-  font-size: 11px;
-  font-weight: 700;
 }
 
 .dt-search {
@@ -1101,16 +1096,15 @@ button.dt-grid-row.off {
   margin-left: auto;
 }
 
-.dt-nav.stop {
+/* Not-Aus unten im Konto-Menü (nur Admins): schwaches Rot, beim Darüberfahren rot hinterlegt. */
+.dt-menu-stop {
+  color: #d14343;
+}
+
+.dt-menu-stop:hover,
+.dt-menu-stop[data-hovered] {
+  background: #fef2f2;
   color: #b91c1c;
-}
-
-.dt-nav.stop svg {
-  color: #dc2626;
-}
-
-.dt-nav.stop:hover {
-  background: #fee2e2;
 }
 
 /* ---- Druck (Prüfbericht, KONZEPT.md, Abschnitt 10) ------------------------------------------------------ */
