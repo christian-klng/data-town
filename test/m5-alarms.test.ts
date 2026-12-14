@@ -1,5 +1,3 @@
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { appendAudit, listAudit, verifyAuditChain } from "../src/audit/audit.js";
 import { evaluateAlarms } from "../src/alarms/evaluate.js";
@@ -10,7 +8,7 @@ import { processOutbox } from "../src/notify/outbox.js";
 import { buildServer } from "../src/web/server.js";
 import { FAKE_SMS_KEY, fetchViaSms, startFakeSms, type FakeSms } from "./fake-sms.js";
 import { clearMailpit, MAILPIT_SMTP_HOST, MAILPIT_SMTP_PORT, mailpitMessages } from "./mailpit.js";
-import { connectMcp, type MemoryProvider } from "./mcp-client.js";
+import { connectMcp, testClient, transport as mcpTransport, type MemoryProvider } from "./mcp-client.js";
 import { resetDatabase, silentLogger, testDb, testDeps } from "./helpers.js";
 
 /**
@@ -187,8 +185,8 @@ describe("M5: Alarmregeln, Benachrichtigungen und Aufgaben", () => {
         const decision = await api("ben", "POST", `/api/oauth/requests/${requestId}/decision`, { approve: true });
         return decision.json.redirectTo as string;
       }));
-      const client = new Client({ name: "test-ki", version: "1.0.0" });
-      await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp/${mcpId}`), { authProvider: provider }));
+      const client = testClient();
+      await client.connect(mcpTransport(new URL(`${base}/mcp/${mcpId}`), provider));
       await expect(client.listTools()).resolves.toBeDefined();
       await client.close();
     });
@@ -243,9 +241,9 @@ describe("M5: Alarmregeln, Benachrichtigungen und Aufgaben", () => {
     });
 
     it("die KI kommt nicht mehr durch, die Verbindung bleibt aber bestehen", async () => {
-      const client = new Client({ name: "test-ki", version: "1.0.0" });
+      const client = testClient();
       await expect(
-        client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp/${mcpId}`), { authProvider: provider })),
+        client.connect(mcpTransport(new URL(`${base}/mcp/${mcpId}`), provider)),
       ).rejects.toThrow();
       const [grant] = await sql<{ revoked_at: Date | null }[]>`select revoked_at from oauth_grants where mcp_id = ${mcpId}`;
       expect(grant?.revoked_at).toBeNull();
@@ -267,8 +265,8 @@ describe("M5: Alarmregeln, Benachrichtigungen und Aufgaben", () => {
       const [entry] = (await listAudit(sql, { category: "admin", limit: 5 })).filter((item) => item.action === "mcp.enabled");
       expect(entry?.details).toMatchObject({ reason: "Ben hatte sein Passwort vergessen.", automaticRule: "failed_logins" });
 
-      const client = new Client({ name: "test-ki", version: "1.0.0" });
-      await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp/${mcpId}`), { authProvider: provider }));
+      const client = testClient();
+      await client.connect(mcpTransport(new URL(`${base}/mcp/${mcpId}`), provider));
       await expect(client.listTools()).resolves.toBeDefined();
       await client.close();
     });

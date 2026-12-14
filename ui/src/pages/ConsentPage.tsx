@@ -6,7 +6,8 @@ import { queryParam } from "../router";
 import { Logo } from "../shell";
 
 interface ConsentRequest {
-  client: { name: string | null; redirectHost: string };
+  /** domain: nur bei Clients mit Client-Dokument (CIMD), dann geprüft; localRedirect: Rückkehr an diesen Rechner. */
+  client: { name: string | null; redirectHost: string; domain: string | null; localRedirect: boolean };
   mcp: { id: string; name: string; templateLabel?: string } | null;
   mcps: { id: string; name: string }[];
   user: { email: string; displayName: string | null };
@@ -80,6 +81,20 @@ export function ConsentPage({ me }: { me: Me }) {
           <div className="dt-props">
             <span className="label">Werkzeug</span>
             <span>{clientName}</span>
+            <span className="label">Herkunft</span>
+            {request.client.domain ? (
+              <span>
+                <b style={{ fontFamily: "ui-monospace, monospace" }}>{request.client.domain}</b>
+                <Text span size="xs" c="dimmed">
+                  {" "}
+                  · geprüft
+                </Text>
+              </span>
+            ) : (
+              <Text span size="sm" c="dimmed">
+                nicht geprüft (Angabe des Werkzeugs)
+              </Text>
+            )}
             <span className="label">Rückkehr an</span>
             <span style={{ fontFamily: "ui-monospace, monospace", fontSize: 12 }}>{request.client.redirectHost}</span>
             <span className="label">Ihr Konto</span>
@@ -91,6 +106,12 @@ export function ConsentPage({ me }: { me: Me }) {
               </>
             )}
           </div>
+          {request.client.domain && request.client.localRedirect && !request.problem && (
+            <Alert color="orange">
+              Die Anmeldung kehrt an diesen Rechner zurück (localhost). Die Angabe „{request.client.domain}“ beweist dann nicht, dass wirklich dieses
+              Werkzeug anfragt. Nur erlauben, wenn Sie die Verbindung gerade selbst gestartet haben.
+            </Alert>
+          )}
           {request.problem ? (
             <Alert color="orange">{request.problem}</Alert>
           ) : (
@@ -129,6 +150,8 @@ export function ConsentPage({ me }: { me: Me }) {
 
 const ERRORS: Record<string, string> = {
   client: "Das KI-Werkzeug ist hier nicht bekannt. Bitte die Verbindung im Werkzeug entfernen und neu anlegen.",
+  client_metadata:
+    "Die Angaben des KI-Werkzeugs konnten nicht geladen oder geprüft werden. Bitte später erneut verbinden oder den Anbieter des Werkzeugs fragen.",
   redirect_uri: "Die Rückkehradresse des KI-Werkzeugs passt nicht zu seiner Anmeldung. Aus Sicherheitsgründen wurde abgebrochen.",
 };
 

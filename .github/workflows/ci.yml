@@ -53,6 +53,8 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      # Dieselben Tests mit Protokoll 2025-11-25 (initialize), wie es ältere KI-Clients sprechen.
+      - run: npm run test:legacy
       - run: npm run build
 
   docker:

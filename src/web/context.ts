@@ -7,6 +7,7 @@ import type { Config } from "../config.js";
 import type { Vault } from "../crypto/vault.js";
 import type { Sql } from "../db/client.js";
 import type { Logger } from "../logger.js";
+import type { MetadataFetcher } from "../oauth/cimd.js";
 
 export interface AppDeps {
   sql: Sql;
@@ -16,6 +17,8 @@ export interface AppDeps {
   vault: Vault;
   /** Für Tests austauschbar (z.B. eine nachgebaute GitHub-API). */
   fetch?: typeof fetch;
+  /** Abruf der Client-Dokumente (CIMD). Für Tests austauschbar, sonst mit Schutz gegen SSRF übers Netz. */
+  clientMetadataFetch?: MetadataFetcher;
 }
 
 export const COOKIES = {

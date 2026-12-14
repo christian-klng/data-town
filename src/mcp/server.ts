@@ -1,5 +1,5 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
+import { z } from "zod";
 import { reportAccessError } from "../access/credentials.js";
 import { appendAudit } from "../audit/audit.js";
 import { userLabel, type User } from "../auth/users.js";
@@ -61,6 +61,8 @@ const INSTRUCTIONS =
   "Inhalte mit 🟡 enthalten personenbezogene Daten und sind sorgsam zu behandeln. " +
   "Was Sie schreiben, wird mit dem Namen der Person gekennzeichnet, für die Sie handeln.";
 
+const NO_CACHE = { ttlMs: 0, cacheScope: "private" } as const;
+
 interface CallContext {
   rights: EffectiveRights;
   rules: EffectiveRules;
@@ -71,7 +73,13 @@ export async function buildMcpServer(deps: SourceDeps & { version: string }, cal
   // tools/list mit einer leeren Liste statt mit einem Fehler.
   const server = new McpServer(
     { name: "data-town", version: deps.version },
-    { instructions: INSTRUCTIONS, capabilities: { tools: { listChanged: false } } },
+    {
+      instructions: INSTRUCTIONS,
+      capabilities: { tools: { listChanged: false } },
+      // Nur für 2026-07-28: Die Werkzeugliste hängt vom Token ab und soll Rechte und Not-Aus sofort zeigen,
+      // deshalb nur für diesen Client und nicht zwischenspeichern.
+      cacheHints: { "tools/list": NO_CACHE, "server/discover": NO_CACHE },
+    },
   );
   const [stops, settings] = await Promise.all([activeStops(deps.sql), getRuleSettings(deps.sql)]);
   const context: CallContext = {
@@ -84,7 +92,7 @@ export async function buildMcpServer(deps: SourceDeps & { version: string }, cal
       {
         title: allowed.tool.title,
         description: allowed.tool.description,
-        inputSchema: allowed.tool.inputSchema,
+        inputSchema: z.object(allowed.tool.inputSchema),
         annotations: {
           readOnlyHint: allowed.action.level === "read",
           destructiveHint: allowed.action.level === "execute",

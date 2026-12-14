@@ -3,6 +3,7 @@ import { z } from "zod";
 import { appendAudit, appendAuditTx } from "../../audit/audit.js";
 import { userLabel } from "../../auth/users.js";
 import { getMcp, listMcps } from "../../mcp/mcps.js";
+import { isCimdClientId, resolveClient, safeMetadataFetcher } from "../../oauth/cimd.js";
 import {
   approveRequest,
   authenticateClient,
@@ -10,7 +11,6 @@ import {
   deleteAuthorizationRequest,
   exchangeCode,
   getAuthorizationRequest,
-  getClient,
   OAuthError,
   redirectUriMatches,
   refreshTokens,
@@ -25,6 +25,8 @@ import { baseUrl, currentSession, firstIssue, type AppDeps } from "../context.js
  * OAuth für KI-Clients nach der MCP-Autorisierung:
  * - /.well-known/oauth-protected-resource/mcp/<id>  (RFC 9728) – wo man sich für diesen MCP anmeldet
  * - /.well-known/oauth-authorization-server         (RFC 8414) – Adressen des OAuth-Servers
+ * - Clients weisen sich per Client ID Metadata Document aus (client_id = HTTPS-Adresse, siehe oauth/cimd.ts)
+ *   oder registrieren sich selbst (veraltet seit MCP 2026-07-28, bleibt für ältere Clients)
  * - /oauth/register  Selbst-Registrierung · /oauth/authorize  Anmeldung und Zustimmung
  * - /oauth/token     Tokens · /oauth/revoke  Widerruf
  * Die Zustimmung selbst zeigt die Oberfläche unter /oauth/freigabe, die Schnittstellen dafür unter /api/oauth.
@@ -62,6 +64,7 @@ export function authorizationServerMetadata(base: string) {
     revocation_endpoint_auth_methods_supported: ["none", "client_secret_post", "client_secret_basic"],
     scopes_supported: [SCOPE],
     authorization_response_iss_parameter_supported: true,
+    client_id_metadata_document_supported: true,
     service_documentation: `${base}/`,
   };
 }
@@ -109,6 +112,8 @@ const decisionSchema = z.object({
 });
 
 export function registerOAuthRoutes(app: FastifyInstance, deps: AppDeps): void {
+  const fetchMetadata = deps.clientMetadataFetch ?? safeMetadataFetcher();
+
   // ---- Metadaten --------------------------------------------------------------------------------------------
 
   app.get<{ Params: { id: string } }>("/.well-known/oauth-protected-resource/mcp/:id", async (request, reply) => {
@@ -145,7 +150,16 @@ export function registerOAuthRoutes(app: FastifyInstance, deps: AppDeps): void {
   app.get<{ Querystring: Record<string, string | undefined> }>("/oauth/authorize", async (request, reply) => {
     const base = baseUrl(request, deps);
     const q = request.query;
-    const client = q.client_id ? await getClient(deps.sql, q.client_id) : null;
+    let client: OAuthClient | null = null;
+    if (q.client_id) {
+      try {
+        client = await resolveClient(deps.sql, q.client_id, { fetcher: fetchMetadata, fresh: true });
+      } catch (error) {
+        if (!(error instanceof OAuthError)) throw error;
+        deps.logger.warn({ clientId: q.client_id.slice(0, 300), reason: error.message }, "Client-Dokument abgelehnt");
+        return errorPage(reply, base, "client_metadata");
+      }
+    }
     if (!client) return errorPage(reply, base, "client");
 
     let redirectUri = q.redirect_uri;
@@ -195,7 +209,13 @@ export function registerOAuthRoutes(app: FastifyInstance, deps: AppDeps): void {
       problem = "Für Ihr Konto gibt es keinen aktiven MCP. Ein Admin kann Ihnen einen einrichten.";
     }
     return reply.send({
-      client: { name: pending.clientName, redirectHost: new URL(pending.redirectUri).host },
+      client: {
+        name: pending.clientName,
+        redirectHost: new URL(pending.redirectUri).host,
+        // Bei CIMD steht die Domain fest (das Dokument kam per HTTPS von dort). Bei Selbst-Registrierung nicht.
+        domain: isCimdClientId(pending.clientId) ? new URL(pending.clientId).hostname : null,
+        localRedirect: ["localhost", "127.0.0.1", "[::1]"].includes(new URL(pending.redirectUri).hostname),
+      },
       mcp: pending.mcpId ? (own.find((mcp) => mcp.id === pending.mcpId) ?? null) : null,
       mcps: pending.mcpId ? [] : own,
       user: { email: session.user.email, displayName: session.user.displayName },

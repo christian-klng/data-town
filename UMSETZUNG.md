@@ -356,6 +356,12 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
 
 ## M7a – MCP-Spezifikation 2026-07-28 und SDK v2 (M)
 
+**Stand 14.12.2026: Schritte 0 bis 5 umgesetzt und lokal getestet, noch nicht committet.** 182 Tests grün in beiden Epochen (`npm test` mit 2026-07-28, `npm run test:legacy` mit 2025-11-25). Typecheck, Build und `npm audit` sind sauber. Die Client-Dokumente von ChatGPT (`https://chatgpt.com/oauth/client.json`) und Claude Code wurden über den echten Abruf mit SSRF-Schutz geladen und bestehen die Prüfung. Offen: Blick auf die Zustimmungsseite im Browser, Schritt 6 (Test mit echtem Claude und ChatGPT auf Coolify, dort vorher `PUBLIC_URL` prüfen), Release 0.8.0. Abweichungen vom Plan:
+- `server/discover` und der Fehler -32022 nennen nur `2026-07-28` als unterstützte Version, denn 2025-11-25 läuft weiter über `initialize`. So macht es das SDK.
+- Unbekannte Werkzeuge beantwortet v2 mit dem Protokollfehler -32602 statt mit einem Ergebnis mit `isError`. Das entspricht der Spezifikation (Test in m3 angepasst).
+- Der Name eines CIMD-Clients wird als „Name (Domain)“ gespeichert. So steht die Domain auch im Log und in der Liste der Verbindungen.
+- Ist das Dokument abgelaufen und nicht mehr abrufbar, gibt es keine neue Anmeldung. Bestehende Verbindungen erneuern ihre Tokens aber weiter. Trennen geht über die Oberfläche oder den Not-Aus.
+
 Anlass: Die MCP-Spezifikation 2026-07-28 macht das Protokoll zustandslos (kein `initialize`, keine Sitzung, Version und Fähigkeiten in jeder Anfrage) und erklärt die Selbst-Registrierung zugunsten von CIMD für veraltet. Das SDK v1 (`@modelcontextprotocol/sdk`) bekommt 2026-07-28 nie. Updates hat es nur bis mindestens 27.01.2027 zugesagt. Heute bricht nichts: Neuere Clients fallen bei älteren Servern auf 2025 zurück. Entscheidungen in KONZEPT.md, Abschnitt 13 (bestätigt am 14.12.2026). Ziel: Release 0.8.0 vor dem 27.01.2027.
 
 - **0 Messen** (klein, auch vorab als 0.7.2 möglich): In `src/web/routes/mcp.ts` pro MCP-Anfrage `MCP-Protocol-Version`, `method` und bei `initialize` den `clientInfo` ins Betriebslog schreiben, nicht ins Protokoll. Danach Claude und ChatGPT verbinden. So wissen wir, welche Version sie heute sprechen.

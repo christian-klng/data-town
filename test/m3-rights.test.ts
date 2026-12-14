@@ -1,4 +1,4 @@
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { Client } from "@modelcontextprotocol/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { listAudit, verifyAuditChain } from "../src/audit/audit.js";
 import { hashPassword } from "../src/auth/passwords.js";
@@ -174,8 +174,10 @@ describe("M3: ✏️ und ⚡ bei GitHub, Vorlagen, Not-Aus, Sperrregeln", () => 
   });
 
   it("kann nicht mergen, solange ⚡ nicht freigegeben ist, und schreibt nie in 🔴", async () => {
-    const merge = await client.callTool({ name: "github_merge_pull_request", arguments: { repo: "acme/website", number: 2 } });
-    expect(merge.isError).toBe(true);
+    // Nicht angeboten heißt unbekannt: Das SDK v2 antwortet laut Spezifikation mit einem Protokollfehler (-32602).
+    await expect(
+      client.callTool({ name: "github_merge_pull_request", arguments: { repo: "acme/website", number: 2 } }),
+    ).rejects.toThrow(/github_merge_pull_request/);
     expect(fake.writes.some((entry) => entry.path.endsWith("/merge"))).toBe(false);
 
     const secret = await client.callTool({ name: "github_create_issue", arguments: { repo: "acme/gehaelter", title: "x" } });

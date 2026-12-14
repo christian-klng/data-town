@@ -1,7 +1,4 @@
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import type { OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
+import { UnauthorizedError, type Client, type OAuthTokens } from "@modelcontextprotocol/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { listAudit, verifyAuditChain } from "../src/audit/audit.js";
 import { hashPassword } from "../src/auth/passwords.js";
@@ -10,8 +7,9 @@ import { githubConnector } from "../src/connectors/github/index.js";
 import { createVault } from "../src/crypto/vault.js";
 import { migrate } from "../src/db/migrate.js";
 import { connectorContext, sourceInfo } from "../src/sources/sources.js";
+import { protocolInfo } from "../src/web/routes/mcp.js";
 import { buildServer } from "../src/web/server.js";
-import { MemoryProvider } from "./mcp-client.js";
+import { MemoryProvider, TEST_ERA, testClient, transport as mcpTransport } from "./mcp-client.js";
 import { fetchVia, startFakeGitHub, TEST_APP_ID, TEST_PRIVATE_KEY, type FakeGitHub } from "./fake-github.js";
 import { resetDatabase, silentLogger, TEST_MASTER_KEY, testDb, testDeps } from "./helpers.js";
 
@@ -257,8 +255,8 @@ describe("Erster Durchstich: GitHub über MCP", () => {
 
   it("verbindet einen MCP-Client aus dem offiziellen SDK über OAuth", async () => {
     const url = new URL(`${base}/mcp/${benMcp}`);
-    client = new Client({ name: "test-ki", version: "1.0.0" });
-    await expect(client.connect(new StreamableHTTPClientTransport(url, { authProvider: provider }))).rejects.toThrow(
+    client = testClient();
+    await expect(client.connect(mcpTransport(url, provider))).rejects.toThrow(
       UnauthorizedError,
     );
     // Der Client hat sich selbst registriert und schickt die Person zur Anmeldung.
@@ -290,11 +288,11 @@ describe("Erster Durchstich: GitHub über MCP", () => {
     // Jede Anfrage gilt nur einmal.
     expect((await api("ben", "POST", `/api/oauth/requests/${requestId}/decision`, { approve: true })).status).toBe(404);
 
-    const transport = new StreamableHTTPClientTransport(url, { authProvider: provider });
-    await transport.finishAuth(redirect.searchParams.get("code")!);
+    // Der Client prüft dabei iss gegen den Aussteller aus den Metadaten (RFC 9207).
+    await mcpTransport(url, provider).finishAuth(redirect.searchParams);
     expect(provider.saved?.access_token).toMatch(/^dta_/);
-    client = new Client({ name: "test-ki", version: "1.0.0" });
-    await client.connect(new StreamableHTTPClientTransport(url, { authProvider: provider }));
+    client = testClient();
+    await client.connect(mcpTransport(url, provider));
   });
 
   it("bietet nur Lese-Werkzeuge an", async () => {
@@ -343,13 +341,136 @@ describe("Erster Durchstich: GitHub über MCP", () => {
     expect(fake.requests.some((request) => request.includes("gehaelter") || request.includes("/acme/neu"))).toBe(false);
   });
 
+  describe("Protokoll: 2026-07-28 und 2025-11-25 am selben Endpunkt", () => {
+    const MODERN_META = {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientInfo": { name: "roh", version: "1" },
+      "io.modelcontextprotocol/clientCapabilities": {},
+    };
+    type RpcReply = { status: number; body: { result?: Record<string, unknown>; error?: { code: number; data?: Record<string, unknown> } } };
+    /** Eine Anfrage von Hand, ohne SDK. Antwortet der Server per SSE, zählt die letzte Nachricht. */
+    const rpc = async (message: Record<string, unknown>, headers: Record<string, string> = {}): Promise<RpcReply> => {
+      const response = await fetch(`${base}/mcp/${benMcp}`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${provider.saved!.access_token}`,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          ...headers,
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, ...message }),
+      });
+      const raw = await response.text();
+      const data = response.headers.get("content-type")?.startsWith("text/event-stream")
+        ? raw.split("\n").filter((line) => line.startsWith("data:")).map((line) => line.slice(5)).pop()!
+        : raw;
+      return { status: response.status, body: JSON.parse(data) };
+    };
+    const modern = (method: string, params: Record<string, unknown> = {}, headers: Record<string, string> = {}) =>
+      rpc(
+        { method, params: { ...params, _meta: MODERN_META } },
+        { "mcp-protocol-version": "2026-07-28", "mcp-method": method, ...headers },
+      );
+
+    it("der Test-Client spricht die eingestellte Version", () => {
+      expect(client.getProtocolEra()).toBe(TEST_ERA);
+    });
+
+    it("beantwortet server/discover privat und ohne Zwischenspeicher", async () => {
+      const reply = await modern("server/discover");
+      expect(reply.status).toBe(200);
+      expect(reply.body.result).toMatchObject({ resultType: "complete", ttlMs: 0, cacheScope: "private", capabilities: { tools: {} } });
+      // Hier stehen nur Versionen mit Angaben pro Anfrage; 2025 läuft daneben über initialize (siehe unten).
+      expect(reply.body.result!.supportedVersions).toEqual(["2026-07-28"]);
+      expect(reply.body.result!._meta).toMatchObject({ "io.modelcontextprotocol/serverInfo": { name: "data-town" } });
+    });
+
+    it("liefert die Werkzeuge in fester Reihenfolge, nur für diesen Client", async () => {
+      const first = await modern("tools/list");
+      const second = await modern("tools/list");
+      expect(first.body.result).toMatchObject({ ttlMs: 0, cacheScope: "private" });
+      const names = (first.body.result!.tools as { name: string }[]).map((tool) => tool.name);
+      expect((second.body.result!.tools as { name: string }[]).map((tool) => tool.name)).toEqual(names);
+      expect([...names].sort()).toEqual((await client.listTools()).tools.map((tool) => tool.name).sort());
+    });
+
+    it("lehnt Kopfzeilen ab, die nicht zum Inhalt passen, bevor ein Werkzeug läuft", async () => {
+      const before = fake.requests.length;
+      const logged = (await listAudit(sql, { category: "mcp", limit: 500 })).length;
+      const mismatch = await modern(
+        "tools/call",
+        { name: "github_list_repos", arguments: {} },
+        { "mcp-name": "github_read_file" },
+      );
+      expect(mismatch.status).toBe(400);
+      expect(mismatch.body.error?.code).toBe(-32020);
+      const missingName = await modern("tools/call", { name: "github_list_repos", arguments: {} });
+      expect(missingName.status).toBe(400);
+      expect(missingName.body.error?.code).toBe(-32020);
+      const missingMethod = await rpc(
+        { method: "tools/list", params: { _meta: MODERN_META } },
+        { "mcp-protocol-version": "2026-07-28" },
+      );
+      expect(missingMethod.status).toBe(400);
+      expect(missingMethod.body.error?.code).toBe(-32020);
+      expect(fake.requests.length).toBe(before);
+      expect((await listAudit(sql, { category: "mcp", limit: 500 })).length).toBe(logged);
+
+      const ok = await modern("tools/call", { name: "github_list_repos", arguments: {} }, { "mcp-name": "github_list_repos" });
+      expect(ok.status).toBe(200);
+      expect(ok.body.result).toMatchObject({ resultType: "complete" });
+      expect(JSON.stringify(ok.body.result!.content)).toContain("acme/website");
+    });
+
+    it("nennt bei unbekannter Version die unterstützten", async () => {
+      const reply = await rpc(
+        { method: "tools/list", params: { _meta: { ...MODERN_META, "io.modelcontextprotocol/protocolVersion": "1900-01-01" } } },
+        { "mcp-protocol-version": "1900-01-01", "mcp-method": "tools/list" },
+      );
+      expect(reply.status).toBe(400);
+      expect(reply.body.error?.code).toBe(-32022);
+      expect(reply.body.error?.data?.supported).toEqual(["2026-07-28"]);
+    });
+
+    it("bedient ältere Clients weiter über initialize", async () => {
+      const reply = await rpc(
+        {
+          method: "initialize",
+          params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "alt", version: "1" } },
+        },
+        { "mcp-protocol-version": "2025-11-25" },
+      );
+      expect(reply.status).toBe(200);
+      expect(reply.body.result).toMatchObject({ protocolVersion: "2025-11-25", serverInfo: { name: "data-town" } });
+      expect(reply.body.result!.resultType).toBeUndefined();
+    });
+
+    it("liest Version und Client fürs Betriebslog aus beiden Formen", () => {
+      expect(protocolInfo({}, { method: "tools/list", params: { _meta: MODERN_META } })).toEqual({
+        method: "tools/list",
+        era: "2026",
+        protocolVersion: "2026-07-28",
+        clientName: "roh",
+        clientVersion: "1",
+      });
+      expect(
+        protocolInfo({}, { method: "initialize", params: { protocolVersion: "2025-06-18", clientInfo: { name: "claude-ai", version: "0.1" } } }),
+      ).toEqual({ method: "initialize", era: "2025", protocolVersion: "2025-06-18", clientName: "claude-ai", clientVersion: "0.1" });
+      expect(protocolInfo({ "mcp-protocol-version": "2025-11-25" }, { method: "tools/call" })).toMatchObject({
+        era: "2025",
+        protocolVersion: "2025-11-25",
+        clientName: undefined,
+      });
+    });
+  });
+
   it("schreibt jeden Aufruf ins Log, ohne Inhalte", async () => {
     const entries = await listAudit(sql, { category: "mcp", limit: 50 });
     const connected = entries.find((entry) => entry.action === "mcp.connected");
     expect(connected).toMatchObject({ actorLabel: "Ben Mitarbeiter", targetId: benMcp, details: { client: "Test-KI" } });
 
     const calls = entries.filter((entry) => entry.action === "mcp.tool_call");
-    expect(calls).toHaveLength(8);
+    expect(calls).toHaveLength(9); // davon einer von Hand im Protokoll-Test
     const blocked = calls.find((entry) => entry.details.object === "acme/gehaelter");
     expect(blocked?.details).toMatchObject({ outcome: "blocked", reason: "object_not_released", classification: "blocked" });
     const unknown = calls.find((entry) => entry.details.object === "acme/gibtsnicht");
@@ -427,14 +548,12 @@ describe("Erster Durchstich: GitHub über MCP", () => {
     // Neu verbinden (die alte Verbindung ist getrennt).
     provider.saved = undefined;
     const url = new URL(`${base}/mcp/${benMcp}`);
-    await expect(new Client({ name: "t", version: "1" }).connect(new StreamableHTTPClientTransport(url, { authProvider: provider }))).rejects.toThrow(UnauthorizedError);
+    await expect(testClient("t").connect(mcpTransport(url, provider))).rejects.toThrow(UnauthorizedError);
     const consent = new URL((await fetch(provider.authorizationUrl!, { redirect: "manual" })).headers.get("location")!);
     const decision = await api("ben", "POST", `/api/oauth/requests/${consent.searchParams.get("anfrage")}/decision`, { approve: true });
-    await new StreamableHTTPClientTransport(url, { authProvider: provider }).finishAuth(
-      new URL(decision.json.redirectTo as string).searchParams.get("code")!,
-    );
-    const fresh = new Client({ name: "t", version: "1" });
-    await fresh.connect(new StreamableHTTPClientTransport(url, { authProvider: provider }));
+    await mcpTransport(url, provider).finishAuth(new URL(decision.json.redirectTo as string).searchParams);
+    const fresh = testClient("t");
+    await fresh.connect(mcpTransport(url, provider));
     await fresh.listTools();
 
     expect((await api("anna", "PATCH", `/api/admin/users/${people.ben!.id}`, { active: false })).status).toBe(200);
