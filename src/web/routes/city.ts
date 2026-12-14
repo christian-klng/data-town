@@ -61,7 +61,44 @@ export function registerCityRoutes(app: FastifyInstance, deps: AppDeps): void {
     const objectsBySource = new Map(
       await Promise.all(sources.map(async (source) => [source.id, await listObjects(deps.sql, source.id, full ? "all" : { userId: viewer.id })] as const)),
     );
-    const grants = expandGrants(ownGrants, [...objectsBySource.values()].flat());
+    // Prüfer bekommen keine Namen von Ordnern in persönlichen Postfächern (KONZEPT.md, Abschnitt 10), nur eine
+    // Zusammenfassung am Postfach. Admins brauchen die Namen für die Ausnahmen.
+    const hideFolders = viewer.role === "pruefer";
+    const personalSummary = new Map<string, { folders: number; exceptions: number; blocked: number }>();
+    if (hideFolders) {
+      for (const [sourceId, objects] of objectsBySource) {
+        const roots = new Map(objects.filter((object) => object.ownerUserId && !object.parentId).map((object) => [object.id, object]));
+        const byId = new Map(objects.map((object) => [object.id, object]));
+        const rootOf = (object: (typeof objects)[number]): string | null => {
+          let current = object;
+          while (current.parentId) {
+            const parent = byId.get(current.parentId);
+            if (!parent) return null;
+            current = parent;
+          }
+          return roots.has(current.id) ? current.id : null;
+        };
+        const kept = [];
+        for (const object of objects) {
+          const root = object.ownerUserId && object.parentId ? rootOf(object) : null;
+          if (!root) {
+            kept.push(object);
+            continue;
+          }
+          const summary = personalSummary.get(root) ?? { folders: 0, exceptions: 0, blocked: 0 };
+          summary.folders++;
+          if (!object.inherited) {
+            summary.exceptions++;
+            if (object.classification === "blocked") summary.blocked++;
+          }
+          personalSummary.set(root, summary);
+        }
+        objectsBySource.set(sourceId, kept);
+      }
+    }
+    const visibleObjects = [...objectsBySource.values()].flat();
+    const visibleIds = new Set(visibleObjects.map((object) => object.id));
+    const grants = expandGrants(ownGrants, visibleObjects).filter((grant) => !hideFolders || visibleIds.has(grant.objectId));
     const stopView = (stop: (typeof stops)[number] | undefined) =>
       stop ? { id: stop.id, startedAt: stop.startedAt, startedByLabel: stop.startedByLabel, reason: stop.startReason } : null;
     const ownGranted = new Set(grants.filter((grant) => grant.read).map((grant) => grant.objectId));
@@ -76,6 +113,9 @@ export function registerCityRoutes(app: FastifyInstance, deps: AppDeps): void {
           kind: object.kind,
           parentId: object.parentId,
           ownerUserId: object.ownerUserId,
+          ...(hideFolders && object.ownerUserId && !object.parentId
+            ? { personalSummary: personalSummary.get(object.id) ?? { folders: 0, exceptions: 0, blocked: 0 } }
+            : {}),
           classification: object.classification,
           inherited: object.inherited,
           suggestion: full ? object.suggestion : null,

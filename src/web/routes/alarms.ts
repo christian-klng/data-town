@@ -389,7 +389,7 @@ export function registerAlarmRoutes(app: FastifyInstance, deps: AppDeps): void {
       for (const entry of task.lockedMcps.filter((mcp) => mcp.stillLocked)) {
         const mcp = await getMcp(tx, entry.id);
         if (!mcp?.autoDisabled) continue;
-        results.push({ mcp: mcp.name, status: await reenableMcp(tx, session.user, mcp, parsed.data.reason) });
+        results.push({ mcp: mcp.name, status: await reenableMcp(tx, session.user, mcp, parsed.data.reason, deps.config.PUBLIC_URL) });
       }
     });
     if (results.length === 0) return reply.code(409).send({ error: "nothing", message: "Kein MCP dieser Aufgabe ist noch gesperrt." });

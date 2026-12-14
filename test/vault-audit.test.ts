@@ -53,7 +53,7 @@ describe("Audit-Log", () => {
         appendAudit(sql, { category: "admin", action: "test", actorLabel: `t${i}`, details: { i, b: { y: 1, x: 2 } } }),
       ),
     );
-    expect(await verifyAuditChain(sql)).toEqual({ ok: true, checked: 20, brokenAtId: null });
+    expect(await verifyAuditChain(sql)).toEqual({ ok: true, checked: 20, brokenAtId: null, since: null, deletedThrough: null });
     const entries = await listAudit(sql, { limit: 5 });
     expect(entries).toHaveLength(5);
     expect(entries[0]!.id).toBeGreaterThan(entries[4]!.id);

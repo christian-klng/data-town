@@ -14,7 +14,7 @@ import { createSmsProvider } from "./sms.js";
  */
 
 export type Channel = "email" | "sms";
-export type Purpose = "alarm" | "all_clear" | "lock_notice" | "invite" | "test";
+export type Purpose = "alarm" | "all_clear" | "lock_notice" | "invite" | "test" | "reviewer";
 
 export interface OutboxItem {
   channel: Channel;

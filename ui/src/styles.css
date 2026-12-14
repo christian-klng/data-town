@@ -1077,3 +1077,48 @@ button.dt-grid-row.off {
 .dt-nav.stop:hover {
   background: #fee2e2;
 }
+
+/* ---- Druck (Prüfbericht, KONZEPT.md, Abschnitt 10) ------------------------------------------------------ */
+
+@media print {
+  html,
+  body {
+    background: #fff;
+  }
+  .dt-sidebar,
+  .dt-header,
+  .dt-stop-band,
+  .dt-no-print {
+    display: none !important;
+  }
+  .dt-app,
+  .dt-page {
+    position: static;
+    overflow: visible;
+    padding: 0;
+  }
+  .dt-app-body {
+    display: block;
+  }
+  .dt-panel {
+    margin: 0;
+    border: 0;
+    box-shadow: none;
+    overflow: visible;
+  }
+  .dt-page-inner {
+    max-width: none;
+  }
+  .dt-report section {
+    break-inside: avoid-page;
+  }
+  .dt-report table {
+    font-size: 10px;
+  }
+}
+
+.dt-report h2 {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0 0 4px;
+}

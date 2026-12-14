@@ -1,3 +1,4 @@
+import { notifyReviewers, waitsForReviewer } from "../../notify/reviewers.js";
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -202,6 +203,14 @@ export function registerSourceRoutes(app: FastifyInstance, deps: AppDeps): void 
             targetId: source.id,
             details: { source: source.name, from: source.accessLevel, to: level },
           });
+          if (await waitsForReviewer(tx, [session.user.id])) {
+            await notifyReviewers(tx, deps.config.PUBLIC_URL, {
+              kind: "waiting",
+              occasion: "source.access_requested",
+              text: `${userLabel(session.user)} möchte für die Quelle „${source.name}“ das Ausführen (⚡) freischalten. Das wartet auf Ihre Freigabe.`,
+              path: `/?quelle=${source.id}`,
+            });
+          }
           return;
         }
       }
@@ -225,6 +234,14 @@ export function registerSourceRoutes(app: FastifyInstance, deps: AppDeps): void 
             ...(withoutSecondPerson ? { withoutSecondPerson: true } : {}),
           },
         });
+        if (withoutSecondPerson) {
+          await notifyReviewers(tx, deps.config.PUBLIC_URL, {
+            kind: "unreviewed",
+            occasion: "source.access_changed",
+            text: `${userLabel(session.user)} hat für die Quelle „${source.name}“ das Ausführen (⚡) ohne zweite Person freigeschaltet.`,
+            path: `/?quelle=${source.id}`,
+          });
+        }
       }
     });
     // Andere Rechte der App: Tokens neu holen und die Gesundheitsprüfung gleich wiederholen.

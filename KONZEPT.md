@@ -1,6 +1,6 @@
 # data-town – Konzept
 
-Stand: 13.12.2026 · Status: Konzept vollständig, alle Grundsatzentscheidungen und die Einzelfragen zu M3, M4 und M5 bestätigt
+Stand: 13.12.2026 · Status: Konzept vollständig, alle Grundsatzentscheidungen und die Einzelfragen zu M3, M4 und M5 bestätigt, Einzelfragen zu M6 bestätigt; Anonymisierung zurückgestellt
 
 ## 1. Zweck und Abgrenzung
 
@@ -42,7 +42,7 @@ Mitarbeiter ──Login (Passwort + 2. Faktor)──▶ eigenes Konto in data-to
 | Rolle | Darf |
 |---|---|
 | **Admin** | alles verwalten, immer mit zweitem Faktor. Darf **die eigenen MCPs nicht freigeben**, das tut ein anderer Admin. Gibt es nur einen Admin, stimmt ein Prüfer zu. Gibt es auch keinen Prüfer, wird die Freigabe sichtbar markiert und geloggt. |
-| **Prüfer** (Betriebsrat, DSB) | Regeln, Rechte und pseudonymisierte Auswertungen lesen. Zweite Person beim Aufdecken von Klarnamen. Ändert nichts. |
+| **Prüfer** (Betriebsrat, DSB) | Regeln, Rechte und Protokoll lesen. Zweite Person, wenn die Anonymisierung einer Quelle ausgeschaltet wird (zurückgestellt, siehe 10). Ändert sonst nichts. |
 | **Mitarbeiter** | „Meine MCPs“: Verbindungsadresse, eigene Rechte, **eigenes Log** (Transparenz, Auskunftsrecht nach DSGVO) |
 
 ## 4. Identität und Login
@@ -341,7 +341,7 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
   - ohne SMS-Konto fallen SMS-Aktionen auf E-Mail zurück.
 - **Empfänger und Inhalt** (bestätigt am 13.12.2026):
   - **Alarme** gehen an alle aktiven Admins (E-Mail-Adresse des Kontos), wahlweise zusätzlich an eine Sammeladresse aus den Benachrichtigungs-Einstellungen.
-  - **Prüfer** bekommen in M5 keine Alarm-Mails. Sie sehen Alarme, Aufgaben und Sperren in der App. Ob und wie sie benachrichtigt werden, klärt M6.
+  - **Prüfer** bekommen keine Alarm-Mails. Sie sehen Alarme, Aufgaben und Sperren in der App. Mails bekommen sie nur, wenn sie handeln müssen oder eine Kontrolle umgangen wurde (siehe 10, „Prüfer-Ansicht“).
   - **Die betroffene Person** bekommt eine eigene kurze Mail, wenn ihr MCP automatisch gesperrt wird: „Ihr MCP ‹Name› wurde durch die Regel ‹Name› gesperrt. Ein Admin prüft das.“ Bei Alarmen ohne Sperre nicht.
   - **Inhalt:** Betreff „[Data Town] Alarm: ‹Regel›“. Im Text Regel, Zeitpunkt, Betroffener (Person und MCP bzw. Quelle mit Namen), gemessener Wert und Schwelle, ausgeführte Aktionen, Link zur Aufgabe bzw. zum Protokoll.
   - **Nie in der Mail:** Inhalte, Objektnamen, Parameter. Details gibt es nur nach der Anmeldung in der App.
@@ -392,7 +392,7 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
 - jeder MCP-Aufruf: wer, welcher MCP, welche Aktion, welches Objekt, Parameter, Anzahl Ergebnisse, erlaubt oder von welcher Regel blockiert
 - Schreibvorgänge: Ziel und Kennung des Entwurfs
 - Änderungen durch Admins: Rechte, Regeln, Einstufungen, Quellen
-- Aufdeckungen von Klarnamen
+- Ein- und Ausschalten der Anonymisierung einer Quelle (sobald es sie gibt, siehe unten)
 
 **Was nicht protokolliert wird:** die Inhalte der Ergebnisse.
 
@@ -400,10 +400,61 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
 - Das Log ist **nur erweiterbar**, Einträge lassen sich nachträglich nicht ändern.
 - Die **Löschfrist** ist einstellbar und wird in der Betriebsvereinbarung festgelegt.
 
+**Löschfrist im Detail** (bestätigt am 13.12.2026):
+- **Frist in Tagen, gelöscht wird monatsweise:** Ein Monat wird ganz gelöscht, sobald sein letzter Tag länger als die Frist zurückliegt. Bei 90 Tagen bleibt ein Eintrag mindestens 90 Tage und höchstens etwa 4 Monate. So steht es auch auf der Seite und im Prüfbericht.
+- **Bereich:** 31 bis 730 Tage (die Alarmregeln brauchen 14 Tage Verlauf).
+- **Ändern:** auf der Seite „Regeln“, Block „Löschfrist“. Ein Admin schlägt vor, ein Prüfer stimmt zu, in beide Richtungen. Bis dahin gilt der alte Wert. Ohne Prüfer wird die Änderung markiert und geloggt (wie bei Freigaben, siehe 3).
+- **Prüfkette bleibt prüfbar:** Vor dem Löschen schreibt der Job einen Vermerk ins Log (Monat, Anzahl Einträge, letzter Prüfwert). Die Prüfung beginnt beim ersten verbliebenen Eintrag und vergleicht dessen Vorgänger-Prüfwert mit dem Vermerk: „Prüfkette in Ordnung ab ‹Datum›, davor gelöscht nach Löschfrist“. Ein Monat, der ohne Vermerk fehlt, fällt als Lücke auf.
+- **Mit gelöscht** werden Alarme, erledigte Aufgaben und beendete Not-Aus-Einträge, die älter als die Frist sind. Offene Aufgaben und ein laufender Not-Aus bleiben. Der Postausgang bleibt bei 30 Tagen.
+- **Takt:** einmal täglich nachts im Worker. Er legt die Monatsabschnitte im Voraus an und löscht fällige Monate.
+- **Absicherung:** Ein Trigger verbietet Ändern und Löschen einzelner Einträge. Ganze Monate entfernt nur eine Datenbank-Funktion, die die Frist prüft und den Vermerk schreibt. Weil es bei Coolify nur einen Datenbank-Nutzer gibt, deckt jede andere Lücke die Prüfkette auf.
+- Ein Aussetzen der Löschung („Legal Hold“) gibt es in M6 nicht.
+
 **Mitbestimmung:** Weil es einen Betriebsrat gibt, braucht es eine **Betriebsvereinbarung** (§ 87 Abs. 1 Nr. 6 BetrVG). Die App unterstützt das so:
-- Auswertungen sind **pseudonymisiert** und zeigen „MA-0042“ statt Namen.
-- **Klarnamen** gibt es nur mit Begründung und Zustimmung eines Prüfers.
+- Protokoll und Auswertungen zeigen die Mitarbeiter **mit Namen**. Eine Pseudonymisierung der Mitarbeiter („MA-0042“) gibt es nicht (geändert am 13.12.2026).
 - Der **Regelkatalog** kann Anlage der Betriebsvereinbarung werden, insbesondere die automatische Deaktivierung.
+
+**Prüfer-Ansicht** (bestätigt am 13.12.2026):
+- **Seite „Prüfbericht“** für Prüfer und Admins, nur lesend und druckbar (Browser → PDF), z.B. als Anlage zur Betriebsvereinbarung oder zum Verarbeitungsverzeichnis. Blöcke:
+  1. Stand: Datum, Version, Prüfkette des Logs in Ordnung, Löschfrist.
+  2. Quellen: Einstellung (Nur lesen, Entwürfe, ⚡), Ampel, Not-Aus.
+  3. Einstufung: Anzahl der Objekte pro Stufe und Quelle, noch nicht eingestufte.
+  4. Rechte: Tabelle Person × Quelle mit 👁 ✏️ ⚡ als Anteil („4 von 80“).
+  5. MCPs: Person, Name, Vorlage, Status, freigegeben von wem.
+  6. Regeln: Sperr- und Alarmregeln mit Werten und allen Abweichungen pro MCP.
+  7. Besondere Vorgänge im Zeitraum der Löschfrist: Freigaben und Rechte ohne zweite Person (die markierten), Not-Aus, automatische Sperren, Freischaltungen von ⚡.
+- **Benachrichtigung der Prüfer:** nur per E-Mail, wenn sie handeln müssen oder eine Kontrolle umgangen wurde: „Wartet auf Ihre Freigabe“ (wenn es keinen zweiten Admin gibt) und „Freigabe ohne zweite Person“ (wenn etwas markiert freigegeben wurde). Alarm-Mails bekommen sie nicht.
+- **Persönliche Ordner:** Prüfer bekommen keine Namen von Ordnern in persönlichen Postfächern, auch nicht über die Schnittstelle. Sie sehen nur „Postfach von ‹Person›: 12 Ordner, 2 Ausnahmen (1× 🔴)“. Admins brauchen die Namen für die Ausnahmen.
+
+**Export** (bestätigt am 13.12.2026):
+- **Protokoll** (Admins und Prüfer): Knopf „Exportieren“ auf der Protokoll-Seite, mit den aktuellen Filtern und einem Zeitraum. Zwei Formate:
+  - **CSV** zum Lesen in Excel (Semikolon, UTF-8 mit BOM): Zeit, Art, Person, MCP, Vorgang (lesbarer Text), Objekt, Ergebnis bzw. Grund, Details.
+  - **JSON mit Prüfwerten**, damit sich die Prüfkette auch außerhalb der App nachrechnen lässt.
+- **Eigenes Protokoll** (alle Rollen, unter „Mein Protokoll“): dieselben Formate, nur die eigenen Einträge. Das ist die Auskunft (Art. 15 DSGVO) und Datenübertragbarkeit (Art. 20) auf Knopfdruck.
+- **Prüfbericht:** Export ist der Ausdruck als PDF über den Browser. Einen eigenen Export der Konfiguration gibt es nicht.
+- **Jeder Export steht im Log:** Person, Art, Format, Zeitraum, Filter, Anzahl Einträge.
+- **Kein automatisches Archiv vor dem Löschen,** das würde die Löschfrist aushebeln. Beim Export steht der Hinweis, dass für heruntergeladene Dateien die Löschfrist nicht gilt und das Unternehmen verantwortlich ist.
+- **Umfang:** keine feste Obergrenze, die Datei wird gestreamt. Mehr als die Löschfrist gibt es ohnehin nicht.
+
+**„Meine MCPs“ und eigenes Log** (bestätigt am 13.12.2026):
+- **Seite „Mein Protokoll“** für alle Rollen: bei Mitarbeitern als Eintrag in der Navigation, bei Admins und Prüfern unter „Mein Konto“. Jede eigene MCP-Zeile hat einen Link „Protokoll“, gefiltert auf diesen MCP.
+- **„Meine MCPs“** bleibt der Reiter „MCPs“ im eigenen Haus (Verbindungsadresse, Verbindungen trennen, „Rechte ansehen“), dazu der Link ins eigene Protokoll. Eine eigene Seite gibt es nicht.
+- **Inhalt:** alles, was die Person betrifft:
+  - eigene Anmeldungen, auch fehlgeschlagene, und Sperren nach Fehlversuchen,
+  - Verbindungen und Trennungen ihrer MCPs mit Namen des Clients,
+  - jeder MCP-Aufruf vollständig: Werkzeug, Objekt, Parameter, Anzahl Ergebnisse, erlaubt oder blockiert mit Grund, gekürzt,
+  - Admin-Änderungen, die sie betreffen: Rechte, Rolle, MCP angelegt, freigegeben, gesperrt, wieder eingeschaltet, Vorlage, Kontozuordnung, Konto zurückgesetzt,
+  - Alarme und automatische Sperren zu ihren MCPs, Not-Aus für sie persönlich und global.
+- **Wer gehandelt hat:** Bei Admin-Änderungen steht der Name des Admins, es ist eine dienstliche Handlung.
+- **Nicht sichtbar:** Einträge zu anderen Personen, interne Systemeinträge, Prüfwerte.
+- Lesbare Texte wie im Protokoll, Filter nach Zeitraum, MCP und Art (Anmeldung, MCP-Aufrufe, Änderungen). Es gilt dieselbe Löschfrist.
+
+**Anonymisierung personenbezogener Daten in den Quellen** (Richtung bestätigt am 13.12.2026, Umsetzung zurückgestellt):
+- **Zweck:** In den Quellen stehen Daten Dritter (Kunden, Absender, Kontakte). Diese Personen haben einer Verarbeitung durch ein externes Sprachmodell eventuell nicht zugestimmt. Ihre personenbezogenen Daten sollen deshalb anonymisiert werden können, bevor ein Ergebnis an die KI geht. Es geht nicht um die Auswertung von Mitarbeitern.
+- **Wo:** ein Schritt in der Pipeline nach dem Filtern der Rechte, vor dem Kürzen und dem Log (siehe 13).
+- **Schalter pro Datenquelle,** den der Admin bedient. Ist er an, bekommt jeder MCP die Inhalte dieser Quelle nur anonymisiert.
+- **Einschalten** darf jeder Admin sofort, weil es strenger ist. **Ausschalten** braucht eine Begründung und die Zustimmung eines Prüfers (z.B. des DSB). Bis dahin bleibt die Anonymisierung an, ohne Prüfer geht Ausschalten nicht. Beides steht im Log.
+- **Zurückgestellt:** Admins sollen mehr Mitsprache bekommen, was anonymisiert wird und was nicht. Dafür wird die Oberfläche separat entworfen. Erst danach werden die Einzelfragen geklärt: was erkannt und ersetzt wird, Form der Platzhalter, Technik (z.B. Presidio als eigener Container oder eingebaute Erkennung), Umgang mit Platzhaltern beim Schreiben (Entwürfe, Issues, KI-Ablage).
 
 ## 11. Sicherheit der App selbst
 
@@ -490,7 +541,7 @@ Leitlinie: so wenige Bausteine wie möglich, denn jeder Baustein muss in jeder K
 **Log, das sich nicht nachträglich ändern lässt:**
 - Die App darf in die Log-Tabelle nur schreiben, nicht ändern oder löschen. Das stellen die Rechte in der Datenbank sicher.
 - Jeder Eintrag enthält einen Prüfwert des vorherigen Eintrags.
-- Nur der Löschfrist-Job hat ein eigenes Löschrecht.
+- Nur der Löschfrist-Job entfernt ganze Monate, über eine eigene Datenbank-Funktion mit Vermerk (siehe 10, „Löschfrist im Detail“).
 
 **OAuth für MCP:**
 - Die App ist selbst der OAuth-Server für die KI-Clients, inklusive Selbst-Registrierung der Clients nach MCP-Standard.
@@ -518,7 +569,7 @@ Die Alarmregeln wertet der Worker danach asynchron aus.
 
 **Daten, Index und Anonymisierung (Ausbau nach v1, Architektur vorbereitet):**
 - **Live ist der Standard.** Ohne ausdrückliche Freigabe wird nichts kopiert.
-- **Anonymisierung live:** Ein zusätzlicher Schritt in der Pipeline ersetzt Namen, E-Mail-Adressen usw., bevor das Ergebnis an die KI geht. Er kommt nach dem Filtern. Daraus wird die Rechte-Option „🟡 nur anonymisiert lesen“. Werkzeug z.B. Microsoft Presidio (Open Source, kann Deutsch).
+- **Anonymisierung live:** Ein zusätzlicher Schritt in der Pipeline ersetzt Namen, E-Mail-Adressen usw., bevor das Ergebnis an die KI geht. Er kommt nach dem Filtern. Geschaltet wird pro Quelle (siehe 10, „Anonymisierung“), feinere Optionen wie „🟡 nur anonymisiert lesen“ klärt der separate Entwurf der Oberfläche. Werkzeug z.B. Microsoft Presidio (Open Source, kann Deutsch).
 - **Freiwilliger Index pro Objekt:**
   - Der Admin schaltet „Indexieren“ pro Ordner oder Repo ein. Bei 🔴 geht das nie, bei 🟡 nur anonymisiert, und zwar *vor* dem Speichern.
   - Der Index ist ein Zwischenspeicher: Er lässt sich jederzeit aus der Quelle neu aufbauen, übernimmt Löschungen der Quelle und hat eine eigene Löschfrist.
@@ -572,8 +623,10 @@ Grundlage ist das UI-Konzept „Datenstadt“ (Konzept 6). Datenquellen erschein
   | Nutzer | bedienbar | – | – |
   | Regeln (Sperrregeln, Alarmregeln, Benachrichtigungen) | bedienbar | lesen | – |
   | Aufgaben (mit Zahl der offenen) | bedienbar | lesen | – |
-  | Protokoll (mit Filter „MCP“) | ✓ | ✓ | – (eigenes Log ab M6) |
+  | Protokoll (mit Filter „MCP“) | ✓ | ✓ | – |
+  | Mein Protokoll (ab M6) | unter „Mein Konto“ | unter „Mein Konto“ | ✓ |
   | Bewohner (Personenliste) | ✓ | ✓ | – |
+  | Prüfbericht (nur lesen, druckbar, ab M6) | ✓ | ✓ | – |
   | Konto (Fuß: Mein Konto, Abmelden) | ✓ | ✓ | ✓ |
 
   - Eine eigene Seite „Quellen“ gibt es nicht, das erledigen das Gebäude-Popup und der Umschalter „Liste“.
@@ -598,9 +651,11 @@ Grundlage ist das UI-Konzept „Datenstadt“ (Konzept 6). Datenquellen erschein
 - weitere Quellen: WordPress, Gmail, MS Teams
 - eigene Regeln
 - Anbindung externer Ticketsysteme
-- Anonymisierung live („🟡 nur anonymisiert lesen“)
+- Anonymisierung live, pro Quelle schaltbar (Richtung bestätigt, siehe 10)
 - freiwilliger Index pro Objekt mit Volltext- und semantischer Suche
 
 ## 16. Offene Punkte
 
-Keine. Die Einzelfragen zu M5 sind am 13.12.2026 bestätigt: Auswertung, Alarmregeln im Detail, Einstellen, Deaktivieren und Wiedereinschalten, Empfänger und Inhalt, E-Mail-Versand, SMS und Aufgabenliste (alle in 9). Die Einzelfragen zu M4 sind am 13.12.2026 bestätigt: Zugangsarten und Kontozuordnung (siehe 5), Mail- und Nextcloud-Objekte, Aktionen und Schreibziele (siehe 8, „Mail und Nextcloud“), Vererbung und Vorschläge (siehe 7), Gesundheitsampel (siehe 6). Die Einzelfragen zu M3 sind am 13.12.2026 bestätigt: ✏️ und ⚡ bei GitHub und die MCP-Ebene (siehe 8), die Sperrregeln (siehe 9), der Not-Aus (siehe 11). Die Reihenfolge der Umsetzung steht in [UMSETZUNG.md](UMSETZUNG.md).
+- **Anonymisierung personenbezogener Daten in den Quellen:** Richtung bestätigt (siehe 10), Umsetzung zurückgestellt, bis die Oberfläche für die Mitsprache der Admins entworfen ist.
+
+Die Einzelfragen zu M6 sind am 13.12.2026 bestätigt: Prüfer-Ansicht, eigenes Log, Löschfrist und Export (alle in 10). Die Einzelfragen zu M5 sind am 13.12.2026 bestätigt: Auswertung, Alarmregeln im Detail, Einstellen, Deaktivieren und Wiedereinschalten, Empfänger und Inhalt, E-Mail-Versand, SMS und Aufgabenliste (alle in 9). Die Einzelfragen zu M4 sind am 13.12.2026 bestätigt: Zugangsarten und Kontozuordnung (siehe 5), Mail- und Nextcloud-Objekte, Aktionen und Schreibziele (siehe 8, „Mail und Nextcloud“), Vererbung und Vorschläge (siehe 7), Gesundheitsampel (siehe 6). Die Einzelfragen zu M3 sind am 13.12.2026 bestätigt: ✏️ und ⚡ bei GitHub und die MCP-Ebene (siehe 8), die Sperrregeln (siehe 9), der Not-Aus (siehe 11). Die Reihenfolge der Umsetzung steht in [UMSETZUNG.md](UMSETZUNG.md).

@@ -1,7 +1,7 @@
-import { Alert, Badge, Button, Center, Checkbox, Group, Loader, NumberInput, Select, Stack, Table, Text } from "@mantine/core";
+import { Alert, Badge, Button, Center, Checkbox, Group, Loader, NumberInput, Select, Stack, Table, Text, TextInput } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { useCallback, useEffect, useState } from "react";
-import { api, ApiError, formatDateTime, type EmergencyStop, type Me, type NotificationSettings, type RuleSettings } from "../api";
+import { api, ApiError, formatDateTime, type EmergencyStop, type Me, type NotificationSettings, type Retention, type RuleSettings } from "../api";
 import { HoursInput } from "../city/McpEditor";
 import { useCity } from "../shell";
 import { AlarmRulesSection, NotificationsSection } from "./AlarmSettings";
@@ -143,6 +143,8 @@ export function RulesPage({ me }: { me: Me }) {
 
       <AlarmRulesSection canEdit={canEdit} emailReady={emailReady} />
 
+      <RetentionSection me={me} />
+
       <NotificationsSection canEdit={canEdit} onChange={onNotifications} />
 
       <section>
@@ -207,5 +209,122 @@ export function RulesPage({ me }: { me: Me }) {
         )}
       </section>
     </Stack>
+  );
+}
+
+// ---- Löschfrist (KONZEPT.md, Abschnitt 10, „Löschfrist im Detail“) --------------------------------------------
+
+/** Admin schlägt vor, ein Prüfer stimmt zu. Ohne Prüfer gilt die neue Frist sofort und ist markiert. */
+function RetentionSection({ me }: { me: Me }) {
+  const isAdmin = me.user.role === "admin";
+  const isReviewer = me.user.role === "pruefer";
+  const [data, setData] = useState<{ retention: Retention; reviewers: number; minDays: number; maxDays: number } | null>(null);
+  const [days, setDays] = useState<number | string>("");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const result = await api.get<{ retention: Retention; reviewers: number; minDays: number; maxDays: number }>("/api/retention");
+      setData(result);
+      setDays(result.retention.days);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : String(err));
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  if (error) return <Alert color="red">{error}</Alert>;
+  if (!data) return null;
+  const { retention } = data;
+
+  const act = async (run: () => Promise<unknown>, message: string) => {
+    setBusy(true);
+    try {
+      await run();
+      notifications.show({ color: "brand", message });
+      setReason("");
+      await load();
+    } catch (err) {
+      notifications.show({ color: "red", message: err instanceof ApiError ? err.message : String(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const propose = (event: React.FormEvent) => {
+    event.preventDefault();
+    void act(async () => {
+      const result = await api.put<{ pending: boolean }>("/api/admin/retention", { days: Number(days), reason: reason.trim() || undefined });
+      if (!result.pending) notifications.show({ color: "yellow", message: "Es gibt keinen Prüfer: Die neue Frist gilt sofort und ist markiert." });
+    }, data.reviewers > 0 ? "Vorschlag gespeichert. Ein Prüfer muss zustimmen." : "Löschfrist geändert.");
+  };
+
+  return (
+    <section>
+      <Text fw={600} size="lg">
+        Löschfrist
+      </Text>
+      <Text size="sm" c="dimmed" mb="md">
+        Einträge des Protokolls werden nach {retention.days} Tagen gelöscht, und zwar monatsweise: Ein Monat geht ganz, sobald sein letzter Tag länger als
+        die Frist zurückliegt. Ein Eintrag bleibt also mindestens {retention.days} Tage und höchstens etwa einen Monat länger. Mit gelöscht werden Alarme,
+        erledigte Aufgaben und beendete Not-Aus-Einträge. Die Frist wird in der Betriebsvereinbarung festgelegt; eine Änderung schlägt ein Admin vor, ein
+        Prüfer stimmt zu.
+      </Text>
+      <Stack gap="sm" maw={560}>
+        <Text size="sm">
+          Gilt: <b>{retention.days} Tage</b>
+          {retention.updatedByLabel ? ` · geändert ${formatDateTime(retention.updatedAt)} von ${retention.updatedByLabel}` : ""}
+          {retention.approvedByLabel ? `, zugestimmt von ${retention.approvedByLabel}` : ""}
+          {retention.withoutReviewer && (
+            <Badge ml={6} size="xs" color="yellow" variant="light">
+              ohne Prüfer
+            </Badge>
+          )}
+        </Text>
+        <Text size="xs" c="dimmed">
+          Ältester Eintrag: {formatDateTime(retention.oldestEntryAt)} · letzter Lauf: {formatDateTime(retention.lastRunAt)}
+        </Text>
+        {retention.pending && (
+          <Alert color="yellow" variant="light" title={`Vorschlag: ${retention.pending.days} Tage`}>
+            <Text size="sm">
+              Von {retention.pending.byLabel ?? "?"} am {formatDateTime(retention.pending.at)}
+              {retention.pending.reason ? `: „${retention.pending.reason}“` : ""}. Bis zur Zustimmung eines Prüfers gilt der alte Wert.
+            </Text>
+            <Group mt="xs" gap="xs">
+              {isReviewer && (
+                <Button size="xs" loading={busy} onClick={() => void act(() => api.post("/api/admin/retention/approve"), "Zugestimmt. Die neue Frist gilt.")}>
+                  Zustimmen
+                </Button>
+              )}
+              {(isReviewer || isAdmin) && (
+                <Button size="xs" variant="default" loading={busy} onClick={() => void act(() => api.post("/api/admin/retention/discard"), "Vorschlag verworfen.")}>
+                  {isReviewer ? "Ablehnen" : "Verwerfen"}
+                </Button>
+              )}
+            </Group>
+          </Alert>
+        )}
+        {isAdmin && (
+          <form onSubmit={propose}>
+            <Group align="flex-end" gap="sm">
+              <NumberInput label="Neue Frist (Tage)" min={data.minDays} max={data.maxDays} value={days} onChange={setDays} w={160} />
+              <TextInput label="Begründung (freiwillig)" value={reason} onChange={(event) => setReason(event.currentTarget.value)} maxLength={500} style={{ flex: 1 }} />
+              <Button type="submit" loading={busy} disabled={Number(days) === retention.days && !retention.pending}>
+                {data.reviewers > 0 ? "Vorschlagen" : "Ändern"}
+              </Button>
+            </Group>
+            <Text size="xs" c="dimmed" mt={4}>
+              {data.minDays} bis {data.maxDays} Tage.{" "}
+              {data.reviewers > 0 ? "Ein Prüfer bekommt eine Mail und stimmt zu oder lehnt ab." : "Es gibt keinen Prüfer: Die Änderung gilt sofort und wird markiert."}
+            </Text>
+          </form>
+        )}
+      </Stack>
+    </section>
   );
 }

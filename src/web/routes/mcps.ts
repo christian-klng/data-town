@@ -28,6 +28,31 @@ import { describeOverride, getAlarmRules, MCP_RULES, ruleForMcp, type AlarmOverr
 import { listConnections, revokeGrant } from "../../oauth/oauth.js";
 import { baseUrl, currentSession, firstIssue, requireRole, type AppDeps } from "../context.js";
 import { mcpUrl } from "./oauth.js";
+import { notifyReviewers, waitsForReviewer } from "../../notify/reviewers.js";
+import type postgres from "postgres";
+
+/**
+ * Prüfer benachrichtigen (KONZEPT.md, Abschnitt 10): wenn ein MCP auf sie wartet, weil es keinen weiteren Admin gibt,
+ * oder wenn er ohne zweite Person freigegeben wurde.
+ */
+export async function noticeReviewersForMcp(
+  tx: postgres.TransactionSql,
+  publicUrl: string | undefined,
+  input: { mcpName: string; userId: string; userLabel: string; actor: User; outcome: "pending" | "unreviewed" | "none"; what: string; occasion: string },
+): Promise<void> {
+  if (input.outcome === "none") return;
+  if (input.outcome === "pending" && !(await waitsForReviewer(tx, [input.userId, input.actor.id]))) return;
+  await notifyReviewers(tx, publicUrl, {
+    kind: input.outcome === "pending" ? "waiting" : "unreviewed",
+    occasion: input.occasion,
+    text:
+      input.outcome === "pending"
+        ? `${input.what} des MCP „${input.mcpName}“ von ${input.userLabel} wartet auf Ihre Freigabe (angefragt von ${userLabel(input.actor)}).`
+        : `${input.what} des MCP „${input.mcpName}“ von ${input.userLabel} wurde von ${userLabel(input.actor)} ohne zweite Person freigegeben.`,
+    path: `/?person=${input.userId}`,
+    exclude: [input.actor.id],
+  });
+}
 
 /**
  * MCPs verwalten (Admins), einsehen (Prüfer) und die eigenen MCPs mit Verbindungsadresse (alle).
@@ -121,7 +146,13 @@ function withUrl(request: FastifyRequest, deps: AppDeps, mcp: Mcp) {
  * Wieder einschalten ist eine neue Freigabe: den eigenen MCP und jeden mit ⚡ gibt eine zweite Person frei.
  * Bei einem MCP, den eine Regel gesperrt hat, mit Begründung (KONZEPT.md, Abschnitt 9).
  */
-export async function reenableMcp(tx: AnySql, actor: User, mcp: Mcp, reason: string | null): Promise<"active" | "pending"> {
+export async function reenableMcp(
+  tx: AnySql,
+  actor: User,
+  mcp: Mcp,
+  reason: string | null,
+  publicUrl?: string,
+): Promise<"active" | "pending"> {
   const activation = await activationFor(tx, actor, mcp.userId, { execute: templateHasExecute(mcp) });
   await setMcpStatus(tx, mcp.id, activation);
   await appendAuditTx(tx as import("postgres").TransactionSql, {
@@ -138,6 +169,15 @@ export async function reenableMcp(tx: AnySql, actor: User, mcp: Mcp, reason: str
       ...(mcp.autoDisabled ? { automaticRule: mcp.autoDisabled.rule } : {}),
       ...(activation.status === "active" && activation.withoutSecondPerson ? { withoutSecondPerson: true } : {}),
     },
+  });
+  await noticeReviewersForMcp(tx as postgres.TransactionSql, publicUrl, {
+    mcpName: mcp.name,
+    userId: mcp.userId,
+    userLabel: mcp.userLabel,
+    actor,
+    outcome: activation.status === "pending" ? "pending" : activation.withoutSecondPerson ? "unreviewed" : "none",
+    what: "Das Einschalten",
+    occasion: "mcp.enabled",
   });
   return activation.status;
 }
@@ -199,8 +239,18 @@ export function registerMcpAdminRoutes(app: FastifyInstance, deps: AppDeps): voi
           ...(scope.sourceIds ? { sourceIds: scope.sourceIds } : {}),
           ...(execute ? { execute: true } : {}),
           status: activation.status,
+          userId: owner.id,
           ...(activation.status === "active" && activation.withoutSecondPerson ? { withoutSecondPerson: true } : {}),
         },
+      });
+      await noticeReviewersForMcp(tx, deps.config.PUBLIC_URL, {
+        mcpName: parsed.data.name,
+        userId: owner.id,
+        userLabel: userLabel(owner),
+        actor: session.user,
+        outcome: activation.status === "pending" ? "pending" : activation.withoutSecondPerson ? "unreviewed" : "none",
+        what: "Die Freigabe",
+        occasion: "mcp.created",
       });
       return id;
     });
@@ -243,7 +293,7 @@ export function registerMcpAdminRoutes(app: FastifyInstance, deps: AppDeps): voi
         if (mcp.autoDisabled && !parsed.data.reason) {
           throw new HttpError(400, "Diesen MCP hat eine Regel gesperrt. Bitte eine Begründung angeben.");
         }
-        await reenableMcp(tx, session.user, mcp, parsed.data.reason ?? null);
+        await reenableMcp(tx, session.user, mcp, parsed.data.reason ?? null, deps.config.PUBLIC_URL);
       }
       if (parsed.data.alarmOverrides) {
         const next = parsed.data.alarmOverrides;
@@ -280,6 +330,15 @@ export function registerMcpAdminRoutes(app: FastifyInstance, deps: AppDeps): voi
           if (outcome.status === "pending") {
             await requestScope(tx, mcp.id, next, session.user.id);
             await appendAuditTx(tx, { category: "admin", action: "mcp.scope_requested", ...actorOf(session.user), targetType: "mcp", targetId: mcp.id, details });
+            await noticeReviewersForMcp(tx, deps.config.PUBLIC_URL, {
+              mcpName: mcp.name,
+              userId: mcp.userId,
+              userLabel: mcp.userLabel,
+              actor: session.user,
+              outcome: "pending",
+              what: "Die Erweiterung",
+              occasion: "mcp.scope_requested",
+            });
           } else {
             await applyScope(tx, mcp.id, next);
             if (outcome.withoutSecondPerson) await tx`update mcps set approved_without_second_person = true where id = ${mcp.id}`;
@@ -291,6 +350,17 @@ export function registerMcpAdminRoutes(app: FastifyInstance, deps: AppDeps): voi
               targetId: mcp.id,
               details: { ...details, ...(outcome.withoutSecondPerson ? { withoutSecondPerson: true } : {}) },
             });
+            if (outcome.withoutSecondPerson) {
+              await noticeReviewersForMcp(tx, deps.config.PUBLIC_URL, {
+                mcpName: mcp.name,
+                userId: mcp.userId,
+                userLabel: mcp.userLabel,
+                actor: session.user,
+                outcome: "unreviewed",
+                what: "Die Erweiterung",
+                occasion: "mcp.scope_changed",
+              });
+            }
           }
         }
       }
@@ -375,7 +445,7 @@ export function registerMcpAdminRoutes(app: FastifyInstance, deps: AppDeps): voi
         ...actorOf(session.user),
         targetType: "mcp",
         targetId: mcp.id,
-        details: { mcp: mcp.name, user: mcp.userLabel },
+        details: { mcp: mcp.name, user: mcp.userLabel, userId: mcp.userId },
       });
     });
     return reply.send({ ok: true });
@@ -426,7 +496,12 @@ export function registerMcpAdminRoutes(app: FastifyInstance, deps: AppDeps): voi
       stop: rights.stop,
       // Ein MCP, der nicht aktiv ist, verbindet sich gar nicht erst.
       inactive: mcp.status !== "active",
-      objects: rights.objects.map((entry) => ({
+      // Prüfer sehen keine Namen von Ordnern in persönlichen Postfächern (KONZEPT.md, Abschnitt 10).
+      hiddenPersonalFolders:
+        session.user.role === "pruefer" ? rights.objects.filter((entry) => entry.object.ownerUserId && entry.object.parentId).length : 0,
+      objects: rights.objects
+        .filter((entry) => session.user.role !== "pruefer" || !(entry.object.ownerUserId && entry.object.parentId))
+        .map((entry) => ({
         objectId: entry.object.id,
         object: entry.object.name,
         source: entry.sourceName,

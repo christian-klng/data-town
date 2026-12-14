@@ -4,7 +4,9 @@ import {
   IconAlertOctagon,
   IconBuildingCommunity,
   IconChecklist,
+  IconFileCertificate,
   IconHistory,
+  IconListDetails,
   IconLogout,
   IconScale,
   IconSearch,
@@ -24,6 +26,8 @@ import { AuditPage } from "./pages/AuditPage";
 import { ConsentPage, OAuthErrorPage } from "./pages/ConsentPage";
 import { InvitePage } from "./pages/InvitePage";
 import { LoginPage } from "./pages/LoginPage";
+import { MyAuditPage } from "./pages/MyAuditPage";
+import { ReportPage } from "./pages/ReportPage";
 import { ResidentsPage } from "./pages/ResidentsPage";
 import { RulesPage } from "./pages/RulesPage";
 import { SetupPage } from "./pages/SetupPage";
@@ -51,8 +55,12 @@ const PAGES: Page[] = [
   { path: "/aufgaben", label: "Aufgaben", icon: <IconChecklist size={15} />, roles: ["admin", "pruefer"], render: (me) => <TasksPage me={me} /> },
   { path: "/protokoll", label: "Protokoll", icon: <IconHistory size={15} />, roles: ["admin", "pruefer"], render: () => <AuditPage /> },
   { path: "/bewohner", label: "Bewohner", icon: <IconUsersGroup size={15} />, roles: ["admin", "pruefer"], render: () => <ResidentsPage /> },
+  { path: "/pruefbericht", label: "Prüfbericht", icon: <IconFileCertificate size={15} />, roles: ["admin", "pruefer"], render: () => <ReportPage /> },
+  { path: "/mein-protokoll", label: "Mein Protokoll", icon: <IconListDetails size={15} />, roles: ["mitarbeiter"], render: (me) => <MyAuditPage me={me} /> },
 ];
 const ACCOUNT: Page = { path: "/konto", label: "Mein Konto", icon: <IconUserCircle size={15} />, roles: ALL, render: (me) => <AccountPage me={me} /> };
+/** Admins und Prüfer erreichen „Mein Protokoll“ über „Mein Konto“ (KONZEPT.md, Abschnitt 14). */
+const MY_AUDIT: Page = { path: "/mein-protokoll", label: "Mein Protokoll", icon: <IconListDetails size={15} />, roles: ALL, render: (me) => <MyAuditPage me={me} /> };
 
 // ---- App ------------------------------------------------------------------------------------------------------
 
@@ -112,7 +120,7 @@ function Shell({ me, status, path }: { me: Me; status: Status; path: string }) {
   const cityState = useCityLoader();
   const pages = PAGES.filter((page) => page.roles.includes(me.user.role));
   const current =
-    path === ACCOUNT.path ? ACCOUNT : (pages.find((page) => page.path === path) ?? (path.startsWith("/admin/quellen") ? pages[0]! : pages[0]!));
+    path === ACCOUNT.path ? ACCOUNT : path === MY_AUDIT.path && !pages.some((page) => page.path === path) ? MY_AUDIT : (pages.find((page) => page.path === path) ?? (path.startsWith("/admin/quellen") ? pages[0]! : pages[0]!));
 
   return (
     <CityContext.Provider value={cityState}>
@@ -274,6 +282,11 @@ function Sidebar({ me, status, pages, current }: { me: Me; status: Status; pages
           <Menu.Item leftSection={<IconUserCircle size={15} />} onClick={() => navigate("/konto")}>
             Mein Konto
           </Menu.Item>
+          {me.user.role !== "mitarbeiter" && (
+            <Menu.Item leftSection={<IconListDetails size={15} />} onClick={() => navigate("/mein-protokoll")}>
+              Mein Protokoll
+            </Menu.Item>
+          )}
           <Menu.Item leftSection={<IconLogout size={15} />} onClick={logout}>
             Abmelden
           </Menu.Item>

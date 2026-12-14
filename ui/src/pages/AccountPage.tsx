@@ -5,6 +5,7 @@ import { api, ApiError, formatDateTime, type Me, type MyAccount } from "../api";
 import { PasswordFields, passwordFieldsProblem } from "../components/PasswordFields";
 import { RecoveryCodes } from "../components/RecoveryCodes";
 import { TotpSetup } from "../components/TotpSetup";
+import { navigate } from "../router";
 
 interface AccountInfo {
   totpEnabled: boolean;
@@ -20,6 +21,19 @@ export function AccountPage({ me }: { me: Me }) {
       <Text size="sm" c="dimmed">
         Angemeldet als {me.user.email}
       </Text>
+      <Card withBorder>
+        <Group justify="space-between">
+          <div>
+            <Text fw={600}>Mein Protokoll</Text>
+            <Text size="sm" c="dimmed">
+              Alles, was Data Town über Sie protokolliert, mit Export als Auskunft.
+            </Text>
+          </div>
+          <Button variant="default" onClick={() => navigate("/mein-protokoll")}>
+            Ansehen
+          </Button>
+        </Group>
+      </Card>
       <PasswordCard />
       <SecondFactorCard />
       <MailboxCard />
