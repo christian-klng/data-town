@@ -348,6 +348,8 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
   - Betreiber-Sicht als Container gegen die lokale Instanz: 401 ohne Passwort, Tabelle mit „ok“ und „nicht erreichbar“.
 - **Release 0.7.0** am 14.12.2026 (CI und Release grün, Image für amd64 und arm64 mit `pg_dump` 18.7). Der Release-Workflow hat das erste GitHub-Release angelegt, Notes aus dem annotierten Tag. `releases/latest` meldet `v0.7.0`, die Update-Abfrage findet es also.
 - **Auf Coolify:** am 14.12.2026 Update von 0.6.0 auf 0.7.0 mit der neuen Vorlage (Volume `data-town-backups`), erfolgreich. Migrationen 0009 und 0010, `/health` unter `https://my.ai-up.town` meldet `ok` mit Version 0.7.0 und Schema-Version 10.
+- **Release 0.7.1** am 14.12.2026, nur Oberfläche: Logo und Favicon von ai up, Akzentfarbe Orange `#E94100` statt Indigo (App, Stadtplan, Betreiber-Sicht), globaler Not-Aus als Eintrag ganz unten im Konto-Menü statt Knopf in der Navigation (KONZEPT.md, Abschnitte 11 und 14). Keine Migration. CI und Release grün, `releases/latest` meldet `v0.7.1`.
+- **Auf Coolify:** am 14.12.2026 Update von 0.7.0 auf 0.7.1, erfolgreich.
 - **Noch offen:**
   - Anleitung auf einer neuen Coolify-Ressource nachvollziehen. Dabei die Angaben zur Oberfläche von Coolify prüfen (Docker Compose Empty, Domain am Dienst web, Backups am Dienst postgres, Notifications „Container Status Changes“), danach mit einem Pilotkunden.
   - Betreiber-Sicht auf deinem Coolify anlegen.
