@@ -162,6 +162,8 @@ Die vollständige Anleitung für Kunden, mit Vorbereitungsliste, Backups, Rollba
 
 **Update:** `DATA_TOWN_VERSION` erhöhen und neu deployen.
 
+**Update von 0.7.0 auf 0.7.1:** Nur die Oberfläche ändert sich (Logo und Akzentfarbe von ai up, Not-Aus im Konto-Menü), keine Migration, `/health` meldet weiter Schema-Version 10. In Coolify `DATA_TOWN_VERSION=0.7.1` setzen und neu ausrollen; ein Rollback auf 0.7.0 geht ohne Wiederherstellung.
+
 **Update von 0.6.0 auf 0.7.0:** Ab jetzt legt die App vor jeder Datenbankänderung ein Backup im neuen Volume `data-town-backups` an (die Migrationen 0009 für Löschfrist und Monatsabschnitte des Protokolls und 0010 für den Betrieb, `/health` meldet danach Schema-Version 10). Damit das Volume entsteht, die Vorlage `deploy/docker-compose.yml` in Coolify durch die neue ersetzen und erst dann ausrollen. Schon dieses Update erzeugt das erste Backup (`…_vor-0.7.0_schema-8.dump`). Ein Rollback auf 0.6.0 geht nur über den Notweg in [deploy/EINRICHTUNG.md](deploy/EINRICHTUNG.md), Abschnitt 8.
 
 **Update von 0.5.0 auf 0.6.0:** Die Migrationen 0007 und 0008 legen Mail- und Nextcloud-Quellen, Kontozuordnung, Alarmregeln, Benachrichtigungen und Aufgaben an, `/health` meldet danach Schema-Version 8. Die vier Alarmregeln sind ab dem Update an; „Mehrere fehlgeschlagene Logins“ sperrt die MCPs der Person automatisch (5 Fehlversuche in 15 Minuten). Damit Alarme ankommen, unter „Regeln“ → „Benachrichtigungen“ den Mailserver der Firma eintragen und eine Test-Mail schicken; der Server muss dafür den SMTP-Server erreichen (meist Port 587 oder 465). Ohne E-Mail-Versand zeigt die Seite einen gelben Hinweis. SMS über seven.io ist freiwillig.
