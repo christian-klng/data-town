@@ -356,7 +356,7 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
 
 ## M7a – MCP-Spezifikation 2026-07-28 und SDK v2 (M)
 
-**Stand 14.12.2026: Schritte 0 bis 5 umgesetzt und lokal getestet, noch nicht committet.** 182 Tests grün in beiden Epochen (`npm test` mit 2026-07-28, `npm run test:legacy` mit 2025-11-25). Typecheck, Build und `npm audit` sind sauber. Die Client-Dokumente von ChatGPT (`https://chatgpt.com/oauth/client.json`) und Claude Code wurden über den echten Abruf mit SSRF-Schutz geladen und bestehen die Prüfung. Offen: Blick auf die Zustimmungsseite im Browser, Schritt 6 (Test mit echtem Claude und ChatGPT auf Coolify, dort vorher `PUBLIC_URL` prüfen), Release 0.8.0. Abweichungen vom Plan:
+**Stand 14.12.2026: Schritte 0 bis 5 umgesetzt, lokal getestet und als 0.7.2 veröffentlicht (statt 0.8.0).** 182 Tests grün in beiden Epochen (`npm test` mit 2026-07-28, `npm run test:legacy` mit 2025-11-25). Typecheck, Build und `npm audit` sind sauber. Die Client-Dokumente von ChatGPT (`https://chatgpt.com/oauth/client.json`) und Claude Code wurden über den echten Abruf mit SSRF-Schutz geladen und bestehen die Prüfung. Offen: Blick auf die Zustimmungsseite im Browser, Schritt 6 (Test mit echtem Claude und ChatGPT auf Coolify, dort vorher `PUBLIC_URL` prüfen). Abweichungen vom Plan:
 - `server/discover` und der Fehler -32022 nennen nur `2026-07-28` als unterstützte Version, denn 2025-11-25 läuft weiter über `initialize`. So macht es das SDK.
 - Unbekannte Werkzeuge beantwortet v2 mit dem Protokollfehler -32602 statt mit einem Ergebnis mit `isError`. Das entspricht der Spezifikation (Test in m3 angepasst).
 - Der Name eines CIMD-Clients wird als „Name (Domain)“ gespeichert. So steht die Domain auch im Log und in der Liste der Verbindungen.
