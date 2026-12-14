@@ -251,7 +251,7 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
 
 **Testbar, wenn:** Betriebsrat und DSB die App ansehen können.
 
-**Stand 13.12.2026: umgesetzt und lokal getestet, noch nicht committet und nicht ausgerollt.** Die Einzelfragen (Prüfer-Ansicht, „Meine MCPs“ und eigenes Log, Löschfrist, Export) sind vorher bestätigt und in KONZEPT.md eingetragen (Abschnitte 3, 9, 10, 13, 14, 16). Die Anonymisierung ist zurückgestellt (M8).
+**Stand 14.12.2026: umgesetzt, lokal getestet und zusammen mit M7 als 0.7.0 auf Coolify ausgerollt.** Die Einzelfragen (Prüfer-Ansicht, „Meine MCPs“ und eigenes Log, Löschfrist, Export) sind vorher bestätigt und in KONZEPT.md eingetragen (Abschnitte 3, 9, 10, 13, 14, 16). Die Anonymisierung ist zurückgestellt (M8).
 - **Erledigt (Backend):**
   - Migration 0009: Das Protokoll ist nach Monaten (UTC) aufgeteilt. Bestehende Einträge werden beim Update unverändert übernommen, Nummern und Prüfkette laufen weiter. Änderungs-, Lösch- und Leer-Sperre gelten für die Gesamttabelle und jeden Monatsabschnitt. Neue Abschnitte legt jeder Eintrag bei Bedarf selbst an, der Worker hält drei Monate im Voraus bereit. Dazu `audit_retention` (eine Zeile) und die Funktion `audit_log_drop_month`. Sie entfernt einen Monat nur, wenn die Frist abgelaufen ist und der Vermerk dazu im Protokoll steht. Der Zweck „reviewer“ kommt für den Postausgang dazu,
   - Löschfrist 31 bis 730 Tage, Standard 90. Der Worker läuft stündlich und löscht nachts (2 bis 4 Uhr Ortszeit) ganze Monate, sobald ihr letzter Tag länger als die Frist zurückliegt. Vorher schreibt er den Vermerk „Monat nach Löschfrist gelöscht“ mit Anzahl und letztem Prüfwert. Mitgelöscht werden Alarme, erledigte Aufgaben und beendete Not-Aus-Einträge, die älter als die Frist sind. Die Prüfung der Kette beginnt beim ersten verbliebenen Eintrag, verankert am Vermerk. Ein Monat, der ohne Vermerk fehlt, fällt als Bruch auf,
@@ -272,6 +272,7 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
   - 143 automatische Tests gegen echtes Postgres, davon 18 neu für M6 (`test/m6-transparency.test.ts`): Update eines bestehenden Logs auf Monatsabschnitte mit durchlaufender Kette, Lösch-Sperre je Abschnitt, Löschung nach Frist mit Vermerk und Prüfung danach, Ablehnung der Datenbank-Funktion vor Fristablauf und ohne Vermerk, Lücke ohne Vermerk fällt auf, Frist vorschlagen, zustimmen, ablehnen, ohne Prüfer, Mails an Prüfer über Mailpit (ohne Objektnamen, keine Mail bei zweitem Admin), „Mein Protokoll“ ohne Einträge anderer Personen, eigenes Protokoll der Admin ohne Aufrufe fremder MCPs, CSV mit BOM, Semikolon und entschärften Formeln, JSON mit nachgerechneter Kette, Prüfbericht, keine Ordnernamen für Prüfer,
   - `npm run typecheck`, `npm run build` und `npm audit` ohne Fehler,
   - Durchlauf im Browser mit echtem Web-Prozess gegen eigene Datenbank `data_town_m6` als Prüferin (Prüfbericht, Postfach ohne Ordnernamen, effektive Rechte mit Hinweis, Export-Menü, Zustimmung zur Löschfrist, „Mein Protokoll“ über das Kontomenü), als Mitarbeiter (nur Stadtplan und „Mein Protokoll“, Sprung vom MCP ins gefilterte Protokoll, nichts von anderen, Export) und als Admin (Löschfrist vorschlagen, „Mein Protokoll“ über „Mein Konto“, Ordnernamen sichtbar). Der Worker hat beim Start zwei alte Demo-Monate mit Vermerk gelöscht.
+- **Auf Coolify:** am 14.12.2026 zusammen mit M7 Update von 0.6.0 auf 0.7.0, erfolgreich (Migration 0009, siehe M7).
 - **Noch offen:**
   - Der Druck des Prüfberichts ist nur über die Druck-Stile gebaut, nicht in der Druckvorschau geprüft,
   - Einträge im Protokoll selbst (z.B. „Recht geändert“, „Werkzeug-Aufruf“ mit Parametern) können weiterhin Namen von Ordnern in persönlichen Postfächern enthalten. Prüfer sehen sie dort. Ausgeblendet sind sie nur in Stadtplan, Objekten und effektiven Rechten,
@@ -286,7 +287,7 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
 
 **Testbar, wenn:** ein Pilotkunde selbst eine Instanz aufsetzt.
 
-**Stand 14.12.2026: umgesetzt, lokal getestet und mit M6 zusammengeführt, nicht ausgerollt.** Offen sind das Release 0.7.0 und der Durchlauf der Anleitung auf einer neuen Coolify-Ressource. Die fünf Einzelfragen (Backup vor Migrationen, Rollback und Wiederherstellung, „Update verfügbar“, Betreiber-Sicht, Einrichtungsanleitung) sind vorher bestätigt und in KONZEPT.md eingetragen (Abschnitt 12).
+**Stand 14.12.2026: umgesetzt, lokal getestet und als 0.7.0 auf Coolify ausgerollt.** Offen ist der Durchlauf der Anleitung auf einer neuen Coolify-Ressource und danach mit einem Pilotkunden. Die fünf Einzelfragen (Backup vor Migrationen, Rollback und Wiederherstellung, „Update verfügbar“, Betreiber-Sicht, Einrichtungsanleitung) sind vorher bestätigt und in KONZEPT.md eingetragen (Abschnitt 12).
 - **Erledigt (Backend):**
   - Backup vor Migrationen (`src/ops/backup.ts`, `src/ops/pgtools.ts`):
     - `pg_dump` im Custom-Format, nur wenn Migrationen ausstehen und die Datenbank nicht leer ist, innerhalb der Migrationssperre (`migrate()` hat dafür die Haken `onLocked` und `beforeApply`),
@@ -345,9 +346,9 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
     - mit `DATA_TOWN_RESTORE` eingespielt: Der Worker hatte die Sperre, web erkannte „schon eingespielt“. Die Daten von nach dem Update sind weg, das Protokoll zeigt „Backup eingespielt“, die Prüfkette ist intakt, die Anmeldung blieb bestehen.
   - **Update vom echten 0.6.0 (ghcr.io) auf 0.7.0** mit Backup `…_vor-0.7.0_schema-8.dump`, danach **Notweg** auf 0.6.0 wörtlich nach Anleitung im Postgres-Container: `/health` wieder 0.6.0 mit Schema 8, Daten von vor dem Update.
   - Betreiber-Sicht als Container gegen die lokale Instanz: 401 ohne Passwort, Tabelle mit „ok“ und „nicht erreichbar“.
+- **Release 0.7.0** am 14.12.2026 (CI und Release grün, Image für amd64 und arm64 mit `pg_dump` 18.7). Der Release-Workflow hat das erste GitHub-Release angelegt, Notes aus dem annotierten Tag. `releases/latest` meldet `v0.7.0`, die Update-Abfrage findet es also.
+- **Auf Coolify:** am 14.12.2026 Update von 0.6.0 auf 0.7.0 mit der neuen Vorlage (Volume `data-town-backups`), erfolgreich. Migrationen 0009 und 0010, `/health` unter `https://my.ai-up.town` meldet `ok` mit Version 0.7.0 und Schema-Version 10.
 - **Noch offen:**
-  - Release 0.7.0 (Version in `package.json`, annotierter Tag). Erst ab diesem Release gibt es ein GitHub-Release, vorher meldet die Abfrage 404 und zeigt keinen Hinweis.
-  - Update deiner Coolify-Instanz auf 0.7.0 mit der neuen Vorlage (Volume `data-town-backups`).
   - Anleitung auf einer neuen Coolify-Ressource nachvollziehen. Dabei die Angaben zur Oberfläche von Coolify prüfen (Docker Compose Empty, Domain am Dienst web, Backups am Dienst postgres, Notifications „Container Status Changes“), danach mit einem Pilotkunden.
   - Betreiber-Sicht auf deinem Coolify anlegen.
 
