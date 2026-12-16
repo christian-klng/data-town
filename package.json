@@ -1,6 +1,6 @@
 {
   "name": "data-town",
-  "version": "0.7.2",
+  "version": "0.7.3",
   "private": true,
   "description": "Zentrale Steuerung des KI-Zugriffs (MCP) auf Unternehmensdaten",
   "type": "module",
