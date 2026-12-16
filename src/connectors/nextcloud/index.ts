@@ -17,8 +17,9 @@ import {
 import { cleanPath, httpsCertificate, NextcloudDav, nextcloudConfig, type DavEntry } from "./dav.js";
 
 /**
- * Nextcloud-Connector (tief, Zugangsmuster B). Der technische Nutzer sieht nur, was für ihn freigegeben ist.
- * Objekte: diese Ordner mit Unterordnern als Baum (bis 3 Ebenen) und die KI-Ablage (KONZEPT.md, Abschnitt 8).
+ * Nextcloud-Connector (tief, Zugangsmuster B) mit einem Nextcloud-Konto ohne Admin-Rechte.
+ * Objekte: alle Ordner, die das Konto sieht (eigene und mit ihm geteilte), mit Unterordnern als Baum (bis 3 Ebenen),
+ * und die KI-Ablage (KONZEPT.md, Abschnitt 8). Neue Ordner sind ⬜, was die KI lesen darf, regelt die Einstufung.
  *
  * Stufen:
  * - 👁 Ordner auflisten, Dateien suchen, Datei lesen,
@@ -40,6 +41,7 @@ interface FolderMeta {
   [key: string]: unknown;
 }
 
+/** S = mit dem Konto geteilt, M = eingebunden (Gruppenordner, externer Speicher). */
 const isShared = (entry: DavEntry) => /[SM]/.test(entry.permissions);
 const canWrite = (permissions: string) => /[WCK]/.test(permissions);
 
@@ -109,34 +111,28 @@ async function healthCheck(ctx: ConnectorContext): Promise<HealthCheck[]> {
   let user: Awaited<ReturnType<NextcloudDav["currentUser"]>>;
   try {
     user = await dav.currentUser();
-    checks.push({ id: "access", label: "Zugang", status: "green", message: `Angemeldet als technischer Nutzer ${user.id}.` });
+    checks.push({ id: "access", label: "Zugang", status: "green", message: `Angemeldet als ${user.id}.` });
   } catch (error) {
     checks.push({ id: "access", label: "Zugang", status: "red", message: error instanceof Error ? error.message : String(error) });
     return checks;
   }
   if (user.groups.includes("admin")) {
-    checks.push({ id: "admin", label: "Technischer Nutzer", status: "red", message: "Mehr Rechte als vorgesehen: Der technische Nutzer ist Nextcloud-Admin." });
+    checks.push({ id: "admin", label: "Nextcloud-Konto", status: "red", message: "Mehr Rechte als vorgesehen: Das Konto ist Nextcloud-Admin." });
   } else {
-    checks.push({ id: "admin", label: "Technischer Nutzer", status: "green", message: "Kein Admin, sieht nur freigegebene Ordner." });
+    checks.push({ id: "admin", label: "Nextcloud-Konto", status: "green", message: "Kein Admin." });
   }
 
+  // Schreibrechte prüft Nextcloud nicht: In eigenen Ordnern darf das Konto immer schreiben, „Nur lesen“ setzt data-town durch.
   const root = await dav.list("");
-  const shared = root.children.filter((entry) => entry.isDir && isShared(entry));
+  const folders = root.children.filter((entry) => entry.isDir && entry.name !== ABLAGE);
+  const shared = folders.filter(isShared).length;
   checks.push(
-    shared.length
-      ? { id: "folders", label: "Freigegebene Ordner", status: "green", message: `${shared.length} Ordner für den technischen Nutzer freigegeben.` }
-      : { id: "folders", label: "Freigegebene Ordner", status: "yellow", message: "Noch keine Ordner für den technischen Nutzer freigegeben." },
+    folders.length
+      ? { id: "folders", label: "Ordner", status: "green", message: `${folders.length} Ordner auf oberster Ebene (${folders.length - shared} eigene, ${shared} geteilt).` }
+      : { id: "folders", label: "Ordner", status: "yellow", message: "Das Konto hat noch keine Ordner, weder eigene noch geteilte." },
   );
 
   const level = ctx.source.accessLevel ?? "read";
-  const writable = shared.filter((entry) => canWrite(entry.permissions)).map((entry) => entry.path);
-  if (writable.length && level === "read") {
-    checks.push({ id: "permissions", label: "Rechte", status: "red", message: `Mehr Rechte als vorgesehen: Schreibrecht auf ${writable.join(", ")}.` });
-  } else if (writable.length) {
-    checks.push({ id: "permissions", label: "Rechte", status: "green", message: `Schreibrecht auf ${writable.join(", ")}. data-town schreibt trotzdem nur in die KI-Ablage.` });
-  } else {
-    checks.push({ id: "permissions", label: "Rechte", status: "green", message: "Nur Leserechte auf den freigegebenen Ordnern." });
-  }
 
   if (levelAllows(level, "draft")) {
     // Die KI-Ablage legt data-town bei Bedarf an (KONZEPT.md, Abschnitt 8).
@@ -175,7 +171,7 @@ async function listObjects(ctx: ConnectorContext): Promise<DiscoveredObject[]> {
     });
   }
   const queue: { entry: DavEntry; parent: string | null; depth: number }[] = root.children
-    .filter((entry) => entry.isDir && isShared(entry) && entry.name !== ABLAGE)
+    .filter((entry) => entry.isDir && entry.name !== ABLAGE)
     .map((entry) => ({ entry, parent: null, depth: 1 }));
   while (queue.length && objects.length < MAX_OBJECTS) {
     const { entry, parent, depth } = queue.shift()!;

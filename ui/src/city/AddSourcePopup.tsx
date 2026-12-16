@@ -198,7 +198,7 @@ function MailForm({ onCreated }: { onCreated: (sourceId: string) => void }) {
   );
 }
 
-/** Nextcloud mit technischem Nutzer und App-Passwort. Geschrieben wird nur in die KI-Ablage. */
+/** Nextcloud mit einem Konto und App-Passwort. Alle Ordner des Kontos kommen als ⬜, geschrieben wird nur in die KI-Ablage. */
 function NextcloudForm({ onCreated }: { onCreated: (sourceId: string) => void }) {
   const [name, setName] = useState("Nextcloud");
   const [url, setUrl] = useState("");
@@ -230,8 +230,8 @@ function NextcloudForm({ onCreated }: { onCreated: (sourceId: string) => void })
         <TextInput label="Name in Data Town" value={name} onChange={(event) => setName(event.currentTarget.value)} required />
         <TextInput label="Adresse" placeholder="https://cloud.firma.de" value={url} onChange={(event) => setUrl(event.currentTarget.value)} required />
         <TextInput
-          label="Technischer Nutzer"
-          description="Anmeldename (oder E-Mail) eines eigenen Nextcloud-Kontos nur für Data Town, ohne Admin-Rechte. Data Town sieht nur die Ordner, die für dieses Konto freigegeben sind."
+          label="Nextcloud-Konto"
+          description="Anmeldename oder E-Mail eines Kontos ohne Admin-Rechte. Alle Ordner, die es sieht (eigene und geteilte), erscheinen in Data Town zunächst gesperrt. Was die KI lesen darf, stufst du danach ein."
           placeholder="z. B. datatown"
           value={user}
           onChange={(event) => setUser(event.currentTarget.value)}

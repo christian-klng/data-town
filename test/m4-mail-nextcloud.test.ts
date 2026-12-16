@@ -121,6 +121,9 @@ beforeAll(async () => {
   cloud.add("Vertrieb/Personal/Gehalt Angebot.txt", { content: "Gehalt: geheim", permissions: "SRGDNV" });
   cloud.add("Technik", { dir: true, permissions: "SRGDNVCK" });
   cloud.add("Technik/Handbuch.txt", { content: "Server neu starten.", permissions: "SRGDNVCK" });
+  // Ein eigener Ordner des Kontos, nicht geteilt (kein S in den Rechten).
+  cloud.add("Eigene Projekte", { dir: true, permissions: "RGDNVCK" });
+  cloud.add("Eigene Projekte/Plan.md", { content: "# Plan", contentType: "text/markdown", permissions: "RGDNVCK" });
 
   await resetDatabase(sql);
   await migrate(sql);
@@ -469,7 +472,7 @@ describe("M4: Nextcloud", () => {
   let objects: Record<string, ObjectRow> = {};
   let client: Client;
 
-  it("richtet Nextcloud ein, legt die KI-Ablage an und übernimmt freigegebene Ordner als Baum", async () => {
+  it("richtet Nextcloud ein, legt die KI-Ablage an und übernimmt eigene und geteilte Ordner als Baum, zunächst gesperrt", async () => {
     const wrong = await api("anna", "POST", "/api/admin/sources/nextcloud", { name: "Cloud", url: cloud.url, user: NC_USER, appPassword: "falsch" });
     expect(wrong.status).toBe(400);
     const created = await api("anna", "POST", "/api/admin/sources/nextcloud", { name: "Cloud", url: cloud.url, user: NC_USER, appPassword: NC_APP_PASSWORD, accessLevel: "draft" });
@@ -478,7 +481,8 @@ describe("M4: Nextcloud", () => {
     expect(cloud.state.files.get("KI-Ablage")?.dir).toBe(true);
 
     objects = await objectsOf(sourceId);
-    expect(Object.keys(objects).sort()).toEqual(["KI-Ablage", "Technik", "Vertrieb", "Vertrieb/Angebote", "Vertrieb/Personal"]);
+    expect(Object.keys(objects).sort()).toEqual(["Eigene Projekte", "KI-Ablage", "Technik", "Vertrieb", "Vertrieb/Angebote", "Vertrieb/Personal"]);
+    expect(objects["Eigene Projekte"]).toMatchObject({ kind: "folder", parent_id: null, classification: "unclassified" });
     expect(objects["KI-Ablage"]).toMatchObject({ kind: "ablage", parent_id: null });
     expect(objects["Vertrieb/Personal"]).toMatchObject({ parent_id: objects.Vertrieb!.id, classification_inherited: true });
 
@@ -543,15 +547,14 @@ describe("M4: Nextcloud", () => {
     expect(JSON.stringify(entry)).not.toContain("Kurz zusammengefasst");
   });
 
-  it("meldet rot, wenn der technische Nutzer Admin ist oder bei „Nur lesen“ Schreibrecht hat", async () => {
-    let synced = await api("anna", "POST", `/api/admin/sources/${sourceId}/sync`);
-    let health = (synced.json.source as { healthChecks: { id: string; status: string }[] }).healthChecks;
-    expect(health.find((check) => check.id === "permissions")).toMatchObject({ status: "green" });
-
+  it("meldet rot, wenn das Konto Admin ist, aber nicht bei Schreibrecht unter „Nur lesen“", async () => {
     await api("anna", "PUT", `/api/admin/sources/${sourceId}/access`, { level: "read" });
-    synced = await api("anna", "POST", `/api/admin/sources/${sourceId}/sync`);
-    health = (synced.json.source as { healthChecks: { id: string; status: string }[] }).healthChecks;
-    expect(health.find((check) => check.id === "permissions")).toMatchObject({ status: "red" });
+    let synced = await api("anna", "POST", `/api/admin/sources/${sourceId}/sync`);
+    // Ohne https ist die Ampel gelb, rot darf sie trotz Schreibrecht auf eigenen und geteilten Ordnern nicht sein.
+    expect(synced.json.source).toMatchObject({ healthStatus: "yellow" });
+    let health = (synced.json.source as { healthChecks: { id: string; status: string; message?: string }[] }).healthChecks;
+    expect(health.find((check) => check.id === "permissions")).toBeUndefined();
+    expect(health.find((check) => check.id === "folders")?.message).toContain("1 eigene, 2 geteilt");
 
     cloud.state.groups = ["admin"];
     synced = await api("anna", "POST", `/api/admin/sources/${sourceId}/sync`);

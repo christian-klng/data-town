@@ -82,7 +82,7 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
 
 **Drei Zugangsmuster:**
 - **A – zentral, im Namen eines Nutzers:** z.B. Dovecot-Master-User, Google-Dienstkonto mit Delegierung, Entra-App
-- **B – zentral über ein technisches Konto:** z.B. GitHub App, Nextcloud-Nutzer mit freigegebenen Ordnern, Datenbanknutzer
+- **B – zentral über ein technisches Konto:** z.B. GitHub App, Nextcloud-Konto, Datenbanknutzer
 - **C – pro Nutzer, zentral verwahrt** (Notlösung): Der Mitarbeiter hinterlegt einmal ein App-Passwort, der Admin kann es widerrufen.
 
 **Quellen in v1:**
@@ -90,7 +90,7 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
 | Quelle | Zugang | Hinweis |
 |---|---|---|
 | **Mailserver (IMAP)** | beides möglich, der Admin wählt beim Einrichten: A (zentraler Master-User, z.B. bei eigenem Dovecot) oder C (App-Passwort pro Mitarbeiter, z.B. bei gehostetem Mail) | IMAP kann nicht senden, dafür wäre SMTP nötig. Details siehe 8, „Mail und Nextcloud“ |
-| **Nextcloud** | B: technischer Nutzer, Ordner werden für ihn freigegeben | **Voraussetzung:** Der Kunde hat einen Nextcloud-Admin, der den technischen Nutzer anlegt. Sieht keine privaten Dateien der Mitarbeiter. |
+| **Nextcloud** | B: ein Nextcloud-Konto ohne Admin-Rechte (eigenes Konto für Data Town oder ein bestehendes). Data Town übernimmt alle Ordner, die dieses Konto sieht: eigene und mit ihm geteilte. | Was die KI davon lesen darf, regelt allein die Einstufung in Data Town (neue Ordner ⬜, also gesperrt). Dateien anderer Mitarbeiter sieht das Konto nur, wenn sie mit ihm geteilt sind. |
 | **GitHub** | B: GitHub App, Repos einzeln ausgewählt. Installierbar in einer Organisation (empfohlen) oder in einem persönlichen Konto. | Rechte der App je nach Einstellung der Quelle (siehe 8). Für Pull Requests muss der Standard-Branch geschützt sein. |
 
 **Kontozuordnung:** Für jeden Mitarbeiter speichert die App, welches Konto er in welcher Quelle hat (Postfach, GitHub-Nutzer …).
@@ -111,7 +111,8 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
   - Läuft ein Token oder Zertifikat bald ab?
   - Hat das technische Konto plötzlich **mehr** Rechte als vorgesehen?
 - **Mail und Nextcloud** (bestätigt am 13.12.2026, streng wie bei GitHub):
-  - 🔴: nicht erreichbar, Zugang ungültig, Zertifikat abgelaufen, technischer Nextcloud-Nutzer ist Admin, Schreibrecht auf freigegebenen Ordnern bei „Nur lesen“ (mehr Rechte als vorgesehen).
+  - 🔴: nicht erreichbar, Zugang ungültig, Zertifikat abgelaufen, Nextcloud-Konto ist Admin (mehr Rechte als vorgesehen).
+  - Nextcloud prüft keine Schreibrechte (geändert am 16.12.2026): In eigenen Ordnern darf das Konto immer schreiben. „Nur lesen“ setzt data-town selbst durch, ohne ✏️ werden keine Schreibwerkzeuge angeboten.
   - 🟡: Zertifikat läuft in weniger als 14 Tagen ab; Entwürfe-Ordner bzw. KI-Ablage fehlt oder ist nicht beschreibbar (nur bei ✏️); Papierkorb fehlt (nur bei ⚡); bei C fehlende oder ungültige App-Passwörter (mit Anzahl).
   - Bei Mail mit Master-User (A) lässt sich „mehr Rechte als vorgesehen“ nicht prüfen. Das steht als Hinweis im Zustand.
 
@@ -206,9 +207,9 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
   - ⚡ Löschen: verschiebt die Mail in den Papierkorb des Postfachs. Freischalten wie bei GitHub mit zweiter Person.
   - **Senden gibt es nicht**, IMAP kann es nicht. Es kommt später über SMTP.
 - **Nextcloud:**
-  - **Zugang:** technischer Nutzer mit App-Passwort, über WebDAV.
-  - **Objekte:** die Ordner, die für ihn freigegeben sind, mit Unterordnern als Baum, bis 3 Ebenen tief.
-  - **KI-Ablage:** ein Ordner „KI-Ablage“ im Bereich des technischen Nutzers, den data-town bei Bedarf anlegt. Geschrieben wird nach „KI-Ablage/‹Person›/“, nie überschreibend: Bei gleichem Namen bekommt die Datei „(2)“. Wer die Dateien sieht, regelt der Nextcloud-Admin über Freigaben. In data-town ist die KI-Ablage ein eigenes Objekt; ✏️ darauf erlaubt das Schreiben.
+  - **Zugang:** ein Nextcloud-Konto mit App-Passwort, über WebDAV. Anmelden geht mit Nutzer-ID oder E-Mail.
+  - **Objekte** (geändert am 16.12.2026): alle Ordner, die das Konto sieht, also eigene und mit ihm geteilte (auch Gruppenordner), mit Unterordnern als Baum, bis 3 Ebenen tief. Sie kommen als ⬜ und sind gesperrt, bis ein Admin sie einstuft. Die Feinsteuerung liegt damit in data-town, nicht in den Freigaben der Nextcloud.
+  - **KI-Ablage:** ein Ordner „KI-Ablage“ im Bereich des Kontos, den data-town bei Bedarf anlegt. Geschrieben wird nach „KI-Ablage/‹Person›/“, nie überschreibend: Bei gleichem Namen bekommt die Datei „(2)“. Wer die Dateien sieht, regelt der Nextcloud-Admin über Freigaben. In data-town ist die KI-Ablage ein eigenes Objekt; ✏️ darauf erlaubt das Schreiben.
   - **Aktionen:** 👁 Ordner auflisten, Dateien suchen, Datei lesen. ✏️ Datei in KI-Ablage schreiben. ⚡ (Überschreiben, Löschen, Freigabelink) kommt nicht in M4, die Quelle geht höchstens bis „Lesen + Entwürfe“.
 
 **MCP-Ebene** (bestätigt am 13.12.2026):
@@ -533,7 +534,7 @@ Die App ist das wertvollste System, weil sie alle Zugänge hält. Deshalb:
 - **Einrichtungsanleitung** (bestätigt am 13.12.2026):
   - Eine Datei `deploy/EINRICHTUNG.md` auf Deutsch, verlinkt aus der README, für die IT des Kunden.
   - Nur für Coolify, weil die Vorlage dessen automatische Variablen nutzt. Ohne Coolify (eigene Variablen, eigener HTTPS-Proxy) kommt später.
-  - Aufbau: Vorbereitungsliste (Server, Domain, SMTP, seven.io, mindestens zwei Admins und ein Prüfer, pro Quelle wer was tun muss, z.B. Nextcloud-Admin legt den technischen Nutzer ohne Admin-Rechte an), Instanz in Coolify anlegen, Hauptschlüssel sichern, Backups, Ersteinrichtung, erste Quellen, KI-Client verbinden, Betrieb (Update, Rollback, Notweg, Benachrichtigungen bei Ausfall), häufige Fehler.
+  - Aufbau: Vorbereitungsliste (Server, Domain, SMTP, seven.io, mindestens zwei Admins und ein Prüfer, pro Quelle wer was tun muss, z.B. ein Nextcloud-Konto ohne Admin-Rechte mit App-Passwort), Instanz in Coolify anlegen, Hauptschlüssel sichern, Backups, Ersteinrichtung, erste Quellen, KI-Client verbinden, Betrieb (Update, Rollback, Notweg, Benachrichtigungen bei Ausfall), häufige Fehler.
   - Am Ende ein kurzer Abschnitt für den Betreiber zu betreuten Instanzen: `DATA_TOWN_MANAGED=true`, Eintrag in der Betreiber-Sicht, AVV, feste ausgehende IP.
   - Geprüft wird sie lokal mit der Deploy-Vorlage auf leeren Volumes (inklusive Update, Backup und echtem Rollback) und danach auf einer neuen Coolify-Ressource.
 - **Pro Instanz:** eigener Tresor-Schlüssel und eigene Backups. Eine Instanz kann wiederhergestellt werden, ohne andere Kunden zu berühren.

@@ -45,7 +45,7 @@ Klären Sie diese Punkte, bevor Sie anfangen. Die Quellen müssen nicht alle am 
 | Quelle | Wer | Was |
 |---|---|---|
 | **Mailserver (IMAP)** | Mail-Admin | **Entweder** einen Master-User einrichten (z.B. bei eigenem Dovecot), mit dem Data Town im Namen der Mitarbeiter auf deren Postfach zugreift, **oder** jeder Mitarbeiter legt später selbst ein App-Passwort in Data Town ab (üblich bei gehostetem Mail). Data Town kann nicht senden, nur Entwürfe ablegen. |
-| **Nextcloud** | **Nextcloud-Admin** | Einen technischen Nutzer anlegen, z.B. `data-town`, **ohne Admin-Rechte**. Für ihn ein App-Passwort erzeugen (als dieser Nutzer: Einstellungen → Sicherheit). Die Ordner, auf die KI zugreifen darf, für ihn freigeben, bei Bedarf mit Schreibrecht für einen Ordner „KI-Ablage“. Private Dateien der Mitarbeiter sieht Data Town nie. |
+| **Nextcloud** | **Nextcloud-Nutzer** | Ein Konto **ohne Admin-Rechte** wählen: ein eigenes für Data Town, z.B. `data-town`, oder ein bestehendes. Als dieses Konto ein App-Passwort erzeugen (Persönliche Einstellungen → Sicherheit). Data Town übernimmt alle Ordner, die das Konto sieht (eigene und mit ihm geteilte), zunächst gesperrt. Was die KI lesen darf, stufen Sie danach in Data Town ein. |
 | **GitHub** | **Owner der Organisation** | Data Town legt beim Anbinden eine GitHub App an (ein Klick). Ein Owner muss sie danach in der Organisation installieren und die Repos auswählen. Damit KI Pull Requests anlegen darf, muss der Standard-Branch geschützt sein (Branch protection). |
 
 Was Data Town darf, ist bei der Quelle selbst schon auf das Nötigste beschränkt. Die Regeln in Data Town kommen obendrauf.
@@ -135,8 +135,9 @@ Danach bekommt jede Person im Personen-Popup Rechte pro Objekt: 👁 lesen, ✏�
 - Jede Person bekommt automatisch das Postfach mit ihrer E-Mail-Adresse. Gemeinsame Postfächer legt der Admin im Quellen-Popup an.
 
 **Nextcloud**
-- Typ „Nextcloud“, Name, Adresse der Nextcloud, technischer Nutzer und dessen App-Passwort.
-- Die Ampel wird rot, wenn der technische Nutzer Admin ist oder Schreibrechte hat, obwohl die Quelle auf „Nur lesen“ steht.
+- Typ „Nextcloud“, Name, Adresse der Nextcloud, Nextcloud-Konto (Nutzer-ID oder E-Mail) und dessen App-Passwort.
+- Alle Ordner des Kontos erscheinen als ⬜ nicht eingestuft. Erst nach dem Einstufen kann die KI sie lesen.
+- Die Ampel wird rot, wenn das Konto Nextcloud-Admin ist.
 
 **GitHub**
 - Typ „GitHub“, Name und die Organisation. Data Town führt Sie zu GitHub, legt dort eine eigene GitHub App an und kommt zurück.
@@ -225,7 +226,7 @@ Versionen vor 0.7.0 kennen `DATA_TOWN_RESTORE` noch nicht. Für sie geht es übe
 | `web` startet nicht: „Die Datenbank ist neuer als die App“ | Die Version wurde zurückgesetzt, ohne ein Backup einzuspielen. Siehe 8, Rollback. Die Fehlermeldung listet die Backups auf. |
 | `web` startet nicht: „Backup … fehlgeschlagen“ | Vor einem Update konnte kein Backup angelegt werden, z.B. weil die Platte voll ist. Die Datenbank ist unverändert. Platz schaffen, erneut ausrollen. Bis dahin läuft die alte Version weiter, wenn Sie `DATA_TOWN_VERSION` zurücksetzen. |
 | `web` startet nicht: „DATA_TOWN_MASTER_KEY fehlt“ | Die Variable `SERVICE_PASSWORD_64_MASTERKEY` wurde gelöscht. Den gesicherten Wert wieder eintragen (siehe 3). |
-| Quelle bleibt rot | Im Quellen-Popup unter „Zustand“ steht, welche Prüfung fehlschlägt: nicht erreichbar (Firewall, Adresse), Zugang ungültig (Passwort, App-Passwort widerrufen), mehr Rechte als vorgesehen (z.B. technischer Nextcloud-Nutzer ist Admin). |
+| Quelle bleibt rot | Im Quellen-Popup unter „Zustand“ steht, welche Prüfung fehlschlägt: nicht erreichbar (Firewall, Adresse), Zugang ungültig (Passwort, App-Passwort widerrufen), mehr Rechte als vorgesehen (z.B. Nextcloud-Konto ist Admin). |
 | Claude oder ChatGPT können sich nicht verbinden | Die Instanz muss per HTTPS erreichbar sein. `PUBLIC_URL` auf die Domain setzen. Der MCP muss aktiv und freigegeben sein. |
 | Keine Alarm-Mails | Unter **Regeln** → **Benachrichtigungen** den E-Mail-Versand prüfen und eine Test-Mail schicken. Der Server muss den SMTP-Server erreichen. |
 | Kein Hinweis „Update verfügbar“ | Er erscheint nur für Admins, höchstens einmal am Tag aktualisiert. `UPDATE_CHECK=false` schaltet ihn ab. Der Server muss `api.github.com` erreichen. |
