@@ -1,7 +1,7 @@
 import { IconKey, IconMail, IconPlus, IconShieldLock, IconUser } from "@tabler/icons-react";
 import type { ReactNode } from "react";
 import { HEALTH_COLORS, OFFICE, sourceIcon, type OfficeStyle } from "../city/CityMap";
-import { HOUSE_D, HOUSE_W, iso, type P3 } from "../city/geometry";
+import { HOUSE_D, HOUSE_W, iso, paintOrder, type Footprint, type P3 } from "../city/geometry";
 import { T } from "../theme";
 
 /**
@@ -206,7 +206,7 @@ export function SetupIllustration({ step, name }: { step: number; name?: string 
   ground.push(line("kerb-a", [g0, r0, 0], [g1, r0, 0], "#FFFFFF", 1.6), line("kerb-b", [g0, r1, 0], [g1, r1, 0], "#FFFFFF", 1.6));
 
   // ---- Gebäude, Häuser, Bäume (von hinten nach vorn) ----
-  const objects: { depth: number; node: ReactNode }[] = [];
+  const objects: { box: Footprint; node: ReactNode }[] = [];
 
   scene.offices.forEach((o, i) => {
     const style: OfficeStyle = OFFICE[o.look];
@@ -231,7 +231,7 @@ export function SetupIllustration({ step, name }: { step: number; name?: string 
       const ex = (x0 + x1) / 2;
       parts.push(poly("door", [[ex - 0.25, y1, 0], [ex + 0.25, y1, 0], [ex + 0.25, y1, 0.45], [ex - 0.25, y1, 0.45]], "#71717A"));
     }
-    objects.push({ depth: x1 + y1, node: <g key={`office${i}`} opacity={style.op}>{parts}</g> });
+    objects.push({ box: { x0, y0, x1, y1 }, node: <g key={`office${i}`} opacity={style.op}>{parts}</g> });
   });
 
   scene.houses.forEach((house, i) => {
@@ -246,7 +246,7 @@ export function SetupIllustration({ step, name }: { step: number; name?: string 
     const roofR = sel ? T.accent : "#BDBDC4";
     const roofStroke = sel ? "#C73700" : "#A1A1AA";
     objects.push({
-      depth: x1 + y1,
+      box: { x0, y0, x1: x1 + 0.05, y1: y1 + 0.12 },
       node: (
         <g key={`house${i}`} opacity={house.faded ? 0.45 : 1} strokeDasharray={house.faded ? "4 3" : undefined}>
           {poly("w1", [[x0, y1, 0], [x1, y1, 0], [x1, y1, h], [x0, y1, h]], "#FFFFFF", "#A1A1AA")}
@@ -270,7 +270,7 @@ export function SetupIllustration({ step, name }: { step: number; name?: string 
       const [a, b] = P(x, y, 0);
       const [c, d] = P(x, y, 0.55);
       objects.push({
-        depth: x + y,
+        box: { x0: x, y0: y, x1: x, y1: y },
         node: (
           <g key={`tree${x}-${y}`}>
             <ellipse cx={a} cy={b} rx={10 * K} ry={5 * K} fill="#000" fillOpacity={0.05} />
@@ -281,7 +281,7 @@ export function SetupIllustration({ step, name }: { step: number; name?: string 
         ),
       });
     });
-  objects.sort((a, b) => a.depth - b.depth);
+  const painted = paintOrder(objects.map((object) => object.box)).map((i) => objects[i]!.node);
 
   // ---- Datenleitungen, Ampel-Marker, Beschriftungen ----
   const officeTop = (o: SceneOffice) => P((o.x0 + o.x1) / 2, (o.y0 + o.y1) / 2, o.h + 0.9);
@@ -342,7 +342,7 @@ export function SetupIllustration({ step, name }: { step: number; name?: string 
       <div className="dt-illu-anchor">
         <svg width={W} height={H} viewBox={`${-W / 2} ${-H / 2} ${W} ${H}`} style={{ left: -W / 2, top: -H / 2 }} aria-hidden="true">
           {ground}
-          {objects.map((o) => o.node)}
+          {painted}
           {links}
           {marks}
         </svg>

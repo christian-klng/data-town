@@ -1,7 +1,7 @@
 import { IconBrandGithub, IconCloud, IconDatabase, IconMail, IconPlus } from "@tabler/icons-react";
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { CitySource, Resident } from "../api";
-import { cityLayout, frameOf, HOUSE_D, HOUSE_W, officeHeight, projector, type Footprint, type P3 } from "./geometry";
+import { cityLayout, frameOf, HOUSE_D, HOUSE_W, officeHeight, paintOrder, projector, type Footprint, type P3 } from "./geometry";
 
 /** Die Stadt als SVG mit Chips und Klickflächen darüber. Farben: Aussehen „Linear hell“. */
 
@@ -130,7 +130,7 @@ export function CityMap(props: CityMapProps) {
   }
 
   // ---- Gebäude, Häuser, Bäume (von hinten nach vorn) ----
-  const objects: { depth: number; node: ReactNode }[] = [];
+  const objects: { box: Footprint; node: ReactNode }[] = [];
 
   const office = (key: string, fp: Footprint, h: number, style: OfficeStyle, red: boolean, placeholder: boolean) => {
     const { x0, y0, x1, y1 } = fp;
@@ -176,7 +176,7 @@ export function CityMap(props: CityMapProps) {
     const selected = source !== null && source.id === selectedSourceId;
     const style = source === null ? OFFICE.off : selected ? OFFICE.sel : personSelected && access.get(source.id) === "none" ? OFFICE.off : OFFICE.norm;
     objects.push({
-      depth: fp.x1 + fp.y1,
+      box: fp,
       node: office(source?.id ?? "placeholder", fp, h, style, source?.health === "red" && !selected, source === null),
     });
     officeTops.push(P((fp.x0 + fp.x1) / 2, (fp.y0 + fp.y1) / 2, h + 0.9));
@@ -196,8 +196,9 @@ export function CityMap(props: CityMapProps) {
     const roofL = selected ? "#FF8C61" : "#D4D4D8";
     const roofR = selected ? AC : "#BDBDC4";
     const roofStroke = selected ? "#C73700" : "#A1A1AA";
+    // Mit Zaun (z1, z2) und Dachüberstand.
     objects.push({
-      depth: x1 + y1,
+      box: { x0, y0, x1: x1 + 0.3, y1: y1 + 0.6 },
       node: (
         <g key={`house-${resident.id}`} opacity={resident.active ? 1 : 0.45}>
           {poly("w1", [[x0, y1, 0], [x1, y1, 0], [x1, y1, h], [x0, y1, h]], "#FFFFFF", "#A1A1AA")}
@@ -220,7 +221,7 @@ export function CityMap(props: CityMapProps) {
     const [a, b] = P(x, y, 0);
     const [c, d] = P(x, y, 0.55);
     objects.push({
-      depth: x + y,
+      box: { x0: x, y0: y, x1: x, y1: y },
       node: (
         <g key={`tree-${x}-${y}`}>
           <ellipse cx={a} cy={b} rx={10} ry={5} fill="#000" fillOpacity={0.05} />
@@ -231,7 +232,6 @@ export function CityMap(props: CityMapProps) {
       ),
     });
   });
-  objects.sort((a, b) => a.depth - b.depth);
 
   // ---- Datenleitungen und Marker ----
   const links: ReactNode[] = [];
@@ -297,7 +297,7 @@ export function CityMap(props: CityMapProps) {
       <div className="dt-city-layer" style={{ position: "absolute", left: offsetX, top: offsetY, transform: `scale(${scale})`, transformOrigin: "0 0" }}>
         <svg aria-hidden="true" width={frame.width} height={frame.height} viewBox={`0 0 ${frame.width} ${frame.height}`}>
           {ground}
-          {objects.map((object) => object.node)}
+          {paintOrder(objects.map((object) => object.box)).map((i) => objects[i]!.node)}
           {links}
           {marks}
         </svg>

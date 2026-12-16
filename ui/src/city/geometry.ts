@@ -199,6 +199,47 @@ export function projector(frame: Frame) {
   return { P, pts, bbox };
 }
 
+/**
+ * Zeichenreihenfolge für alles, was auf dem Boden steht (Grundriss als Rechteck, ein Baum als Punkt).
+ * A steht hinter B, wenn A auf der x- oder y-Achse endet, bevor B anfängt. Ein einzelner Schlüssel wie x + y
+ * reicht dafür nicht: Ein Baum vor einem breiten Gebäude hat oft eine kleinere Summe als dessen vordere Ecke.
+ * Liefert die Indizes von hinten nach vorn; wo die Regel nichts sagt, entscheidet die Mitte (x + y).
+ */
+export function paintOrder(boxes: Footprint[]): number[] {
+  const n = boxes.length;
+  const behind = (a: Footprint, b: Footprint) => a.x1 <= b.x0 || a.y1 <= b.y0;
+  const depth = boxes.map((b) => b.x0 + b.x1 + b.y0 + b.y1);
+  const inFront: number[][] = boxes.map(() => []);
+  const waitingFor = new Array<number>(n).fill(0);
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < n; j++) {
+      if (i !== j && behind(boxes[i]!, boxes[j]!) && !behind(boxes[j]!, boxes[i]!)) {
+        inFront[i]!.push(j);
+        waitingFor[j]!++;
+      }
+    }
+  }
+  const done = new Array<boolean>(n).fill(false);
+  const order: number[] = [];
+  const pick = (free: boolean) => {
+    let next = -1;
+    for (let i = 0; i < n; i++) {
+      if (done[i] || (free && waitingFor[i]! > 0)) continue;
+      if (next < 0 || depth[i]! < depth[next]!) next = i;
+    }
+    return next;
+  };
+  while (order.length < n) {
+    // Ohne freien Kandidaten (sollte bei Rechtecken nicht vorkommen) das Hinterste nehmen.
+    let next = pick(true);
+    if (next < 0) next = pick(false);
+    done[next] = true;
+    order.push(next);
+    for (const j of inFront[next]!) waitingFor[j]!--;
+  }
+  return order;
+}
+
 /** Gebäudehöhe wächst logarithmisch mit der Zahl der Objekte. */
 export function officeHeight(objectCount: number): number {
   return Math.min(5.2, 1.8 + 0.7 * Math.log2(1 + objectCount));
