@@ -231,7 +231,8 @@ function NextcloudForm({ onCreated }: { onCreated: (sourceId: string) => void })
         <TextInput label="Adresse" placeholder="https://cloud.firma.de" value={url} onChange={(event) => setUrl(event.currentTarget.value)} required />
         <TextInput
           label="Technischer Nutzer"
-          description="Ein eigener Nextcloud-Nutzer ohne Admin-Rechte. Freigegebene Ordner sieht Data Town, sonst nichts."
+          description="Anmeldename (oder E-Mail) eines eigenen Nextcloud-Kontos nur für Data Town, ohne Admin-Rechte. Data Town sieht nur die Ordner, die für dieses Konto freigegeben sind."
+          placeholder="z. B. datatown"
           value={user}
           onChange={(event) => setUser(event.currentTarget.value)}
           required
@@ -239,7 +240,7 @@ function NextcloudForm({ onCreated }: { onCreated: (sourceId: string) => void })
         />
         <PasswordInput
           label="App-Passwort"
-          description="In der Nextcloud unter Einstellungen → Sicherheit für den technischen Nutzer erzeugen."
+          description="Als dieses Konto in der Nextcloud anmelden und unter Persönliche Einstellungen → Sicherheit ein App-Passwort erzeugen."
           value={appPassword}
           onChange={(event) => setAppPassword(event.currentTarget.value)}
           required

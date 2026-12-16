@@ -3,11 +3,13 @@ import type { AddressInfo } from "node:net";
 
 /**
  * Nachgebaute Nextcloud für Tests: WebDAV (PROPFIND, GET, PUT, MKCOL, SEARCH), status.php und die OCS-Nutzerdaten.
- * Ein technischer Nutzer "dt-tech" mit App-Passwort; die Dateien liegen als Baum in `state.files`.
+ * Ein technischer Nutzer "dt-tech" mit App-Passwort, Anmeldung auch per E-Mail; die Dateien liegen als Baum in `state.files`.
  */
 
 export const NC_USER = "dt-tech";
 export const NC_APP_PASSWORD = "app-passwort-nextcloud";
+/** Anmeldung per E-Mail geht auch; die Nutzer-ID (und damit der WebDAV-Pfad) bleibt NC_USER. */
+export const NC_LOGIN_EMAIL = "technik@firma.test";
 
 export interface FakeNode {
   dir: boolean;
@@ -104,8 +106,8 @@ ${node.dir ? "" : `<d:getcontentlength>${node.content?.length ?? 0}</d:getconten
       }
 
       const auth = request.headers.authorization ?? "";
-      const expected = `Basic ${Buffer.from(`${NC_USER}:${NC_APP_PASSWORD}`).toString("base64")}`;
-      if (auth !== expected) return send(401, "Unauthorized");
+      const accepted = [NC_USER, NC_LOGIN_EMAIL].map((login) => `Basic ${Buffer.from(`${login}:${NC_APP_PASSWORD}`).toString("base64")}`);
+      if (!accepted.includes(auth)) return send(401, "Unauthorized");
 
       if (url.pathname === "/ocs/v2.php/cloud/user") {
         return send(200, JSON.stringify({ ocs: { meta: { status: "ok" }, data: { id: NC_USER, "display-name": "data-town", groups: state.groups } } }), {

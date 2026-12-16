@@ -6,7 +6,7 @@ import { createSession } from "../src/auth/sessions.js";
 import { migrate } from "../src/db/migrate.js";
 import { buildServer } from "../src/web/server.js";
 import { folder, mail, startFakeImap, type FakeImap } from "./fake-imap.js";
-import { NC_APP_PASSWORD, NC_USER, startFakeNextcloud, type FakeNextcloud } from "./fake-nextcloud.js";
+import { NC_APP_PASSWORD, NC_LOGIN_EMAIL, NC_USER, startFakeNextcloud, type FakeNextcloud } from "./fake-nextcloud.js";
 import { connectMcp } from "./mcp-client.js";
 import { resetDatabase, testDb, testDeps } from "./helpers.js";
 
@@ -559,5 +559,16 @@ describe("M4: Nextcloud", () => {
     health = (synced.json.source as { healthChecks: { id: string; status: string }[] }).healthChecks;
     expect(health.find((check) => check.id === "admin")).toMatchObject({ status: "red" });
     cloud.state.groups = ["mitarbeitende"];
+  });
+
+  it("nimmt bei Anmeldung per E-Mail die Nutzer-ID, die Nextcloud meldet, für die Pfade", async () => {
+    const before = cloud.requests.length;
+    const created = await api("anna", "POST", "/api/admin/sources/nextcloud", { name: "Cloud per E-Mail", url: cloud.url, user: NC_LOGIN_EMAIL, appPassword: NC_APP_PASSWORD, accessLevel: "read" });
+    expect(created.status).toBe(200);
+    const byMail = await objectsOf((created.json.source as { id: string }).id);
+    expect(Object.keys(byMail)).toEqual(expect.arrayContaining(["Technik", "Vertrieb", "Vertrieb/Angebote"]));
+    const dav = cloud.requests.slice(before).filter((request) => request.includes("/remote.php/dav/files/"));
+    expect(dav.length).toBeGreaterThan(0);
+    expect(dav.every((request) => request.includes(`/remote.php/dav/files/${NC_USER}/`))).toBe(true);
   });
 });

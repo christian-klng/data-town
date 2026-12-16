@@ -10,7 +10,7 @@ import { AccessError, UserFacingError, type ConnectorContext } from "../types.js
 export interface NextcloudConfig {
   /** Basisadresse, z.B. https://cloud.firma.de */
   url: string;
-  /** Kennung des technischen Nutzers. */
+  /** Anmeldename des technischen Nutzers, wie im Formular eingetragen (Nutzer-ID oder E-Mail). */
   user: string;
 }
 
@@ -109,6 +109,13 @@ export function cleanPath(path: string): string {
   return parts.join("/");
 }
 
+/**
+ * Nutzer-ID je Nextcloud und Anmeldename. Angemeldet wird mit dem eingetragenen Namen, die WebDAV-Pfade
+ * (/remote.php/dav/files/‹id›/) brauchen aber die ID, die Nextcloud selbst meldet. Bei einer Anmeldung per
+ * E-Mail unterscheiden sich beide. Die ID eines Nutzers ändert sich in Nextcloud nie.
+ */
+const userIds = new Map<string, string>();
+
 export class NextcloudDav {
   private readonly base: string;
   constructor(
@@ -118,8 +125,17 @@ export class NextcloudDav {
     this.base = config.url.replace(/\/+$/, "");
   }
 
-  get filesRoot(): string {
-    return `${this.base}/remote.php/dav/files/${encodeURIComponent(this.config.user)}/`;
+  private get cacheKey(): string {
+    return `${this.base}\n${this.config.user}`;
+  }
+
+  /** Nutzer-ID des technischen Nutzers, wie Nextcloud sie meldet (einmal abgefragt, dann gemerkt). */
+  async userId(): Promise<string> {
+    return userIds.get(this.cacheKey) ?? (await this.currentUser()).id;
+  }
+
+  async filesRoot(): Promise<string> {
+    return `${this.base}/remote.php/dav/files/${encodeURIComponent(await this.userId())}/`;
   }
 
   private async authHeader(): Promise<string> {
@@ -145,21 +161,21 @@ export class NextcloudDav {
   }
 
   /** Bereich-relativer Pfad aus einer href der DAV-Antwort. */
-  private relative(href: string): string {
-    const root = new URL(this.filesRoot).pathname;
-    const path = decodeURIComponent(new URL(href, this.filesRoot).pathname);
+  private relative(href: string, filesRoot: string): string {
+    const root = new URL(filesRoot).pathname;
+    const path = decodeURIComponent(new URL(href, filesRoot).pathname);
     const prefix = decodeURIComponent(root);
     return cleanPath(path.startsWith(prefix) ? path.slice(prefix.length) : path);
   }
 
-  private entries(xml: string): DavEntry[] {
+  private entries(xml: string, filesRoot: string): DavEntry[] {
     const tree = parseXml(xml);
     return all(tree, "response").map((response) => {
       const href = child(response, "href")?.text.trim() ?? "";
       const ok = all(response, "propstat").find((propstat) => /\s200\s/.test(` ${child(propstat, "status")?.text ?? ""} `)) ?? all(response, "propstat")[0];
       const prop = child(ok, "prop");
       const isDir = Boolean(child(child(prop, "resourcetype"), "collection"));
-      const path = this.relative(href);
+      const path = this.relative(href, filesRoot);
       const size = Number(child(prop, "getcontentlength")?.text || child(prop, "size")?.text || 0);
       return {
         path,
@@ -177,13 +193,14 @@ export class NextcloudDav {
   /** Inhalt eines Ordners (ohne den Ordner selbst) bzw. die Angaben einer Datei. */
   async list(path: string): Promise<{ self: DavEntry; children: DavEntry[] }> {
     const clean = cleanPath(path);
-    const response = await this.request("PROPFIND", `${this.filesRoot}${encodePath(clean)}${clean ? "/" : ""}`, {
+    const root = await this.filesRoot();
+    const response = await this.request("PROPFIND", `${root}${encodePath(clean)}${clean ? "/" : ""}`, {
       body: `<?xml version="1.0"?><d:propfind ${NS}>${PROPS}</d:propfind>`,
       headers: { depth: "1", "content-type": "application/xml; charset=utf-8" },
     });
     if (response.status === 404) throw new UserFacingError(`Nicht gefunden: ${clean || "/"}`);
     if (response.status !== 207) throw new Error(`Nextcloud antwortet mit ${response.status} auf PROPFIND.`);
-    const entries = this.entries(await response.text());
+    const entries = this.entries(await response.text(), root);
     const self = entries.find((entry) => entry.path === clean) ?? { path: clean, name: clean.split("/").pop() ?? "", isDir: true, size: 0, modified: null, contentType: null, permissions: "", fileId: null };
     return { self, children: entries.filter((entry) => entry.path !== clean) };
   }
@@ -191,25 +208,27 @@ export class NextcloudDav {
   /** Angaben zu genau einem Eintrag oder null. */
   async stat(path: string): Promise<DavEntry | null> {
     const clean = cleanPath(path);
-    const response = await this.request("PROPFIND", `${this.filesRoot}${encodePath(clean)}`, {
+    const root = await this.filesRoot();
+    const response = await this.request("PROPFIND", `${root}${encodePath(clean)}`, {
       body: `<?xml version="1.0"?><d:propfind ${NS}>${PROPS}</d:propfind>`,
       headers: { depth: "0", "content-type": "application/xml; charset=utf-8" },
     });
     if (response.status === 404) return null;
     if (response.status !== 207) throw new Error(`Nextcloud antwortet mit ${response.status} auf PROPFIND.`);
-    return this.entries(await response.text())[0] ?? null;
+    return this.entries(await response.text(), root)[0] ?? null;
   }
 
   /** Dateisuche nach Namen (WebDAV SEARCH, RFC 5323) unter einem Ordner. */
   async search(scope: string, query: string, limit: number): Promise<DavEntry[]> {
     const clean = cleanPath(scope);
+    const id = await this.userId();
     const like = `%${query.replace(/[%_\\]/g, (char) => `\\${char}`)}%`;
     const escapeXml = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     const body = `<?xml version="1.0" encoding="UTF-8"?>
 <d:searchrequest ${NS}>
   <d:basicsearch>
     <d:select>${PROPS}</d:select>
-    <d:from><d:scope><d:href>/files/${escapeXml(this.config.user)}/${escapeXml(clean)}</d:href><d:depth>infinity</d:depth></d:scope></d:from>
+    <d:from><d:scope><d:href>/files/${escapeXml(id)}/${escapeXml(clean)}</d:href><d:depth>infinity</d:depth></d:scope></d:from>
     <d:where><d:like><d:prop><d:displayname/></d:prop><d:literal>${escapeXml(like)}</d:literal></d:like></d:where>
     <d:orderby/>
     <d:limit><d:nresults>${limit}</d:nresults></d:limit>
@@ -220,12 +239,12 @@ export class NextcloudDav {
       headers: { "content-type": "text/xml; charset=utf-8" },
     });
     if (response.status !== 207) throw new Error(`Nextcloud antwortet mit ${response.status} auf SEARCH.`);
-    return this.entries(await response.text()).filter((entry) => entry.path !== clean);
+    return this.entries(await response.text(), await this.filesRoot()).filter((entry) => entry.path !== clean);
   }
 
   async read(path: string, maxBytes: number): Promise<{ bytes: Uint8Array; contentType: string | null; size: number }> {
     const clean = cleanPath(path);
-    const response = await this.request("GET", `${this.filesRoot}${encodePath(clean)}`);
+    const response = await this.request("GET", `${await this.filesRoot()}${encodePath(clean)}`);
     if (response.status === 404) throw new UserFacingError(`Nicht gefunden: ${clean}`);
     if (!response.ok) throw new Error(`Nextcloud antwortet mit ${response.status} auf GET.`);
     const size = Number(response.headers.get("content-length") ?? 0);
@@ -240,7 +259,7 @@ export class NextcloudDav {
 
   /** Legt einen Ordner an. true = neu, false = gab es schon. */
   async mkcol(path: string): Promise<boolean> {
-    const response = await this.request("MKCOL", `${this.filesRoot}${encodePath(cleanPath(path))}`);
+    const response = await this.request("MKCOL", `${await this.filesRoot()}${encodePath(cleanPath(path))}`);
     if (response.status === 201) return true;
     if (response.status === 405) return false;
     throw new UserFacingError(`Ordner ${path} lässt sich nicht anlegen (${response.status}).`);
@@ -248,7 +267,7 @@ export class NextcloudDav {
 
   /** Schreibt eine neue Datei. Überschreibt nie: Gibt es sie schon, liefert es false. */
   async create(path: string, body: Uint8Array, contentType: string): Promise<boolean> {
-    const response = await this.request("PUT", `${this.filesRoot}${encodePath(cleanPath(path))}`, {
+    const response = await this.request("PUT", `${await this.filesRoot()}${encodePath(cleanPath(path))}`, {
       body,
       headers: { "content-type": contentType, "if-none-match": "*" },
     });
@@ -263,7 +282,9 @@ export class NextcloudDav {
     if (!response.ok) throw new Error(`Nextcloud antwortet mit ${response.status} auf die Nutzerdaten.`);
     const json = (await response.json()) as { ocs?: { data?: { id?: string; groups?: string[]; "display-name"?: string; displayname?: string } } };
     const data = json.ocs?.data ?? {};
-    return { id: data.id ?? this.config.user, groups: data.groups ?? [], displayName: data["display-name"] ?? data.displayname ?? null };
+    const id = data.id ?? this.config.user;
+    userIds.set(this.cacheKey, id);
+    return { id, groups: data.groups ?? [], displayName: data["display-name"] ?? data.displayname ?? null };
   }
 
   async status(): Promise<{ installed: boolean; version: string | null; maintenance: boolean }> {
