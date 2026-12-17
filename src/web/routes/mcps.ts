@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { appendAuditTx } from "../../audit/audit.js";
 import { getUser, userLabel, type AnySql, type User } from "../../auth/users.js";
-import { CONNECTORS } from "../../connectors/registry.js";
+import { connectorFor } from "../../connectors/registry.js";
 import { LEVEL_LABELS } from "../../connectors/types.js";
 import {
   activationFor,
@@ -22,7 +22,16 @@ import {
   type McpScope,
   type McpTemplate,
 } from "../../mcp/mcps.js";
-import { actionKey, BLOCKER_LABELS, effectiveRights, scopeExpands, templateHasExecute } from "../../mcp/permissions.js";
+import { AREA_LEVELS, type AreaLevel } from "../../mcp/limits.js";
+import {
+  actionKey,
+  BLOCKER_LABELS,
+  effectiveRights,
+  loadScopeContext,
+  scopeExpands,
+  templateHasExecute,
+  type ScopeContext,
+} from "../../mcp/permissions.js";
 import { describeHours, effectiveRules, getRuleSettings } from "../../safety/rules.js";
 import { describeOverride, getAlarmRules, MCP_RULES, ruleForMcp, type AlarmOverrides } from "../../alarms/rules.js";
 import { listConnections, revokeGrant } from "../../oauth/oauth.js";
@@ -62,14 +71,31 @@ export async function noticeReviewersForMcp(
  * Einstellung weiter.
  */
 
-const ALL_ACTION_KEYS = Object.values(CONNECTORS).flatMap((connector) => connector.actions.map((action) => actionKey(connector.kind, action.id)));
-
 const templateSchema = z.enum(TEMPLATES as [McpTemplate, ...McpTemplate[]], "Unbekannte Vorlage.");
+/** Aktionen pro Quelle ("<sourceId>:<action>"); ob es Quelle und Aktion gibt, prüft checkScope. */
 const customActionsSchema = z
-  .array(z.string().refine((key) => ALL_ACTION_KEYS.includes(key), "Unbekannte Aktion."))
-  .max(500)
+  .array(z.string().regex(/^[0-9a-f-]{36}:[a-z0-9_.-]+$/i, "Unbekannte Aktion."))
+  .max(2000)
   .transform((keys) => [...new Set(keys)].sort());
 const sourceIdsSchema = z.array(z.uuid()).max(500).nullable();
+/** Stufe des MCP pro Bereich; leer = alles, was die Person darf. */
+const objectLevelsSchema = z
+  .record(z.uuid("Unbekannter Bereich."), z.enum(AREA_LEVELS as [AreaLevel, ...AreaLevel[]], "Unbekannte Stufe."))
+  .refine((value) => Object.keys(value).length <= 5000, "Zu viele Bereiche.");
+
+/** Gibt es die Quellen, Aktionen und Bereiche? Liefert sonst die Meldung. */
+function checkScope(scope: McpScope, context: ScopeContext): string | null {
+  const kinds = new Map(context.sources.map((source) => [source.id, source.kind]));
+  for (const key of scope.customActions) {
+    const [sourceId, actionId] = key.split(":") as [string, string];
+    const kind = kinds.get(sourceId);
+    if (!kind || !connectorFor(kind).actions.some((action) => action.id === actionId)) return "Unbekannte Aktion.";
+    if (key !== actionKey(sourceId, actionId)) return "Unbekannte Aktion.";
+  }
+  const objects = new Set(context.objects.map((object) => object.id));
+  if (Object.keys(scope.objectLevels).some((id) => !objects.has(id))) return "Unbekannter Bereich.";
+  return null;
+}
 
 const timeSchema = z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$|^24:00$/, "Uhrzeit als HH:MM.");
 export const workingHoursSchema = z
@@ -92,6 +118,7 @@ const createSchema = z.object({
   template: templateSchema.default("read_only"),
   customActions: customActionsSchema.default([]),
   sourceIds: sourceIdsSchema.default(null),
+  objectLevels: objectLevelsSchema.default({}),
 });
 
 const overrideSchema = z.union([
@@ -122,6 +149,7 @@ const patchSchema = z
     template: templateSchema.optional(),
     customActions: customActionsSchema.optional(),
     sourceIds: sourceIdsSchema.optional(),
+    objectLevels: objectLevelsSchema.optional(),
     rules: rulesSchema.optional(),
   })
   .refine(
@@ -129,8 +157,8 @@ const patchSchema = z
     "Keine Änderung angegeben.",
   );
 
-function scopeOf(mcp: Pick<Mcp, "template" | "customActions" | "sourceIds">): McpScope {
-  return { template: mcp.template, customActions: mcp.customActions, sourceIds: mcp.sourceIds };
+function scopeOf(mcp: Pick<Mcp, "template" | "customActions" | "sourceIds" | "objectLevels">): McpScope {
+  return { template: mcp.template, customActions: mcp.customActions, sourceIds: mcp.sourceIds, objectLevels: mcp.objectLevels };
 }
 
 function withUrl(request: FastifyRequest, deps: AppDeps, mcp: Mcp) {
@@ -153,7 +181,8 @@ export async function reenableMcp(
   reason: string | null,
   publicUrl?: string,
 ): Promise<"active" | "pending"> {
-  const activation = await activationFor(tx, actor, mcp.userId, { execute: templateHasExecute(mcp) });
+  const { sources } = await loadScopeContext(tx);
+  const activation = await activationFor(tx, actor, mcp.userId, { execute: templateHasExecute(mcp, sources) });
   await setMcpStatus(tx, mcp.id, activation);
   await appendAuditTx(tx as import("postgres").TransactionSql, {
     category: "admin",
@@ -220,8 +249,12 @@ export function registerMcpAdminRoutes(app: FastifyInstance, deps: AppDeps): voi
       template: parsed.data.template,
       customActions: parsed.data.template === "custom" ? parsed.data.customActions : [],
       sourceIds: parsed.data.sourceIds,
+      objectLevels: parsed.data.objectLevels,
     };
-    const execute = templateHasExecute(scope);
+    const context = await loadScopeContext(deps.sql);
+    const problem = checkScope(scope, context);
+    if (problem) return reply.code(400).send({ error: "invalid", message: problem });
+    const execute = templateHasExecute(scope, context.sources);
     const id = await deps.sql.begin(async (tx) => {
       const activation = await activationFor(tx, session.user, owner.id, { execute });
       const id = await createMcp(tx, { ...scope, userId: owner.id, name: parsed.data.name, createdBy: session.user.id, activation });
@@ -237,6 +270,7 @@ export function registerMcpAdminRoutes(app: FastifyInstance, deps: AppDeps): voi
           template: parsed.data.template,
           ...(scope.template === "custom" ? { customActions: scope.customActions } : {}),
           ...(scope.sourceIds ? { sourceIds: scope.sourceIds } : {}),
+          ...(Object.keys(scope.objectLevels).length ? { objectLevels: scope.objectLevels } : {}),
           ...(execute ? { execute: true } : {}),
           status: activation.status,
           userId: owner.id,
@@ -309,14 +343,23 @@ export function registerMcpAdminRoutes(app: FastifyInstance, deps: AppDeps): voi
           });
         }
       }
-      if (parsed.data.template !== undefined || parsed.data.customActions !== undefined || parsed.data.sourceIds !== undefined) {
+      if (
+        parsed.data.template !== undefined ||
+        parsed.data.customActions !== undefined ||
+        parsed.data.sourceIds !== undefined ||
+        parsed.data.objectLevels !== undefined
+      ) {
         const template = parsed.data.template ?? mcp.template;
         const next: McpScope = {
           template,
           customActions: template === "custom" ? (parsed.data.customActions ?? mcp.customActions) : [],
           sourceIds: parsed.data.sourceIds !== undefined ? parsed.data.sourceIds : mcp.sourceIds,
+          objectLevels: parsed.data.objectLevels ?? mcp.objectLevels,
         };
-        const { expands, addsExecute } = scopeExpands(scopeOf(mcp), next);
+        const context = await loadScopeContext(tx);
+        const problem = checkScope(next, context);
+        if (problem) throw new HttpError(400, problem);
+        const { expands, addsExecute } = scopeExpands(scopeOf(mcp), next, context);
         const details = { mcp: mcp.name, user: mcp.userLabel, from: scopeOf(mcp), to: next };
         if (!expands) {
           await applyScope(tx, mcp.id, next);

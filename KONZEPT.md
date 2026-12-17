@@ -1,6 +1,6 @@
 # data-town – Konzept
 
-Stand: 14.12.2026 · Status: Konzept vollständig, alle Grundsatzentscheidungen und die Einzelfragen zu M3, M4, M5, M6, M7 und zur MCP-Spezifikation 2026-07-28 bestätigt; Anonymisierung zurückgestellt
+Stand: 17.12.2026 · Status: Überarbeitung des Rechtemodells bestätigt und in M3a umgesetzt (siehe 8, „Überarbeitung“); sonst Konzept vollständig, alle Grundsatzentscheidungen und die Einzelfragen zu M3, M4, M5, M6, M7 und zur MCP-Spezifikation 2026-07-28 bestätigt; Anonymisierung zurückgestellt
 
 ## 1. Zweck und Abgrenzung
 
@@ -30,11 +30,11 @@ Mitarbeiter ──Login (Passwort + 2. Faktor)──▶ eigenes Konto in data-to
 | Begriff | Bedeutung |
 |---|---|
 | **Datenquelle** | angebundener Dienst, z.B. Mailserver, Nextcloud, GitHub |
-| **Objekt** | Teil einer Quelle: Postfach/Ordner, Nextcloud-Ordner, Repository, Tabelle |
+| **Objekt** oder **Bereich** | Teil einer Quelle: Postfach/Ordner, Nextcloud-Ordner, Repository, Tabelle. Pro Bereich legt der Admin fest, was dort möglich ist |
 | **Einstufung** | Schutzstufe eines Objekts (🟢 ⚪ 🟡 🔴) |
 | **Aktion** | etwas, das ein MCP tun kann, z.B. „Mail lesen“, „Entwurf speichern“ |
 | **MCP** | persönlicher Zugang eines Mitarbeiters für seinen KI-Client, mit eigenen Rechten |
-| **Schreibziel** | fester Ort, an den ein MCP schreiben darf (Entwürfe, KI-Ablage, Issues/PRs) |
+| **Schreibziel** | Ort, an den ein MCP schreiben darf (Entwürfe-Ordner, Nextcloud-Ordner mit ✏️, Repo) |
 | **Regel** | Sperr- oder Alarmregel aus dem Katalog, mit Aktionen bei Auslösung |
 
 ## 3. Rollen
@@ -113,7 +113,7 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
 - **Mail und Nextcloud** (bestätigt am 13.12.2026, streng wie bei GitHub):
   - 🔴: nicht erreichbar, Zugang ungültig, Zertifikat abgelaufen, Nextcloud-Konto ist Admin (mehr Rechte als vorgesehen).
   - Nextcloud prüft keine Schreibrechte (geändert am 16.12.2026): In eigenen Ordnern darf das Konto immer schreiben. „Nur lesen“ setzt data-town selbst durch, ohne ✏️ werden keine Schreibwerkzeuge angeboten.
-  - 🟡: Zertifikat läuft in weniger als 14 Tagen ab; Entwürfe-Ordner bzw. KI-Ablage fehlt oder ist nicht beschreibbar (nur bei ✏️); Papierkorb fehlt (nur bei ⚡); bei C fehlende oder ungültige App-Passwörter (mit Anzahl).
+  - 🟡: Zertifikat läuft in weniger als 14 Tagen ab; Entwürfe-Ordner fehlt oder ist nicht beschreibbar (nur bei ✏️); Papierkorb fehlt (nur bei ⚡); bei C fehlende oder ungültige App-Passwörter (mit Anzahl).
   - Bei Mail mit Master-User (A) lässt sich „mehr Rechte als vorgesehen“ nicht prüfen. Das steht als Hinweis im Zustand.
 
 ## 7. Einstufung
@@ -135,13 +135,14 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
   - Vorschläge stehen in der Einstufung mit „Übernehmen“. Entscheiden muss ein Admin.
   - Lockerer als der Elternordner geht, erzeugt aber eine Warnung.
   - Ein oberstes Objekt ohne eigene Stufe ist ⬜. Ausnahme: Ein persönliches Postfach bekommt beim Anlegen 🟡.
-- **Die Einstufung regelt nur das Lesen.** Für das Schreiben gelten die Schreibziele (siehe 8).
+- **Die Einstufung ist eine Sperre** (geändert am 17.12.2026): ⬜ und 🔴 sperren einen Bereich ganz, 🟢 ⚪ 🟡 geben ihn frei. Was im Bereich möglich ist, regeln Bereich, Person und MCP (siehe 8).
 - **Genau eine Stufe pro Objekt** (bestätigt am 13.12.2026). Es gibt keine weitere Stufe „vertraulich“ und keine Mehrfach-Klassen. Normale Firmendaten wie Verträge oder Belege sind ⚪, was die KI nie sehen darf, ist 🔴.
 - **Farben in der Oberfläche:** 🟢 Grün, ⚪ Grau, 🟡 Gelb, 🔴 Rot, ⬜ grau umrandet mit Hinweis. Rot bedeutet überall „für die KI unsichtbar“. Objekte mit 🔴 erscheinen sichtbar, aber ausgegraut.
+- **Nur auf der Seite „Einstufung“** (geändert am 17.12.2026): Stadtplan, Liste und Popups zeigen keine Einstufung mehr (keine Punkte, keine Spalte „Klassen“, kein Einstufen im Quellen-Popup). Eingestuft wird nur auf der Seite „Einstufung“. Der Hinweis „3 neu“ an Gebäuden bleibt. Ist ein Schalter wegen der Einstufung gesperrt, nennt der Tooltip den Grund.
 
 ## 8. Rechtemodell
 
-**Drei Ebenen, jede schränkt nur weiter ein:** global → Mitarbeiter → MCP.
+**Vier Ebenen, jede schränkt nur weiter ein** (seit 17.12.2026): Quelle → Bereich → Person → MCP, dazu die Einstufung als Sperre (siehe „Überarbeitung“).
 
 **Aktionen in drei Stufen:**
 - 👁 **Lesen:** ändert nichts.
@@ -151,24 +152,24 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
 | Quelle | 👁 Lesen | ✏️ Entwurf | ⚡ Ausführen (standardmäßig gesperrt) |
 |---|---|---|---|
 | Mail | Ordner auflisten, Mails suchen, Mail lesen, Anhang lesen | Entwurf speichern, markieren, verschieben | Löschen (in den Papierkorb); später Senden (braucht SMTP) |
-| Nextcloud | Ordner auflisten, Dateien suchen, Datei lesen | Datei in KI-Ablage schreiben | später: Überschreiben, Löschen, Freigabelink erstellen |
+| Nextcloud | Ordner auflisten, Dateien suchen, Datei lesen | Datei anlegen (in Ordnern mit ✏️) | später: Überschreiben, Löschen, Verschieben, Freigabelink erstellen |
 | GitHub | Repos auflisten, Code lesen, Issues/PRs lesen | Issue anlegen, kommentieren, Branch + Entwurfs-PR anlegen, auf Branches außer dem Standard-Branch pushen, Issues/PRs bearbeiten, schließen und wieder öffnen | PR mergen, auf den Standard-Branch pushen, Branch löschen, Kommentar löschen |
 
 **Mitarbeiter-Ebene: Rechte pro Person auf Objekte** (bestätigt am 13.12.2026, ⚡ ergänzt am 13.12.2026):
 - Pro Person und Objekt gibt es drei Schalter: 👁 Lesen, ✏️ Schreiben und ⚡ Ausführen.
 - **Standardmäßig gesperrt:** Neue Personen und neue Objekte haben keinen Zugriff, bis ein Admin ihn gibt.
 - Jede Stufe setzt die vorige voraus: Ohne Lesen kein Schreiben, ohne Schreiben kein Ausführen. Wer eine höhere Stufe einschaltet, schaltet die niedrigeren mit ein. Wer eine niedrigere ausschaltet, schaltet die höheren mit aus.
-- Vergeben lässt sich nur, was die Quelle hergibt: Lesen nur bei freigegebener Einstufung (🟢 ⚪ 🟡), Schreiben nur bei einem Schreibziel, Ausführen nur, wenn die Quelle es erlaubt.
+- Vergeben lässt sich nur, was der Bereich hergibt: Lesen nur bei freigegebener Einstufung (🟢 ⚪ 🟡), keine Stufe über der Grenze des Bereichs, Schreiben nur bei einem Schreibziel.
 - Jede Änderung wirkt sofort auf alle MCPs der Person und steht einzeln im Log.
 - **Eigene Rechte:** Einschränken darf jeder Admin selbst. Erweitern tut ein anderer Admin. Gibt es keinen, ist das Recht sichtbar markiert und geloggt.
 
 **Wann eine Aktion erlaubt ist:**
-- Eine Aktion ist nur erlaubt, wenn sie **auf allen drei Ebenen** erlaubt ist **und** das Objekt freigegeben ist.
+- Eine Aktion ist nur erlaubt, wenn sie **auf allen Ebenen** erlaubt ist **und** das Objekt freigegeben ist (siehe „Überarbeitung“).
 - Nicht erlaubte Aktionen werden der KI **gar nicht angeboten**.
 
 **Schreibziele:** Geschrieben wird nur an feste Orte:
 - Mail: Entwürfe-Ordner des Postfachs (neue Inhalte). Markieren, Verschieben und Löschen wirken auf Mails in Ordnern mit ✏️ bzw. ⚡.
-- Nextcloud: Ordner „KI-Ablage“, darin ein Unterordner pro Person
+- Nextcloud: jeder Ordner mit ✏️, nur neue Dateien (seit 17.12.2026, vorher nur die KI-Ablage)
 - GitHub: das Repo selbst, wenn es freigegeben (🟢 ⚪ 🟡), nicht verschwunden und nicht archiviert ist. Pull Requests nur, wenn der Standard-Branch geschützt ist.
 
 **✏️ und ⚡ bei GitHub** (bestätigt am 13.12.2026):
@@ -209,28 +210,28 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
 - **Nextcloud:**
   - **Zugang:** ein Nextcloud-Konto mit App-Passwort, über WebDAV. Anmelden geht mit Nutzer-ID oder E-Mail.
   - **Objekte** (geändert am 16.12.2026): alle Ordner, die das Konto sieht, also eigene und mit ihm geteilte (auch Gruppenordner), mit Unterordnern als Baum, bis 3 Ebenen tief. Sie kommen als ⬜ und sind gesperrt, bis ein Admin sie einstuft. Die Feinsteuerung liegt damit in data-town, nicht in den Freigaben der Nextcloud.
-  - **KI-Ablage:** ein Ordner „KI-Ablage“ im Bereich des Kontos, den data-town bei Bedarf anlegt. Geschrieben wird nach „KI-Ablage/‹Person›/“, nie überschreibend: Bei gleichem Namen bekommt die Datei „(2)“. Wer die Dateien sieht, regelt der Nextcloud-Admin über Freigaben. In data-town ist die KI-Ablage ein eigenes Objekt; ✏️ darauf erlaubt das Schreiben.
-  - **Aktionen:** 👁 Ordner auflisten, Dateien suchen, Datei lesen. ✏️ Datei in KI-Ablage schreiben. ⚡ (Überschreiben, Löschen, Freigabelink) kommt nicht in M4, die Quelle geht höchstens bis „Lesen + Entwürfe“.
+  - **Schreiben** (geändert am 17.12.2026): ✏️ legt eine neue Datei in einem Ordner mit ✏️ an, nie überschreibend: Bei gleichem Namen bekommt die Datei „(2)“. Der Ordner muss in der Nextcloud Anlegen erlauben, sonst ist ✏️ dort „nicht möglich“. Eine frühere KI-Ablage ist ein normaler Ordner, data-town legt sie nicht mehr an.
+  - **Aktionen:** 👁 Ordner auflisten, Dateien suchen, Datei lesen. ✏️ Datei anlegen. ⚡ (Überschreiben, Löschen, Verschieben, Freigabelink) kommt später, die Quelle geht höchstens bis „Lesen + Entwürfe“.
 
 **MCP-Ebene** (bestätigt am 13.12.2026):
 - Ein MCP darf weniger als die Person, nie mehr. Er schränkt auf zwei Arten ein:
   - **Vorlage (wie):** welche Aktionen er nutzt. Hat die Person ✏️ auf einem Repo, ihr MCP aber „Nur lesen“, schreibt er dort nicht.
   - **Quellen (wo):** Standard ist „alle Quellen der Person“, wahlweise nur bestimmte Quellen.
-- Einzelne Objekte werden pro MCP **nicht** ausgewählt, das bleibt bei den Schaltern der Person. Kann bei Bedarf nachgerüstet werden.
+  - **Bereiche (wo genau, seit 17.12.2026):** Standard ist „alles, was die Person darf“, wahlweise ein Baum mit 👁 ✏️ ⚡ pro Bereich, höchstens bis zum Recht der Person.
 - **Vorlagen:**
   - **Nur lesen:** 👁 ohne „Anhang lesen“
   - **Lesen + Entwürfe:** 👁 + ✏️
   - **Lesen + Entwürfe + Ausführen:** 👁 + ✏️ + ⚡
-  - **Benutzerdefiniert:** Häkchen pro Aktion aus dem Katalog, gruppiert nach Quelle und Stufe
+  - **Benutzerdefiniert:** Häkchen pro Aktion aus dem Katalog, pro Quelle (nicht pro Quellen-Typ) und nach Stufe gruppiert
 - **Ändern:**
   - Einschränken darf jeder Admin sofort.
   - Wer den eigenen MCP erweitert, braucht eine zweite Person, wie bei der Freigabe (siehe 3). Bis dahin gilt die bisherige Vorlage weiter.
   - Ein MCP mit ⚡ braucht immer die Freigabe durch eine zweite Person, auch wenn ein Admin ihn für jemand anderen anlegt.
   - Änderungen wirken beim nächsten Aufruf.
-- **Nur anbieten, was geht:** Ein Werkzeug zum Schreiben bekommt die KI nur, wenn alle drei Ebenen es erlauben und die Person auf mindestens einem Objekt ✏️ hat, bei ⚡ entsprechend ⚡. Bei jedem Aufruf wird das Objekt zusätzlich einzeln geprüft.
+- **Nur anbieten, was geht:** Ein Werkzeug bekommt die KI nur, wenn seine Aktion auf mindestens einem Bereich auf allen Ebenen erlaubt ist. Bei jedem Aufruf wird die Aktion auf dem Objekt zusätzlich einzeln geprüft.
 - **Ansicht „effektive Rechte“:**
   - Knopf „Rechte ansehen“ in jeder MCP-Zeile des Personen-Popups.
-  - Zeigt pro Objekt 👁 ✏️ ⚡. Bei jedem gesperrten Feld steht die Ebene, die sperrt: Einstufung, Quelle, Person, Vorlage, Not-Aus.
+  - Zeigt pro Objekt 👁 ✏️ ⚡. Bei jedem gesperrten Feld steht die Ebene, die sperrt: Not-Aus, Einstufung, Quelle, Bereich, Person, Vorlage, MCP-Quellen, MCP-Bereiche.
   - Darunter die Werkzeuge, genau so, wie die KI sie sieht.
   - Gerechnet wird mit derselben Funktion wie am MCP-Endpunkt, damit Anzeige und Wirklichkeit nie auseinanderlaufen.
   - Sichtbar für Admins und Prüfer, für Mitarbeiter bei den eigenen MCPs.
@@ -252,7 +253,37 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
 **Zwei getrennte Hebel** (bestätigt am 13.12.2026):
 - **Was:** pro Person und Objekt die Schalter 👁, ✏️ und ⚡ (Mitarbeiter-Ebene).
 - **Wie:** welche Aktionen innerhalb von 👁, ✏️ und ⚡ erlaubt sind, regelt die Vorlage des MCP, z.B. „Nur lesen“ ohne „Anhang lesen“.
-- Eine Auswahl einzelner Aktionen pro Objekt gibt es nicht. Bereiche sind immer echte Objekte der Quelle (Ordner, Postfächer, Repos), nie Aktionen wie „Anhänge“.
+- Einzelne Aktionen pro Bereich gibt es nur auf Admin-Ebene (seit 17.12.2026, siehe „Überarbeitung“). Bereiche sind immer echte Objekte der Quelle (Ordner, Postfächer, Repos), nie Aktionen wie „Anhänge“.
+
+**Überarbeitung** (bestätigt am 17.12.2026, umgesetzt in M3a; die Punkte oben sind angepasst):
+- **Ziel:** Eine Quelle besteht aus Bereichen (Ordner, Repos, Tabellen; bei einer API ohne Objekte genau ein Bereich „ganze Quelle“). Jeder Connector nennt seine Aktionen. Der Admin legt pro Bereich fest, welche davon möglich sind (lesen, Entwürfe, schreiben, weitere je nach API). Pro Person wird das weiter eingegrenzt, pro MCP noch einmal. Keine Ebene erweitert die darüber. Festgelegt wird das direkt im Quellen-Popup.
+- **Einstufung bleibt Sperre** (bestätigt am 17.12.2026): ⬜ und 🔴 sperren einen Bereich für die KI, egal welche Rechte darauf vergeben sind. 🟢 ⚪ 🟡 geben ihn frei. Die Einstufung steht neben den Rechten pro Bereich, nicht an ihrer Stelle.
+- **Einstellung der Quelle bleibt oberste Grenze** (bestätigt am 17.12.2026): „Nur lesen“, „Lesen + Entwürfe“ oder „Lesen + Entwürfe + Ausführen“ gilt weiter pro Quelle, mit den Rechten der GitHub App, der Gesundheitsprüfung und der Freigabe von ⚡ durch eine zweite Person. Darunter grenzt der Admin pro Bereich weiter ein. Bereiche erben die Einstellung der Quelle bzw. ihres Elternbereichs, bis der Admin sie enger setzt. Kette: Quelle → Bereich → Person → MCP, dazu die Einstufung als Sperre.
+- **Personen bekommen standardmäßig nichts** (bestätigt am 17.12.2026, wie bisher): Neue Personen und neue Bereiche haben keinen Zugriff, bis ein Admin ihn gibt. Vergeben lässt sich nur, was der Bereich erlaubt, alles darüber ist „nicht möglich“. Rechte vererben sich nach unten.
+- **Nextcloud: jeder Ordner mit ✏️ ist Schreibziel** (bestätigt am 17.12.2026):
+  - ✏️ legt eine neue Datei in diesem Ordner an, nie überschreibend: Bei gleichem Namen bekommt die Datei „(2)“.
+  - ⚡ Überschreiben, Löschen (in den Papierkorb der Nextcloud) und Verschieben, standardmäßig gesperrt und mit zweiter Person wie bei GitHub. Kommt in einem späteren Schritt.
+  - Die KI-Ablage ist kein Sonderobjekt mehr, sondern ein normaler Ordner. Den Unterordner pro Person gibt es nicht mehr.
+  - In der Nextcloud erscheint das Konto von Data Town. Für wen geschrieben wurde, steht im Log (Ordner, Dateiname, Person, MCP), ohne Inhalt.
+  - Mail bleibt wie bisher: Entwürfe nur im Entwürfe-Ordner des Postfachs, Markieren und Verschieben in Ordnern mit ✏️.
+- **MCP grenzt auch pro Bereich ein** (bestätigt am 17.12.2026):
+  - Zusätzlich zu Quellen und Aktionen hat ein MCP eine Auswahl der Bereiche, mit demselben Baum und denselben Schaltern 👁 ✏️ ⚡ wie die Person. Standard: alles, was die Person darf.
+  - Die Häkchen für Aktionen („Benutzerdefiniert“) gelten pro Quelle, nicht mehr pro Quellen-Typ.
+  - Einschränken geht sofort, Erweitern des eigenen MCP braucht wie bisher eine zweite Person.
+  - Bearbeitet wird im Editor des MCP (Personen-Popup, Reiter „MCPs“).
+- **Einzelne Aktionen pro Bereich nur auf Admin-Ebene** (bestätigt am 17.12.2026):
+  - Im Quellen-Popup lässt sich die Zeile eines Bereichs aufklappen. Darunter stehen alle Aktionen des Connectors, gruppiert nach 👁 ✏️ ⚡, jede einzeln abschaltbar. Standard: alle Aktionen der Stufe. Die Auswahl vererbt sich nach unten.
+  - Eine Quelle ohne Objekte (z.B. eine Buchhaltungs-API) hat genau einen Bereich „ganze Quelle“ mit ihren Aktionen.
+  - Personen bekommen pro Bereich nur 👁 ✏️ ⚡. Einzelne Aktionen pro Person lassen sich später nachrüsten.
+  - MCPs: einzelne Aktionen pro Quelle und 👁 ✏️ ⚡ pro Bereich (siehe oben).
+  - Die Regel „Eine Auswahl einzelner Aktionen pro Objekt gibt es nicht“ (oben, „Zwei getrennte Hebel“) gilt damit nur noch für Personen und MCPs.
+- **Eine Aktion ist erlaubt,** wenn der Bereich nicht gesperrt ist (Einstufung), die Quelle die Stufe hergibt, der Admin sie im Bereich erlaubt, die Person die Stufe hat, der MCP die Aktion in der Quelle und die Stufe im Bereich hat und kein Not-Aus greift.
+- **Umsetzung** (M3a, 17.12.2026):
+  - Die Grenze eines Bereichs erbt vom nächsten Elternbereich mit eigener Grenze, sonst von der Quelle. Sie liegt nie über der Einstellung der Quelle. Eine eigene Grenze ersetzt die geerbte samt abgeschalteten Aktionen. Zurück-Pfeil: wieder erben.
+  - Ohne gewählte Person zeigt das Quellen-Popup Admins und Prüfern die Grenzen der Bereiche, Admins können sie ändern.
+  - Wird die Grenze enger als ein vergebenes Recht, bleibt das Recht gespeichert, wirkt aber nur bis zur Grenze. Wird sie wieder weiter, wirkt es wieder.
+  - Ein Bereich mit „nichts“ ist für die KI und für Mitarbeiter unsichtbar, wie 🔴.
+  - **Noch offen:** der Bereich „ganze Quelle“ für Quellen ohne Objekte. Er kommt mit dem ersten solchen Connector, bisher haben alle Quellen Objekte.
 
 ## 9. Regeln und Workflows
 

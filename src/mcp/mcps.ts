@@ -1,5 +1,6 @@
 import { ALARM_RULE_LABELS, type AlarmOverrides, type AlarmRuleId } from "../alarms/rules.js";
 import type { AnySql, Role, User } from "../auth/users.js";
+import type { AreaLevel } from "./limits.js";
 
 /**
  * MCPs: persönliche Zugänge eines Mitarbeiters für seinen KI-Client, Adresse /mcp/<id>.
@@ -20,12 +21,26 @@ export const TEMPLATE_LABELS: Record<McpTemplate, string> = {
   custom: "Benutzerdefiniert",
 };
 
-/** Wie ein MCP einschränkt: Vorlage (welche Aktionen) und Quellen (null = alle Quellen der Person). */
+/**
+ * Wie ein MCP einschränkt: Vorlage (welche Aktionen), Quellen (null = alle Quellen der Person) und Bereiche
+ * (Stufe pro Objekt, gilt nach unten; leer = alles, was die Person darf).
+ */
 export interface McpScope {
   template: McpTemplate;
-  /** Nur bei „Benutzerdefiniert“: Aktionen als "<kind>:<action>". */
+  /** Nur bei „Benutzerdefiniert“: Aktionen pro Quelle als "<sourceId>:<action>". */
   customActions: string[];
   sourceIds: string[] | null;
+  objectLevels: Record<string, AreaLevel>;
+}
+
+/** Älteren wartenden Änderungen fehlt objectLevels. */
+export function normalizeScope(scope: Partial<McpScope> & Pick<McpScope, "template">): McpScope {
+  return {
+    template: scope.template,
+    customActions: scope.customActions ?? [],
+    sourceIds: scope.sourceIds ?? null,
+    objectLevels: scope.objectLevels ?? {},
+  };
 }
 
 /** Arbeitszeit eines MCP, zusätzlich zur globalen: Wochentage (1 = Montag) und Uhrzeit. */
@@ -75,6 +90,7 @@ interface McpRow {
   template: McpTemplate;
   custom_actions: string[];
   source_ids: string[] | null;
+  object_levels: Record<string, AreaLevel> | null;
   status: McpStatus;
   created_at: Date;
   created_by: string | null;
@@ -104,10 +120,11 @@ function toMcp(row: McpRow): Mcp {
     template: row.template,
     customActions: row.custom_actions,
     sourceIds: row.source_ids,
+    objectLevels: row.object_levels ?? {},
     status: row.status,
     createdAt: row.created_at.toISOString(),
     createdBy: row.created_by,
-    pendingChange: row.pending_change,
+    pendingChange: row.pending_change ? normalizeScope(row.pending_change) : null,
     pendingChangeBy: row.pending_change_by,
     pendingChangeByLabel: row.pending_change_by_label,
     maxRecords: row.max_records,
@@ -128,7 +145,7 @@ function toMcp(row: McpRow): Mcp {
 
 const MCP_SELECT = (sql: AnySql) => sql`
   select m.id, m.user_id, coalesce(u.display_name, u.email) as user_label, u.email as user_email, m.name, m.template,
-    m.custom_actions, m.source_ids::text[] as source_ids, m.status, m.created_at, m.created_by, m.pending_change,
+    m.custom_actions, m.source_ids::text[] as source_ids, m.object_levels, m.status, m.created_at, m.created_by, m.pending_change,
     m.pending_change_by, (select coalesce(p.display_name, p.email) from users p where p.id = m.pending_change_by)
       as pending_change_by_label,
     m.max_records, m.max_writes_per_hour, m.working_hours, m.approved_at, coalesce(a.display_name, a.email) as approved_by_label,
@@ -200,9 +217,10 @@ export async function createMcp(
 ): Promise<string> {
   const active = input.activation.status === "active" ? input.activation : null;
   const [row] = await tx<{ id: string }[]>`
-    insert into mcps (user_id, name, template, custom_actions, source_ids, status, created_by, approved_by, approved_at,
-      approved_without_second_person)
+    insert into mcps (user_id, name, template, custom_actions, source_ids, object_levels, status, created_by, approved_by,
+      approved_at, approved_without_second_person)
     values (${input.userId}, ${input.name}, ${input.template}, ${input.customActions}::text[], ${input.sourceIds}::uuid[],
+      ${tx.json(input.objectLevels as unknown as import("postgres").JSONValue)},
       ${input.activation.status}, ${input.createdBy},
       ${active?.approvedBy ?? null}, ${active ? new Date() : null}, ${active?.withoutSecondPerson ?? false})
     returning id`;
@@ -228,11 +246,12 @@ export async function setMcpStatus(tx: AnySql, id: string, activation: Activatio
 export const MCP_ADMIN_ROLES: readonly Role[] = ["admin"];
 export const MCP_READ_ROLES: readonly Role[] = ["admin", "pruefer"];
 
-/** Setzt Vorlage und Quellen sofort und verwirft eine wartende Änderung. */
+/** Setzt Vorlage, Quellen und Bereiche sofort und verwirft eine wartende Änderung. */
 export async function applyScope(tx: AnySql, id: string, scope: McpScope): Promise<void> {
   await tx`
     update mcps set template = ${scope.template}, custom_actions = ${scope.customActions}::text[],
-      source_ids = ${scope.sourceIds}::uuid[], pending_change = null, pending_change_by = null, pending_change_at = null
+      source_ids = ${scope.sourceIds}::uuid[], object_levels = ${tx.json(scope.objectLevels as unknown as import("postgres").JSONValue)},
+      pending_change = null, pending_change_by = null, pending_change_at = null
     where id = ${id}`;
 }
 

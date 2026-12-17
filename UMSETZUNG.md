@@ -1,6 +1,6 @@
 # data-town – Umsetzung in Meilensteinen
 
-Stand: 13.12.2026 · Grundlage: [KONZEPT.md](KONZEPT.md)
+Stand: 17.12.2026 · Grundlage: [KONZEPT.md](KONZEPT.md)
 
 **Leitlinie:** so früh wie möglich ein echter Durchstich. Ein KI-Client liest über einen MCP echte Daten, und das wird geloggt. Danach wird in die Breite gebaut. Jeder Meilenstein endet mit etwas Testbarem.
 
@@ -421,6 +421,46 @@ Anlass: Die MCP-Spezifikation 2026-07-28 macht das Protokoll zustandslos (kein `
 - `iss` und CIMD brauchen einen festen Aussteller: Auf jeder Instanz `PUBLIC_URL` setzen (auf Coolify prüfen).
 
 **Testbar, wenn:** Claude und ChatGPT sich per CIMD verbinden, Daten lesen und das Betriebslog ihre Protokollversion zeigt. Ein Test-Client mit 2026-07-28 und einer mit 2025-11-25 bekommen dieselben Werkzeuge und Sperren.
+
+## M3a – Rechte pro Bereich (L)
+
+**Stand 17.12.2026: umgesetzt, noch nicht veröffentlicht** (KONZEPT.md, Abschnitt 8, „Überarbeitung“).
+
+- Umgesetzt:
+  - Migration 0012: Tabelle `area_limits` (Stufe und abgeschaltete Aktionen pro Bereich), `mcps.object_levels`, Aktions-Häkchen pro Quelle (bisherige pro Typ auf jede Quelle des Typs übertragen, „ablage.write“ wird „files.create“), KI-Ablage wird normaler Ordner mit derselben Kennung wie beim Abgleich.
+  - Berechnung in `src/mcp/limits.ts` und `src/mcp/permissions.ts`: neue Ebenen „Bereich“ und „MCP-Bereiche“, Werkzeuge pro Aktion, Prüfung jeder Aktion auf dem Objekt beim Aufruf (Grund im Log: „Aktion nicht freigegeben“).
+  - `PUT /api/admin/areas/:id` (nur Admin), Log „Grenze des Bereichs geändert“; Bereichsauswahl des MCP in Anlegen und Ändern, Erweitern des eigenen MCP mit zweiter Person.
+  - Quellen-Popup ohne Person: Schalter pro Bereich, Zurück-Pfeil, aufklappbare Aktionen. MCP-Editor: „Bereiche“ mit Baum, Aktionen pro Quelle.
+  - Nextcloud: Werkzeug „Datei anlegen“ mit Ordner, in jedem Ordner mit ✏️, nie überschreibend; KI-Ablage und ihre Prüfung entfallen.
+  - Tests: `test/m3a-areas.test.ts` (8, GitHub über echtes HTTP mit MCP-Client), Nextcloud-Tests umgestellt, Datenumstellung der Migration in `test/migrate.test.ts`; 193 Tests grün.
+  - Durchlauf im Browser mit Demo-Daten als Admin: Bereich abschalten, Aktion abschalten, zurücksetzen, Protokoll, MCP-Bereiche, „Rechte ansehen“.
+- Offen: Bereich „ganze Quelle“ (erst mit einem Connector ohne Objekte), Durchlauf als Prüferin und Mitarbeiter, Release. Vorab erledigt: Die Einstufung ist aus Stadtplan, Liste und Popups entfernt und steht nur noch auf der Seite „Einstufung“ (KONZEPT.md, Abschnitt 7).
+
+Anlass: Der Admin soll pro Ordner, Repo oder Tabelle festlegen, was möglich ist, und das direkt im Quellen-Popup. Person und MCP grenzen weiter ein. Bisher gab es dafür nur die Einstellung pro Quelle und die Einstufung, die nur das Lesen regelt.
+
+- **1 Datenmodell** (Migration 0012):
+  - pro Bereich die Obergrenze des Admins: Stufe 👁 ✏️ ⚡, abgeschaltete Aktionen und „erbt vom Elternbereich bzw. von der Quelle“,
+  - Quellen ohne Objekte bekommen einen Bereich „ganze Quelle“,
+  - bestehende Bereiche erben anfangs die Einstellung der Quelle, nach dem Update ändert sich also nichts,
+  - pro MCP eine Auswahl der Bereiche (Standard: alles, was die Person darf). Die Aktions-Häkchen gelten pro Quelle statt pro Quellen-Typ; bisherige Häkchen werden auf jede Quelle des Typs übertragen.
+- **2 Berechnung** `src/mcp/permissions.ts`:
+  - neue Ebenen „Bereich“ (Admin) und „MCP-Bereiche“, beide auch als Grund, wenn sie sperren,
+  - Werkzeuge werden pro Aktion angeboten: nur, wenn sie auf mindestens einem Bereich auf allen Ebenen erlaubt ist,
+  - bei jedem Aufruf wird die Aktion auf dem Objekt einzeln geprüft,
+  - Tests über echtes HTTP mit dem MCP-Client: Bereich nur lesend, einzelne Aktion abgeschaltet, Person unter der Grenze, MCP auf einen Bereich eingegrenzt, Einstufung sperrt trotz Rechten.
+- **3 Schnittstellen und Log:** Obergrenze pro Bereich setzen und auf „erben“ zurücksetzen, Bereichsauswahl des MCP. Jede Änderung einzeln im Log. Erweitern des eigenen MCP braucht wie bisher eine zweite Person, ⚡ auf einem Bereich nur, wenn die Quelle es hergibt.
+- **4 Quellen-Popup:**
+  - ohne gewählte Person: pro Bereich die Schalter 👁 ✏️ ⚡ mit Zurück-Pfeil zum Erben, die Zeile aufklappbar mit allen Aktionen, gruppiert nach Stufe,
+  - mit gewählter Person: ihre Schalter, alles über der Grenze des Bereichs „nicht möglich“ mit Grund.
+- **5 MCP-Editor und „Rechte ansehen“:** Auswahl der Bereiche als Baum mit 👁 ✏️ ⚡, Aktionen pro Quelle, die Ansicht nennt die neuen Ebenen.
+- **6 Nextcloud:**
+  - ✏️ schreibt eine neue Datei in jeden Ordner mit ✏️, nie überschreibend („(2)“), im Log mit Ordner, Dateiname, Person und MCP,
+  - die KI-Ablage wird ein normaler Ordner ohne Unterordner pro Person, bestehende Rechte darauf bleiben,
+  - die Prüfung „KI-Ablage fehlt“ entfällt,
+  - ⚡ (Überschreiben, Löschen in den Papierkorb, Verschieben) folgt später.
+- **7 Abschluss:** KONZEPT.md nachziehen (alte Regeln in Abschnitt 8 ersetzen, Schreibziele, Begriffe), Durchlauf im Browser mit Demo-Daten als Admin, Prüferin und Mitarbeiter, Release.
+
+**Testbar, wenn:** ein Admin im Quellen-Popup einen Ordner auf „nur lesen“ stellt und eine einzelne Aktion abschaltet, eine Person darauf nicht mehr bekommen kann, ein MCP auf einen Bereich eingegrenzt nur diesen sieht und die KI bei Nextcloud eine neue Datei in einen freigegebenen Ordner schreibt, aber nichts überschreibt.
 
 ## Nach v1
 

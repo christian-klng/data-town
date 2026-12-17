@@ -1,12 +1,13 @@
 import type { FastifyInstance } from "fastify";
 import { ROLE_LABELS, userLabel } from "../../auth/users.js";
 import { appPermissionsUrl } from "../../connectors/github/setup.js";
-import { CONNECTORS, connectorFor } from "../../connectors/registry.js";
+import { connectorFor } from "../../connectors/registry.js";
 import { RELEASABLE } from "../../connectors/types.js";
 import { listAccounts } from "../../access/accounts.js";
 import { expandGrants, listGrants, objectCapabilities } from "../../mcp/grants.js";
 import { listMcps, TEMPLATE_LABELS } from "../../mcp/mcps.js";
 import { countOpenTasks } from "../../alarms/tasks.js";
+import { areaCapabilities, loadAreaLimits } from "../../mcp/limits.js";
 import { actionKey } from "../../mcp/permissions.js";
 import { activeStops } from "../../safety/emergency.js";
 import { listConnections } from "../../oauth/oauth.js";
@@ -49,13 +50,14 @@ export function registerCityRoutes(app: FastifyInstance, deps: AppDeps): void {
     }
     const base = baseUrl(request, deps);
 
-    const [sources, ownGrants, mcps, connections, stops, accounts] = await Promise.all([
+    const [sources, ownGrants, mcps, connections, stops, accounts, limits] = await Promise.all([
       listSources(deps.sql),
       listGrants(deps.sql, full ? {} : { userId: viewer.id }),
       listMcps(deps.sql, full ? {} : { userId: viewer.id }),
       listConnections(deps.sql, full ? {} : { userId: viewer.id }),
       activeStops(deps.sql),
       listAccounts(deps.sql, full ? { includeRemoved: true } : { userId: viewer.id, includeRemoved: true }),
+      loadAreaLimits(deps.sql),
     ]);
     // Objekte aller Quellen einmal laden; geerbte Rechte gelten wie eigene (Recht auf einen Ordner gilt darunter).
     const objectsBySource = new Map(
@@ -105,8 +107,12 @@ export function registerCityRoutes(app: FastifyInstance, deps: AppDeps): void {
 
     const sourceViews = [];
     for (const source of sources) {
+      const areaOf = (id: string) => limits.get(id) ?? { level: source.accessLevel, disabledActions: [], own: false, inheritedFrom: "source" as const, configured: null };
       const objects = (objectsBySource.get(source.id) ?? [])
-        .filter((object) => full || (ownGranted.has(object.id) && RELEASABLE.includes(object.classification) && !object.missingSince))
+        .filter(
+          (object) =>
+            full || (ownGranted.has(object.id) && RELEASABLE.includes(object.classification) && !object.missingSince && areaOf(object.id).level !== null),
+        )
         .map((object) => ({
           id: object.id,
           name: object.name,
@@ -121,7 +127,14 @@ export function registerCityRoutes(app: FastifyInstance, deps: AppDeps): void {
           suggestion: full ? object.suggestion : null,
           looserThanParent: object.looserThanParent,
           missing: object.missingSince !== null,
-          ...objectCapabilities(object, source),
+          ...objectCapabilities(object, source, areaOf(object.id)),
+          // Admin-Ebene: Grenze des Bereichs und was sich dort einstellen lässt.
+          area: full
+            ? {
+                ...areaOf(object.id),
+                ...areaCapabilities(object, source),
+              }
+            : null,
         }));
       const sourceAccounts = accounts
         .filter((account) => account.sourceId === source.id)
@@ -145,6 +158,8 @@ export function registerCityRoutes(app: FastifyInstance, deps: AppDeps): void {
         health: source.healthStatus,
         accessLevel: source.accessLevel,
         maxAccessLevel: connectorFor(source.kind).maxAccessLevel ?? "execute",
+        // Aktionskatalog des Connectors, für die Aktionen pro Bereich.
+        actions: connectorFor(source.kind).actions.map((action) => ({ id: action.id, label: action.label, level: action.level })),
         mode: source.kind === "imap" ? ((source.config as { mode?: string }).mode ?? "master") : null,
         accounts: connectorFor(source.kind).verifyAccount ? sourceAccounts : null,
         stop: stopView(stops.find((stop) => stop.scope === "source" && stop.sourceId === source.id)),
@@ -205,11 +220,12 @@ export function registerCityRoutes(app: FastifyInstance, deps: AppDeps): void {
       residents,
       grants,
       templates: TEMPLATE_LABELS,
-      // Aktionskatalog für die Vorlage „Benutzerdefiniert“.
-      catalog: Object.values(CONNECTORS).map((connector) => ({
-        kind: connector.kind,
-        label: connector.label,
-        actions: connector.actions.map((action) => ({ key: actionKey(connector.kind, action.id), label: action.label, level: action.level })),
+      // Aktionskatalog für die Vorlage „Benutzerdefiniert“, pro Quelle.
+      catalog: sources.map((source) => ({
+        sourceId: source.id,
+        kind: source.kind,
+        label: source.name,
+        actions: connectorFor(source.kind).actions.map((action) => ({ key: actionKey(source.id, action.id), label: action.label, level: action.level })),
       })),
       emergency: { global: stopView(stops.find((stop) => stop.scope === "global")) },
       // Zähler in der Navigation „Aufgaben“ (Admins und Prüfer).

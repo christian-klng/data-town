@@ -24,23 +24,6 @@ export function ClassDot({ value, large }: { value: Classification; large?: bool
   );
 }
 
-/** Punkte der Stufen, die in einer Quelle vorkommen, in fester Reihenfolge. */
-export function ClassDots({ objects, large }: { objects: CityObject[]; large?: boolean }) {
-  const present = CLASSIFICATIONS.filter((value) => objects.some((object) => !object.missing && object.classification === value));
-  if (present.length === 0) return <span style={{ color: "var(--dt-faint)" }}>–</span>;
-  return (
-    <span style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
-      {present.map((value) => (
-        <Tooltip key={value} label={CLASSIFICATION_LABELS[value]} withArrow openDelay={300}>
-          <span style={{ display: "inline-flex" }}>
-            <ClassDot value={value} large={large} />
-          </span>
-        </Tooltip>
-      ))}
-    </span>
-  );
-}
-
 /**
  * Einstufungspunkt, den ein Admin anklicken kann, um die Stufe zu ändern.
  * Unterobjekte (Ordner) können zurück auf „geerbt“; eine geerbte Stufe zeigt der Punkt mit gestricheltem Ring.

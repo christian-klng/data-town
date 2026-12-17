@@ -40,6 +40,7 @@ export const ACTION_LABELS: Record<string, string> = {
   "source.access_discarded": "Anfrage ⚡ verworfen",
   "object.classified": "Objekt eingestuft",
   "grant.changed": "Recht geändert",
+  "area.limit_changed": "Grenze des Bereichs geändert",
   "mcp.created": "MCP angelegt",
   "mcp.renamed": "MCP umbenannt",
   "mcp.disabled": "MCP gesperrt",
@@ -130,11 +131,13 @@ const REASONS_MCP: Record<string, string> = {
   source_error: "Fehler der Quelle",
   source_not_in_mcp: "Quelle nicht für diesen MCP",
   level_not_granted: "Stufe fehlt",
+  action_not_allowed: "Aktion nicht freigegeben",
   emergency_stop: "Not-Aus",
   outside_working_hours: "außerhalb der Arbeitszeit",
   write_limit: "Schreiblimit erreicht",
 };
 
+const AREA_TEXT: Record<string, string> = { none: "nichts", read: "👁 Lesen", draft: "✏️ Schreiben", execute: "⚡ Ausführen" };
 const ACCESS_TEXT: Record<string, string> = { read: "Nur lesen", draft: "Lesen + Entwürfe", execute: "Lesen + Entwürfe + Ausführen" };
 const RULE_TEXT: Record<string, string> = {
   maxRecords: "Datensätze pro Abfrage",
@@ -191,6 +194,11 @@ export function describeAudit(entry: AuditTextEntry): string {
       return `${String(d.source ?? "")} / ${String(d.object ?? "")}: ${CLASS_LABELS[String(d.from)] ?? ""} → ${d.inherited ? "geerbt " : ""}${CLASS_LABELS[String(d.to)] ?? ""}`;
     case "grant.changed":
       return `${String(d.user ?? "")} · ${String(d.source ?? "")} / ${String(d.object ?? "")}: ${rights(d.from)} → ${d.inherit ? "geerbt: " : ""}${rights(d.to)}${d.exception ? " (Ausnahme)" : ""}${d.selfGranted ? " (selbst vergeben)" : ""}`;
+    case "area.limit_changed": {
+      const level = (value: unknown) => (value === null || value === undefined ? "wie darüber" : (AREA_TEXT[String(value)] ?? String(value)));
+      const off = Array.isArray(d.disabledActions) && d.disabledActions.length ? ` (aus: ${d.disabledActions.join(", ")})` : "";
+      return `${String(d.source ?? "")} / ${String(d.object ?? "")}: ${level(d.from)} → ${level(d.to)}${off}`;
+    }
     case "account.linked":
     case "account.removed":
     case "account.secret_set":

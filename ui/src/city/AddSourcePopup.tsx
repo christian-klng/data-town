@@ -198,7 +198,7 @@ function MailForm({ onCreated }: { onCreated: (sourceId: string) => void }) {
   );
 }
 
-/** Nextcloud mit einem Konto und App-Passwort. Alle Ordner des Kontos kommen als ⬜, geschrieben wird nur in die KI-Ablage. */
+/** Nextcloud mit einem Konto und App-Passwort. Alle Ordner des Kontos kommen als ⬜; geschrieben wird in Ordnern mit ✏️, nie überschreibend. */
 function NextcloudForm({ onCreated }: { onCreated: (sourceId: string) => void }) {
   const [name, setName] = useState("Nextcloud");
   const [url, setUrl] = useState("");
@@ -224,7 +224,7 @@ function NextcloudForm({ onCreated }: { onCreated: (sourceId: string) => void })
           onChange={setAccessLevel}
           hints={{
             read: "Die KI kann freigegebene Ordner auflisten, Dateien suchen und lesen.",
-            draft: "Zusätzlich Dateien in die KI-Ablage schreiben, in einen Ordner pro Person. Überschrieben wird nie.",
+            draft: "Zusätzlich neue Dateien in Ordnern anlegen, in denen Schreiben erlaubt ist. Überschrieben wird nie.",
           }}
         />
         <TextInput label="Name in Data Town" value={name} onChange={(event) => setName(event.currentTarget.value)} required />

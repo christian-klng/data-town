@@ -5,6 +5,7 @@ import { appendAuditTx } from "../../audit/audit.js";
 import { getUser, userLabel } from "../../auth/users.js";
 import { LEVEL_RANK, type ActionLevel, type Classification, type SourceKind } from "../../connectors/types.js";
 import { inheritedLevel, listGrants, objectCapabilities, setGrant } from "../../mcp/grants.js";
+import { loadAreaLimits } from "../../mcp/limits.js";
 import { currentSession, firstIssue, requireRole, type AppDeps } from "../context.js";
 
 /**
@@ -60,6 +61,7 @@ interface ObjectInfo {
   access_level: ActionLevel;
   owner_user_id: string | null;
   parent_id: string | null;
+  source_id: string;
 }
 
 export function registerGrantRoutes(app: FastifyInstance, deps: AppDeps): void {
@@ -81,7 +83,7 @@ export function registerGrantRoutes(app: FastifyInstance, deps: AppDeps): void {
     if (!target) return reply.code(404).send({ error: "not_found", message: "Person nicht gefunden." });
     const [object] = await deps.sql<ObjectInfo[]>`
       select o.id, o.name, o.classification, o.missing_since, o.metadata, o.kind as object_kind, o.owner_user_id, o.parent_id,
-        s.name as source_name, s.kind, s.access_level
+        o.source_id, s.name as source_name, s.kind, s.access_level
       from source_objects o join sources s on s.id = o.source_id where o.id = ${input.objectId}`;
     if (!object) return reply.code(404).send({ error: "not_found", message: "Objekt nicht gefunden." });
     // Grundregel Postfächer: Ein persönliches Postfach ist nie für jemand anderen freigebbar.
@@ -92,14 +94,19 @@ export function registerGrantRoutes(app: FastifyInstance, deps: AppDeps): void {
       return reply.code(400).send({ error: "invalid", message: "Nur Unterobjekte können ein Recht erben." });
     }
 
+    const area = (await loadAreaLimits(deps.sql, [object.source_id])).get(object.id) ?? { level: object.access_level };
     const caps = objectCapabilities(
       { classification: object.classification, missingSince: object.missing_since?.toISOString() ?? null, metadata: object.metadata, kind: object.object_kind },
       { kind: object.kind, accessLevel: object.access_level },
+      area,
     );
     if (input.level && input.level !== "inherit" && !caps.canRead) {
       return reply.code(400).send({
         error: "not_available",
-        message: "Dieses Objekt ist nicht freigegeben (nicht eingestuft, gesperrt oder verschwunden).",
+        message:
+          caps.readReason === "im Bereich nicht erlaubt"
+            ? "Der Bereich erlaubt hier nichts. Das stellt ein Admin im Quellen-Popup ohne gewählte Person ein."
+            : "Dieses Objekt ist nicht freigegeben (nicht eingestuft, gesperrt oder verschwunden).",
       });
     }
     if ((input.level === "draft" || input.level === "execute") && !caps.canWrite) {
@@ -180,6 +187,7 @@ export function registerGrantRoutes(app: FastifyInstance, deps: AppDeps): void {
       from user_object_grants g join source_objects o on o.id = g.object_id join sources s on s.id = o.source_id
       where g.user_id = ${session.user.id} and g.can_read
       order by lower(s.name), lower(o.name)`;
+    const limits = rows.length ? await loadAreaLimits(deps.sql) : new Map();
     return reply.send({
       grants: rows.map((row) => ({
         objectId: row.object_id,
@@ -189,8 +197,8 @@ export function registerGrantRoutes(app: FastifyInstance, deps: AppDeps): void {
         read: row.can_read,
         write: row.can_write,
         execute: row.can_execute,
-        // Ein gegebenes Recht wirkt nicht, solange das Objekt gesperrt oder verschwunden ist.
-        effective: row.effective,
+        // Ein gegebenes Recht wirkt nicht, solange das Objekt gesperrt, im Bereich nicht erlaubt oder verschwunden ist.
+        effective: row.effective && limits.get(row.object_id)?.level !== null,
       })),
     });
   });

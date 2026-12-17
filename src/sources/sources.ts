@@ -268,15 +268,6 @@ export async function findObjectCandidates(sql: AnySql, kind: SourceKind, names:
     .map(({ row }) => toObject(row));
 }
 
-/** Alle Objekte einer Art (z.B. die KI-Ablage) über alle Quellen. */
-export async function objectsOfKind(sql: AnySql, sourceKind: SourceKind, objectKind: string): Promise<SourceObject[]> {
-  const rows = await sql<ObjectRow[]>`
-    select o.* from source_objects o join sources s on s.id = o.source_id
-    where s.kind = ${sourceKind} and o.kind = ${objectKind}
-    order by o.missing_since is not null, lower(o.name)`;
-  return rows.map(toObject);
-}
-
 /**
  * Vererbung der Einstufung (KONZEPT.md, Abschnitt 7): Objekte ohne eigene Stufe übernehmen die ihres
  * Elternobjekts, von oben nach unten. Liefert die Zahl der geänderten Objekte.

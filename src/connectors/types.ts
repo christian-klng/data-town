@@ -215,8 +215,6 @@ export interface ToolDefinition {
    * "Vertrieb/Angebote/2026/datei.pdf" gehört zum tiefsten bekannten Objekt darüber ("Vertrieb/Angebote").
    */
   objectMatch?: "exact" | "path";
-  /** Statt eines Parameters ein festes Objekt dieser Art, z.B. die KI-Ablage ("ablage"). */
-  fixedObjectKind?: string;
   /** Weitere Objekte aus Eingabefeldern, die ebenfalls freigegeben sein müssen (z.B. Zielordner beim Verschieben). */
   alsoRequires?: { param: string; level: ActionLevel }[];
   run(ctx: ConnectorContext, input: Record<string, unknown>, target: ToolTarget): Promise<ConnectorDocument[]>;

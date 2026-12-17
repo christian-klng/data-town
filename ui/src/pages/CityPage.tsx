@@ -2,11 +2,11 @@ import { Alert, Button, Center, Loader } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { IconBuildingCommunity, IconList, IconPlus } from "@tabler/icons-react";
 import { useEffect, useMemo, useState } from "react";
-import { ACCESS_LABELS, api, ApiError, formatRelative, grantLevel, type ActionLevel, type Classification, type CitySource, type Grant, type Mcp, type Me } from "../api";
+import { ACCESS_LABELS, api, ApiError, formatRelative, grantLevel, type ActionLevel, type AreaLevel, type CitySource, type Grant, type Mcp, type Me } from "../api";
 import { AddSourcePopup } from "../city/AddSourcePopup";
 import { CityMap, HEALTH_COLORS, sourceIcon, type Access } from "../city/CityMap";
 import type { McpEditorValue } from "../city/McpEditor";
-import { AccessBar, ClassDots, effectiveState, type ToggleState } from "../city/parts";
+import { AccessBar, effectiveState, type ToggleState } from "../city/parts";
 import { PersonPopup } from "../city/PersonPopup";
 import { SourcePopup } from "../city/SourcePopup";
 import { viewSource } from "../city/tree";
@@ -112,9 +112,10 @@ export function CityPage({ me }: { me: Me }) {
 
   const setGrant = (objectId: string, level: ActionLevel | null | "inherit") =>
     run(() => api.put("/api/admin/grants", { userId: personId, objectId, level: level ?? "none" }));
-  const classify = (ids: string[], classification: Classification | "inherit") => run(() => api.post("/api/admin/objects/classify", { ids, classification }));
 
   const sourceActions = (s: CitySource) => ({
+    onSetArea: (objectId: string, level: AreaLevel | "inherit", disabledActions?: string[]) =>
+      run(() => api.put(`/api/admin/areas/${objectId}`, { level, ...(disabledActions ? { disabledActions } : {}) })),
     onSync: () => run(() => api.post(`/api/admin/sources/${s.id}/sync`), "Synchronisiert."),
     onRename: (name: string) => run(() => api.patch(`/api/admin/sources/${s.id}`, { name })),
     onDelete: () =>
@@ -147,6 +148,7 @@ export function CityPage({ me }: { me: Me }) {
     template: value.scope.template,
     customActions: value.scope.customActions,
     sourceIds: value.scope.sourceIds,
+    objectLevels: value.scope.objectLevels,
   });
 
   const mcpActions = {
@@ -164,7 +166,8 @@ export function CityPage({ me }: { me: Me }) {
         const scopeChanged =
           scope.template !== mcp.template ||
           JSON.stringify([...scope.customActions].sort()) !== JSON.stringify([...mcp.customActions].sort()) ||
-          JSON.stringify(scope.sourceIds && [...scope.sourceIds].sort()) !== JSON.stringify(mcp.sourceIds && [...mcp.sourceIds].sort());
+          JSON.stringify(scope.sourceIds && [...scope.sourceIds].sort()) !== JSON.stringify(mcp.sourceIds && [...mcp.sourceIds].sort()) ||
+          JSON.stringify(Object.entries(scope.objectLevels).sort()) !== JSON.stringify(Object.entries(mcp.objectLevels).sort());
         const rulesChanged =
           value.rules.maxRecords !== mcp.maxRecords ||
           value.rules.maxWritesPerHour !== mcp.maxWritesPerHour ||
@@ -286,7 +289,6 @@ export function CityPage({ me }: { me: Me }) {
           onClose={() => select({ quelle: null })}
           residents={city.residents}
           onSetGrant={setGrant}
-          onClassify={classify}
           {...sourceActions(source)}
         />
       )}
@@ -341,7 +343,6 @@ function SourceList({
             <th>Verbindung</th>
             {full && <th>Zustand</th>}
             <th>Objekte</th>
-            <th>Klassen</th>
             {access && <th style={{ width: 180 }}>Lesen</th>}
             {full && <th>Synchronisiert</th>}
           </tr>
@@ -381,9 +382,6 @@ function SourceList({
                   </td>
                 )}
                 <td>{source.objects.filter((o) => !o.missing).length}</td>
-                <td>
-                  <ClassDots objects={source.objects} />
-                </td>
                 {access && (
                   <td>
                     <AccessBar states={states} />

@@ -1,6 +1,6 @@
 import type { AnySql } from "../auth/users.js";
 import { connectorFor } from "../connectors/registry.js";
-import { levelAllows, RELEASABLE, type ActionLevel, type Classification, type SourceKind } from "../connectors/types.js";
+import { levelAllows, type ActionLevel, type Classification, type SourceKind } from "../connectors/types.js";
 
 /**
  * Rechte pro Person auf Objekte (Mitarbeiter-Ebene). Standardmäßig gesperrt: Was hier nicht steht, sieht kein MCP
@@ -74,10 +74,14 @@ export interface Capabilities {
   executeReason: string | null;
 }
 
-/** Was die Quelle für ein Objekt hergibt: Einstufung, Schreibziel und Einstellung der Quelle (globale Ebene). */
+/**
+ * Was eine Person auf einem Objekt bekommen kann: Einstufung, Schreibziel, Einstellung der Quelle und Grenze des
+ * Bereichs (Admin-Ebene). Mehr als der Bereich erlaubt ist „nicht möglich“.
+ */
 export function objectCapabilities(
   object: { classification: Classification; missingSince: string | null; metadata: Record<string, unknown>; kind: string },
   source: { kind: SourceKind; accessLevel: ActionLevel },
+  area: { level: ActionLevel | null } = { level: source.accessLevel },
 ): Capabilities {
   const readReason = object.missingSince
     ? "in der Quelle verschwunden"
@@ -85,8 +89,10 @@ export function objectCapabilities(
       ? "erst einstufen"
       : object.classification === "blocked"
         ? "gesperrt, für die KI unsichtbar"
-        : null;
-  const canRead = RELEASABLE.includes(object.classification) && !object.missingSince;
+        : !area.level
+          ? "im Bereich nicht erlaubt"
+          : null;
+  const canRead = readReason === null;
   const targetProblem = connectorFor(source.kind).writeTargetProblem?.(object) ?? null;
   const writeReason = !canRead
     ? readReason
@@ -94,9 +100,17 @@ export function objectCapabilities(
       ? targetProblem
       : !levelAllows(source.accessLevel, "draft")
         ? "Quelle nur lesend"
-        : null;
+        : !area.level || !levelAllows(area.level, "draft")
+          ? "Bereich nur lesend"
+          : null;
   const canWrite = writeReason === null;
-  const executeReason = !canWrite ? writeReason : !levelAllows(source.accessLevel, "execute") ? "Quelle erlaubt kein Ausführen" : null;
+  const executeReason = !canWrite
+    ? writeReason
+    : !levelAllows(source.accessLevel, "execute")
+      ? "Quelle erlaubt kein Ausführen"
+      : !area.level || !levelAllows(area.level, "execute")
+        ? "Bereich erlaubt kein Ausführen"
+        : null;
   return { canRead, canWrite, canExecute: executeReason === null, readReason, writeReason, executeReason };
 }
 

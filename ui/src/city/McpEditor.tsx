@@ -1,11 +1,25 @@
-import { Button, Checkbox, Chip, Group, NumberInput, Radio, Select, Stack, Text, TextInput } from "@mantine/core";
-import { useState } from "react";
-import { WEEKDAY_LABELS, type ActionLevel, type AlarmOverride, type AlarmOverrides, type City, type McpScope, type McpTemplate, type WorkingHours } from "../api";
-import { LevelIcon } from "./parts";
+import { Button, Checkbox, Chip, Group, NumberInput, Radio, Select, Stack, Text, TextInput, Tooltip } from "@mantine/core";
+import { IconArrowBackUp } from "@tabler/icons-react";
+import { useMemo, useState } from "react";
+import {
+  grantLevel,
+  WEEKDAY_LABELS,
+  type ActionLevel,
+  type AlarmOverride,
+  type AlarmOverrides,
+  type AreaLevel,
+  type City,
+  type McpScope,
+  type McpTemplate,
+  type WorkingHours,
+} from "../api";
+import { LEVEL_RANK, LevelIcon, nextLevel, RightToggle, ToggleHeads, type ToggleState } from "./parts";
+import { treeRows } from "./tree";
 
 /**
- * Zugriff eines MCP (KONZEPT.md, Abschnitt 8, MCP-Ebene): Vorlage (wie), Quellen (wo) und Abweichungen von den
- * Sperrregeln (nur strenger als global). Wird beim Anlegen ohne Regeln und beim Ändern mit Regeln gezeigt.
+ * Zugriff eines MCP (KONZEPT.md, Abschnitt 8, MCP-Ebene): Vorlage (wie), Aktionen pro Quelle bei „Benutzerdefiniert“,
+ * Quellen und Bereiche (wo) und Abweichungen von den Sperrregeln (nur strenger als global). Wird beim Anlegen ohne
+ * Regeln und beim Ändern mit Regeln gezeigt.
  */
 
 export interface McpRulesInput {
@@ -28,6 +42,7 @@ const LEVEL_TEXT: Record<ActionLevel, string> = { read: "Lesen", draft: "Schreib
 export function McpEditor({
   initial,
   city,
+  personId,
   withName,
   withRules,
   submitLabel,
@@ -36,7 +51,9 @@ export function McpEditor({
   onCancel,
 }: {
   initial: McpEditorValue;
-  city: Pick<City, "templates" | "catalog" | "sources">;
+  city: Pick<City, "templates" | "catalog" | "sources" | "grants">;
+  /** Person, der der MCP gehört: Bereiche zeigen nur ihre Rechte. */
+  personId: string;
   withName: boolean;
   withRules: boolean;
   submitLabel: string;
@@ -48,6 +65,8 @@ export function McpEditor({
   const [template, setTemplate] = useState<McpTemplate>(initial.scope.template);
   const [actions, setActions] = useState<string[]>(initial.scope.customActions);
   const [sourceIds, setSourceIds] = useState<string[] | null>(initial.scope.sourceIds);
+  const [objectLevels, setObjectLevels] = useState<Record<string, AreaLevel>>(initial.scope.objectLevels);
+  const [limitAreas, setLimitAreas] = useState(Object.keys(initial.scope.objectLevels).length > 0);
   const [maxRecords, setMaxRecords] = useState<number | null>(initial.rules.maxRecords);
   const [maxWrites, setMaxWrites] = useState<number | null>(initial.rules.maxWritesPerHour);
   const [hours, setHours] = useState<WorkingHours | null>(initial.rules.workingHours);
@@ -61,7 +80,7 @@ export function McpEditor({
         event.preventDefault();
         onSubmit({
           name,
-          scope: { template, customActions: template === "custom" ? actions : [], sourceIds },
+          scope: { template, customActions: template === "custom" ? actions : [], sourceIds, objectLevels: limitAreas ? objectLevels : {} },
           rules: { maxRecords, maxWritesPerHour: maxWrites, workingHours: hours },
           alarms,
         });
@@ -80,7 +99,7 @@ export function McpEditor({
         {template === "custom" && (
           <Stack gap={6}>
             {city.catalog.map((connector) => (
-              <div key={connector.kind}>
+              <div key={connector.sourceId}>
                 <Text size="xs" fw={600} mb={4}>
                   {connector.label}
                 </Text>
@@ -133,6 +152,15 @@ export function McpEditor({
               </Chip>
             ))}
           </Group>
+        )}
+        <Radio.Group label="Bereiche" value={limitAreas ? "some" : "all"} onChange={(value) => setLimitAreas(value === "some")}>
+          <Group gap="md" mt={4}>
+            <Radio value="all" label="Alles, was die Person darf" />
+            <Radio value="some" label="Eingrenzen" />
+          </Group>
+        </Radio.Group>
+        {limitAreas && (
+          <McpAreas city={city} personId={personId} sourceIds={sourceIds} value={objectLevels} onChange={setObjectLevels} />
         )}
         {withRules && (
           <>
@@ -195,6 +223,122 @@ export function McpEditor({
         </Group>
       </Stack>
     </form>
+  );
+}
+
+/** Nächster Eintrag im Baum (eigener oder vom Bereich darüber), sonst keine Grenze. */
+function mcpLevelOf(id: string, parents: Map<string, string | null>, levels: Record<string, AreaLevel>): { level: AreaLevel | "all"; own: boolean } {
+  let current: string | null | undefined = id;
+  for (let depth = 0; current && depth < 60; depth += 1) {
+    const value = levels[current];
+    if (value !== undefined) return { level: value, own: depth === 0 };
+    current = parents.get(current);
+  }
+  return { level: "all", own: false };
+}
+
+const rankOf = (level: AreaLevel | "all" | null): number => (level === "all" ? 4 : !level || level === "none" ? 0 : LEVEL_RANK[level]);
+
+/**
+ * Bereiche eines MCP: dieselben Schalter 👁 ✏️ ⚡ wie bei der Person, aber nur bis zu ihren Rechten. Ein Eintrag gilt
+ * für den Bereich und alles darunter, der Pfeil setzt einen Unterbereich zurück auf den Bereich darüber.
+ */
+function McpAreas({
+  city,
+  personId,
+  sourceIds,
+  value,
+  onChange,
+}: {
+  city: Pick<City, "sources" | "grants">;
+  personId: string;
+  sourceIds: string[] | null;
+  value: Record<string, AreaLevel>;
+  onChange: (value: Record<string, AreaLevel>) => void;
+}) {
+  const personLevels = useMemo(
+    () => new Map(city.grants.filter((grant) => grant.userId === personId && grant.read).map((grant) => [grant.objectId, grantLevel(grant)])),
+    [city.grants, personId],
+  );
+  const parents = useMemo(() => new Map(city.sources.flatMap((source) => source.objects.map((object) => [object.id, object.parentId] as const))), [city.sources]);
+  const sources = city.sources
+    .filter((source) => sourceIds === null || sourceIds.includes(source.id))
+    .map((source) => ({
+      source,
+      rows: treeRows(
+        source.objects.filter((object) => personLevels.has(object.id) && !object.missing),
+        (a, b) => a.name.localeCompare(b.name, "de"),
+      ),
+    }))
+    .filter((entry) => entry.rows.length > 0);
+
+  if (sources.length === 0) {
+    return (
+      <Text size="xs" c="dimmed">
+        Die Person hat in diesen Quellen noch keine Rechte. Ein MCP darf nie mehr als die Person.
+      </Text>
+    );
+  }
+  return (
+    <Stack gap={10}>
+      {sources.map(({ source, rows }) => (
+        <div key={source.id}>
+          <div className="dt-table-head">
+            <span>{source.name}</span>
+            <ToggleHeads />
+          </div>
+          {rows.map(({ object, depth, label }) => {
+            const person = personLevels.get(object.id) ?? null;
+            const mcp = mcpLevelOf(object.id, parents, value);
+            const shown = Math.min(rankOf(person), rankOf(mcp.level));
+            const current: ActionLevel | null = shown === 0 ? null : (["read", "draft", "execute"] as const)[shown - 1]!;
+            const state = (target: ActionLevel): ToggleState =>
+              shown >= LEVEL_RANK[target] ? "on" : rankOf(person) >= LEVEL_RANK[target] ? "off" : "na";
+            return (
+              <div key={object.id} className={`dt-area-row${depth > 0 ? " child" : ""}`} style={depth > 0 ? ({ "--depth": depth } as React.CSSProperties) : undefined}>
+                <span className="dt-area-name">
+                  <span className="text" title={object.name}>
+                    {label}
+                  </span>
+                </span>
+                <span className="dt-toggles" style={{ gap: 4 }}>
+                  {mcp.own && object.parentId ? (
+                    <Tooltip label="Zurück auf den Bereich darüber" withArrow>
+                      <button
+                        type="button"
+                        className="dt-reset"
+                        aria-label={`${object.name}: wie der Bereich darüber`}
+                        onClick={() => {
+                          const next = { ...value };
+                          delete next[object.id];
+                          onChange(next);
+                        }}
+                      >
+                        <IconArrowBackUp size={14} />
+                      </button>
+                    </Tooltip>
+                  ) : (
+                    <span style={{ width: 20 }} />
+                  )}
+                  {(["read", "draft", "execute"] as const).map((target) => (
+                    <RightToggle
+                      key={target}
+                      level={target}
+                      objectName={object.name}
+                      state={state(target)}
+                      inherited={!mcp.own && mcp.level !== "all"}
+                      reason="Die Person hat dieses Recht nicht"
+                      disabled={false}
+                      onToggle={() => onChange({ ...value, [object.id]: nextLevel(current, target) ?? "none" })}
+                    />
+                  ))}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      ))}
+    </Stack>
   );
 }
 

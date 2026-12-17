@@ -187,6 +187,33 @@ export interface CityObject {
   readReason: string | null;
   writeReason: string | null;
   executeReason: string | null;
+  /** Admin-Ebene (nur Admins und Prüfer): Grenze des Bereichs und was sich dort einstellen lässt. */
+  area: AreaView | null;
+}
+
+/** Stufe auf einer Ebene, die auch „nichts“ kennt. */
+export type AreaLevel = ActionLevel | "none";
+
+export interface AreaView {
+  /** Höchste Stufe im Bereich, begrenzt durch die Quelle. null = nichts. */
+  level: ActionLevel | null;
+  disabledActions: string[];
+  /** Eigene Einstellung (sonst geerbt vom Bereich darüber oder von der Quelle). */
+  own: boolean;
+  inheritedFrom: "area" | "source" | null;
+  configured: AreaLevel | null;
+  canRead: boolean;
+  canWrite: boolean;
+  canExecute: boolean;
+  readReason: string | null;
+  writeReason: string | null;
+  executeReason: string | null;
+}
+
+export interface CatalogAction {
+  id: string;
+  label: string;
+  level: ActionLevel;
 }
 
 /** Stufen einer Aktion: 👁 Lesen, ✏️ Schreiben (Entwurf), ⚡ Ausführen. */
@@ -228,6 +255,8 @@ export interface CitySource {
   accessWithoutSecondPerson?: boolean;
   /** Höchste Einstellung, die der Connector kennt (Nextcloud: Lesen + Entwürfe). */
   maxAccessLevel: ActionLevel;
+  /** Aktionskatalog des Connectors (für die Aktionen pro Bereich). */
+  actions: CatalogAction[];
   /** Mail: Zugangsart. */
   mode: "master" | "app_password" | null;
   /** Kontozuordnung (Mail), sonst null. */
@@ -283,9 +312,12 @@ export interface WorkingHours {
 
 export interface McpScope {
   template: McpTemplate;
+  /** Aktionen pro Quelle als "<sourceId>:<action>". */
   customActions: string[];
   /** null = alle Quellen der Person. */
   sourceIds: string[] | null;
+  /** Stufe pro Bereich, gilt nach unten. Leer = alles, was die Person darf. */
+  objectLevels: Record<string, AreaLevel>;
 }
 
 export interface Mcp {
@@ -297,6 +329,7 @@ export interface Mcp {
   templateLabel: string;
   customActions: string[];
   sourceIds: string[] | null;
+  objectLevels: Record<string, AreaLevel>;
   pendingChange: McpScope | null;
   pendingChangeBy: string | null;
   pendingChangeByLabel: string | null;
@@ -351,7 +384,7 @@ export interface City {
   grants: Grant[];
   templates: Record<McpTemplate, string>;
   /** Aktionskatalog für die Vorlage „Benutzerdefiniert“. */
-  catalog: { kind: string; label: string; actions: { key: string; label: string; level: ActionLevel }[] }[];
+  catalog: { sourceId: string; kind: string; label: string; actions: { key: string; label: string; level: ActionLevel }[] }[];
   emergency: { global: StopView | null };
   /** Offene Aufgaben (Admins und Prüfer). */
   openTasks: number;

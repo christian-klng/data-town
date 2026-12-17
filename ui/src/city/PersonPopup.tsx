@@ -6,7 +6,7 @@ import { EndStopModal, StartStopModal } from "../components/StopDialogs";
 import { sourceIcon, type Access } from "./CityMap";
 import { EffectiveRightsModal } from "./EffectiveRightsModal";
 import { McpEditor, type McpEditorValue } from "./McpEditor";
-import { AccessBar, ClassDots, effectiveState, type ToggleState } from "./parts";
+import { AccessBar, effectiveState, type ToggleState } from "./parts";
 import { describeHours } from "./rules";
 import { navigate } from "../router";
 
@@ -17,7 +17,7 @@ export interface PersonPopupProps {
   access: Map<string, Access>;
   selectedSourceId: string | null;
   viewer: { id: string; role: Role };
-  city: Pick<City, "templates" | "catalog" | "sources">;
+  city: Pick<City, "templates" | "catalog" | "sources" | "grants">;
   tab: "sources" | "mcps";
   busy: boolean;
   /** Ein Quellen-Popup ist rechts offen: Platz lassen. */
@@ -143,7 +143,6 @@ export function PersonPopup(props: PersonPopupProps) {
         <div className="dt-grid-row head">
           <span>Quelle</span>
           <span>Verbindung</span>
-          <span>Klassen</span>
           <span>Lesen</span>
           <span>Schreiben</span>
           <span>Ausführen</span>
@@ -176,7 +175,6 @@ export function PersonPopup(props: PersonPopupProps) {
               <span className="dt-ellipsis" style={{ color: "var(--dt-muted)" }}>
                 {source.connection}
               </span>
-              <ClassDots objects={source.objects} />
               <AccessBar states={column("read")} />
               <AccessBar states={column("draft")} />
               <AccessBar states={column("execute")} />
@@ -225,11 +223,12 @@ function McpsTab(props: PersonPopupProps) {
               <McpEditor
                 initial={{
                   name: mcp.name,
-                  scope: { template: mcp.template, customActions: mcp.customActions, sourceIds: mcp.sourceIds },
+                  scope: { template: mcp.template, customActions: mcp.customActions, sourceIds: mcp.sourceIds, objectLevels: mcp.objectLevels },
                   rules: { maxRecords: mcp.maxRecords, maxWritesPerHour: mcp.maxWritesPerHour, workingHours: mcp.workingHours },
                   alarms: mcp.alarmOverrides,
                 }}
                 city={city}
+                personId={person.id}
                 withName={false}
                 withRules
                 submitLabel="Speichern"
@@ -373,8 +372,9 @@ function McpsTab(props: PersonPopupProps) {
           <div className="dt-mcp">
             <Text fw={600}>Neuer MCP</Text>
             <McpEditor
-              initial={{ name: "", scope: { template: "read_only", customActions: [], sourceIds: null }, rules: { maxRecords: null, maxWritesPerHour: null, workingHours: null }, alarms: {} }}
+              initial={{ name: "", scope: { template: "read_only", customActions: [], sourceIds: null, objectLevels: {} }, rules: { maxRecords: null, maxWritesPerHour: null, workingHours: null }, alarms: {} }}
               city={city}
+              personId={person.id}
               withName
               withRules={false}
               submitLabel="Anlegen"

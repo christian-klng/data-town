@@ -1,9 +1,17 @@
-import { writeFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createDb } from "../src/db/client.js";
 import { getSchemaVersion, loadMigrations, migrate } from "../src/db/migrate.js";
 import { TEST_DATABASE_URL, migrationsDir, resetDatabase, testDb } from "./helpers.js";
+
+const REAL_MIGRATIONS = path.resolve(import.meta.dirname, "../migrations");
+
+/** Die echten Migrationen bis einschließlich `version` in einem eigenen Verzeichnis. */
+async function realMigrationsUpTo(version: number): Promise<string> {
+  const names = (await readdir(REAL_MIGRATIONS)).filter((name) => /^\d{4}_.*\.sql$/.test(name) && Number(name.slice(0, 4)) <= version);
+  return migrationsDir(Object.fromEntries(await Promise.all(names.map(async (name) => [name, await readFile(path.join(REAL_MIGRATIONS, name), "utf8")]))));
+}
 
 const sql = testDb();
 
@@ -16,6 +24,28 @@ afterAll(async () => {
 });
 
 describe("migrate", () => {
+  it("0012 stellt Aktionen auf „pro Quelle“ um und macht die KI-Ablage zu einem normalen Ordner", async () => {
+    await migrate(sql, { dir: await realMigrationsUpTo(11) });
+    const [user] = await sql<{ id: string }[]>`insert into users (email, display_name, role) values ('a@firma.test', 'A', 'admin') returning id`;
+    const [hub1] = await sql<{ id: string }[]>`insert into sources (kind, name) values ('github', 'Hub 1') returning id`;
+    const [hub2] = await sql<{ id: string }[]>`insert into sources (kind, name) values ('github', 'Hub 2') returning id`;
+    const [cloud] = await sql<{ id: string }[]>`insert into sources (kind, name) values ('nextcloud', 'Cloud') returning id`;
+    await sql`insert into source_objects (source_id, external_id, kind, name, metadata)
+      values (${cloud!.id}, 'ablage', 'ablage', 'KI-Ablage', ${sql.json({ path: "KI-Ablage", fileId: "77", writeTarget: true })})`;
+    await sql`insert into mcps (user_id, name, template, custom_actions, pending_change)
+      values (${user!.id}, 'M', 'custom', ${["github:repos.list", "nextcloud:ablage.write"]}, ${sql.json({ customActions: ["nextcloud:files.read"] })})`;
+
+    await migrate(sql);
+    const [mcp] = await sql<{ custom_actions: string[]; pending_change: { customActions: string[] }; object_levels: unknown }[]>`
+      select custom_actions, pending_change, object_levels from mcps`;
+    expect([...mcp!.custom_actions].sort()).toEqual([`${hub1!.id}:repos.list`, `${hub2!.id}:repos.list`, `${cloud!.id}:files.create`].sort());
+    expect(mcp!.pending_change.customActions).toEqual([`${cloud!.id}:files.read`]);
+    expect(mcp!.object_levels).toEqual({});
+    const [ablage] = await sql<{ kind: string; external_id: string; metadata: Record<string, unknown> }[]>`select kind, external_id, metadata from source_objects`;
+    expect(ablage).toMatchObject({ kind: "folder", external_id: "fileid:77" });
+    expect(ablage!.metadata.writeTarget).toBeUndefined();
+  });
+
   it("spielt die echten Migrationen ein und ist beim zweiten Lauf idempotent", async () => {
     const first = await migrate(sql);
     expect(first.applied.length).toBeGreaterThan(0);

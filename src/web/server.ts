@@ -10,6 +10,7 @@ import { registerAdminRoutes } from "./routes/admin.js";
 import { registerAlarmRoutes } from "./routes/alarms.js";
 import { registerAuthRoutes } from "./routes/auth.js";
 import { registerCityRoutes } from "./routes/city.js";
+import { registerAreaRoutes } from "./routes/areas.js";
 import { registerGrantRoutes } from "./routes/grants.js";
 import { registerMailRoutes } from "./routes/mail.js";
 import { CORS_HEADERS, registerMcpRoutes } from "./routes/mcp.js";
@@ -73,6 +74,7 @@ export function buildServer(deps: AppDeps, options: { uiDir?: string } = {}) {
   registerMailRoutes(app, deps);
   registerMcpAdminRoutes(app, deps);
   registerGrantRoutes(app, deps);
+  registerAreaRoutes(app, deps);
   registerSafetyRoutes(app, deps);
   registerAlarmRoutes(app, deps);
   registerTransparencyRoutes(app, deps);

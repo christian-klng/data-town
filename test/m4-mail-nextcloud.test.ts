@@ -14,7 +14,7 @@ import { resetDatabase, testDb, testDeps } from "./helpers.js";
  * M4 „Mail und Nextcloud“, Ende-zu-Ende über echtes HTTP, einen echten IMAP-Client gegen einen nachgebauten
  * IMAP-Server und einen MCP-Client aus dem offiziellen SDK:
  * Ein MCP liest nur das eigene Postfach, legt Entwürfe ab und kann nicht senden. Nextcloud liest freigegebene
- * Ordner und schreibt nur in die KI-Ablage. Konten werden über die E-Mail-Adresse zugeordnet.
+ * Ordner und legt neue Dateien in Ordnern mit ✏️ an, nie überschreibend. Konten werden über die E-Mail-Adresse zugeordnet.
  */
 
 const sql = testDb();
@@ -472,18 +472,20 @@ describe("M4: Nextcloud", () => {
   let objects: Record<string, ObjectRow> = {};
   let client: Client;
 
-  it("richtet Nextcloud ein, legt die KI-Ablage an und übernimmt eigene und geteilte Ordner als Baum, zunächst gesperrt", async () => {
+  it("richtet Nextcloud ein und übernimmt eigene und geteilte Ordner als Baum, zunächst gesperrt, ohne KI-Ablage", async () => {
     const wrong = await api("anna", "POST", "/api/admin/sources/nextcloud", { name: "Cloud", url: cloud.url, user: NC_USER, appPassword: "falsch" });
     expect(wrong.status).toBe(400);
     const created = await api("anna", "POST", "/api/admin/sources/nextcloud", { name: "Cloud", url: cloud.url, user: NC_USER, appPassword: NC_APP_PASSWORD, accessLevel: "draft" });
     expect(created.status).toBe(200);
     sourceId = (created.json.source as { id: string }).id;
-    expect(cloud.state.files.get("KI-Ablage")?.dir).toBe(true);
+    // Die KI-Ablage ist kein Sonderobjekt mehr: data-town legt sie nicht an.
+    expect(cloud.state.files.has("KI-Ablage")).toBe(false);
+    const health = (created.json.source as { healthChecks: { id: string }[] }).healthChecks;
+    expect(health.find((check) => check.id === "ablage")).toBeUndefined();
 
     objects = await objectsOf(sourceId);
-    expect(Object.keys(objects).sort()).toEqual(["Eigene Projekte", "KI-Ablage", "Technik", "Vertrieb", "Vertrieb/Angebote", "Vertrieb/Personal"]);
+    expect(Object.keys(objects).sort()).toEqual(["Eigene Projekte", "Technik", "Vertrieb", "Vertrieb/Angebote", "Vertrieb/Personal"]);
     expect(objects["Eigene Projekte"]).toMatchObject({ kind: "folder", parent_id: null, classification: "unclassified" });
-    expect(objects["KI-Ablage"]).toMatchObject({ kind: "ablage", parent_id: null });
     expect(objects["Vertrieb/Personal"]).toMatchObject({ parent_id: objects.Vertrieb!.id, classification_inherited: true });
 
     // Höchstens „Lesen + Entwürfe“.
@@ -491,12 +493,22 @@ describe("M4: Nextcloud", () => {
     expect(execute.status).toBe(400);
   });
 
-  it("vergibt ✏️ nur auf die KI-Ablage", async () => {
-    await api("anna", "POST", "/api/admin/objects/classify", { ids: [objects.Vertrieb!.id, objects["KI-Ablage"]!.id], classification: "internal" });
+  it("vergibt ✏️ nur in Ordnern, in denen das Konto Dateien anlegen darf, und nur bis zur Grenze des Bereichs", async () => {
+    await api("anna", "POST", "/api/admin/objects/classify", { ids: [objects.Vertrieb!.id, objects["Eigene Projekte"]!.id], classification: "internal" });
     await api("anna", "POST", "/api/admin/objects/classify", { ids: [objects["Vertrieb/Personal"]!.id], classification: "blocked" });
-    expect((await grant(people.ben!.id, objects.Vertrieb!.id, "draft")).status).toBe(400);
+    // Geteilt und nur lesbar: kein Schreibziel.
+    const shared = await grant(people.ben!.id, objects.Vertrieb!.id, "draft");
+    expect(shared.status).toBe(400);
+    expect(shared.json.message).toContain("in der Nextcloud nur lesbar");
     expect((await grant(people.ben!.id, objects.Vertrieb!.id, "read")).status).toBe(200);
-    expect((await grant(people.ben!.id, objects["KI-Ablage"]!.id, "draft")).status).toBe(200);
+
+    // Der Admin stellt den eigenen Ordner auf „nur lesen“: Mehr bekommt die Person dort nicht.
+    expect((await api("anna", "PUT", `/api/admin/areas/${objects["Eigene Projekte"]!.id}`, { level: "read" })).status).toBe(200);
+    const capped = await grant(people.ben!.id, objects["Eigene Projekte"]!.id, "draft");
+    expect(capped.status).toBe(400);
+    expect(capped.json.message).toContain("Bereich nur lesend");
+    expect((await api("anna", "PUT", `/api/admin/areas/${objects["Eigene Projekte"]!.id}`, { level: "inherit" })).status).toBe(200);
+    expect((await grant(people.ben!.id, objects["Eigene Projekte"]!.id, "draft")).status).toBe(200);
 
     const created = await api("anna", "POST", "/api/admin/mcps", { userId: people.ben!.id, name: "Claude Cloud", template: "read_draft" });
     const mcpId = (created.json.mcp as { id: string }).id;
@@ -529,22 +541,49 @@ describe("M4: Nextcloud", () => {
     expect(found).not.toContain("Gehalt");
   });
 
-  it("schreibt nur in „KI-Ablage/‹Person›/“ und überschreibt nie", async () => {
+  it("legt neue Dateien nur in Ordnern mit ✏️ an und überschreibt nie", async () => {
     for (let round = 0; round < 2; round += 1) {
-      const written = await client.callTool({ name: "nextcloud_write_file", arguments: { name: "Zusammenfassung.md", content: "# Notiz\nKurz zusammengefasst." } });
+      const written = await client.callTool({
+        name: "nextcloud_write_file",
+        arguments: { folder: "Eigene Projekte", name: "Zusammenfassung.md", content: "# Notiz\nKurz zusammengefasst." },
+      });
       expect(written.isError).toBeFalsy();
     }
-    const first = cloud.state.files.get("KI-Ablage/Ben Mitarbeiter/Zusammenfassung.md");
-    const second = cloud.state.files.get("KI-Ablage/Ben Mitarbeiter/Zusammenfassung (2).md");
+    const first = cloud.state.files.get("Eigene Projekte/Zusammenfassung.md");
+    const second = cloud.state.files.get("Eigene Projekte/Zusammenfassung (2).md");
     expect(first?.content?.toString("utf8")).toContain("Über Data Town erstellt für Ben Mitarbeiter · MCP Claude Cloud");
     expect(second).toBeDefined();
-    const puts = cloud.requests.filter((request) => request.startsWith("PUT "));
-    expect(puts.every((request) => request.startsWith(`PUT /remote.php/dav/files/${NC_USER}/KI-Ablage/Ben Mitarbeiter/`))).toBe(true);
 
-    const escape = await client.callTool({ name: "nextcloud_write_file", arguments: { name: "../Vertrieb/hack.md", content: "x" } });
+    // Nur 👁 auf Vertrieb, nichts auf Technik, 🔴 auf Personal: dort wird nichts geschrieben.
+    const before = cloud.requests.length;
+    for (const folder of ["Vertrieb", "Technik", "Vertrieb/Personal"]) {
+      const denied = await client.callTool({ name: "nextcloud_write_file", arguments: { folder, name: "hack.md", content: "x" } });
+      expect(denied.isError).toBe(true);
+    }
+    const escape = await client.callTool({ name: "nextcloud_write_file", arguments: { folder: "Eigene Projekte", name: "../Vertrieb/hack.md", content: "x" } });
     expect(escape.isError).toBe(true);
+    expect(cloud.requests.slice(before).filter((request) => request.startsWith("PUT "))).toEqual([]);
+    const puts = cloud.requests.filter((request) => request.startsWith("PUT "));
+    expect(puts.every((request) => request.startsWith(`PUT /remote.php/dav/files/${NC_USER}/Eigene%20Projekte/`) || request.startsWith(`PUT /remote.php/dav/files/${NC_USER}/Eigene Projekte/`))).toBe(true);
     const [entry] = await listAudit(sql, { category: "mcp", limit: 1 });
     expect(JSON.stringify(entry)).not.toContain("Kurz zusammengefasst");
+  });
+
+  it("schaltet „Datei anlegen“ im Bereich einzeln ab: Werkzeug weg, Aufruf abgelehnt", async () => {
+    const area = objects["Eigene Projekte"]!.id;
+    expect((await api("anna", "PUT", `/api/admin/areas/${area}`, { level: "draft", disabledActions: ["files.create"] })).status).toBe(200);
+    const names = await toolNames(client);
+    expect(names).not.toContain("nextcloud_write_file");
+    expect(names).toContain("nextcloud_read_file");
+    // Auch wer das Werkzeug noch kennt, kommt nicht durch.
+    const effective = await api("anna", "GET", "/api/admin/mcps");
+    const mcp = (effective.json.mcps as { id: string; name: string }[]).find((entry) => entry.name === "Claude Cloud")!;
+    const rights = await api("anna", "GET", `/api/mcps/${mcp.id}/effective`);
+    expect((rights.json.tools as { name: string }[]).map((tool) => tool.name)).not.toContain("nextcloud_write_file");
+    const [log] = await sql<{ details: Record<string, unknown> }[]>`select details from audit_log where action = 'area.limit_changed' order by id desc limit 1`;
+    expect(log?.details).toMatchObject({ object: "Eigene Projekte", to: "draft", disabledActions: ["Datei anlegen"] });
+    expect((await api("anna", "PUT", `/api/admin/areas/${area}`, { level: "inherit" })).status).toBe(200);
+    expect(await toolNames(client)).toContain("nextcloud_write_file");
   });
 
   it("meldet rot, wenn das Konto Admin ist, aber nicht bei Schreibrecht unter „Nur lesen“", async () => {

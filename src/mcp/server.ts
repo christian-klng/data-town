@@ -34,15 +34,15 @@ import {
   type SourceDeps,
 } from "../sources/sources.js";
 import type { Mcp } from "./mcps.js";
-import { cellFor, effectiveRights, readableObjects, type AllowedTool, type EffectiveRights } from "./permissions.js";
+import { actionCellFor, cellFor, effectiveRights, readableObjects, type AllowedTool, type EffectiveRights } from "./permissions.js";
 
 /**
  * MCP-Server für genau einen MCP und eine Anfrage. Ablauf eines Werkzeug-Aufrufs (KONZEPT.md, Abschnitt 13):
  * 1. Token prüfen (vorher, in der Route),
  * 2. Not-Aus prüfen (frisch aus der Datenbank),
  * 3. Arbeitszeit prüfen,
- * 4. effektive Rechte (Quelle ∩ Person ∩ MCP): Es werden nur erlaubte Werkzeuge angeboten; Objekte nur, wenn sie
- *    freigegeben und der Person auf der nötigen Stufe gegeben sind,
+ * 4. effektive Rechte (Quelle ∩ Bereich ∩ Person ∩ MCP): Es werden nur erlaubte Werkzeuge angeboten; Objekte nur,
+ *    wenn sie freigegeben, im Bereich erlaubt und der Person auf der nötigen Stufe gegeben sind,
  * 5. Schreiblimit prüfen, Menge (`limit`) begrenzen,
  * 6. Connector mit dem Zugang aus dem Tresor ausführen, nur für freigegebene Objekte,
  * 7. 🔴 und nicht freigegebene Objekte aus dem Ergebnis entfernen, auf die erlaubte Menge kürzen,
@@ -177,11 +177,9 @@ async function runTool(
     extras[extra.param] = object;
   }
   let targets: { object: SourceObject; extra?: Record<string, SourceObject> } | { objects: SourceObject[] };
-  if (tool.objectParam || tool.fixedObjectKind) {
-    const name = tool.objectParam ? String(args[tool.objectParam] ?? "") : (tool.fixedObjectKind ?? "");
-    const object = tool.objectParam
-      ? await resolveObject(deps, rights, connector.kind, tool, name)
-      : fixedObject(rights, connector.kind, tool.fixedObjectKind!, action.level);
+  if (tool.objectParam) {
+    const name = String(args[tool.objectParam] ?? "");
+    const object = await resolveObject(deps, rights, connector.kind, tool, name);
     const read = object ? cellFor(rights, object.id, "read") : null;
     if (!object || !read || (!read.allowed && read.blockedBy !== "not_aus")) {
       const released = object && !object.missingSince && RELEASABLE.includes(object.classification);
@@ -198,30 +196,28 @@ async function runTool(
         results: 0,
       });
       // Für die KI identisch, ob es das Objekt nicht gibt, ob es gesperrt oder nicht gegeben ist: 🔴 bleibt unsichtbar.
-      return errorResult(
-        tool.fixedObjectKind
-          ? "Für diesen Zugang gibt es kein freigegebenes Schreibziel."
-          : `Nicht gefunden: ${name}. Die freigegebenen Objekte zeigt das Werkzeug zum Auflisten.`,
-      );
+      return errorResult(`Nicht gefunden: ${name}. Die freigegebenen Objekte zeigt das Werkzeug zum Auflisten.`);
     }
     if (!read.allowed) {
       await log("blocked", { object: object.name, objectId: object.id, reason: "emergency_stop", stopScope: "source", results: 0 });
       return errorResult(STOP_MESSAGE);
     }
-    if (action.level !== "read") {
-      const cell = cellFor(rights, object.id, action.level)!;
-      if (!cell.allowed) {
-        await log("blocked", { object: object.name, objectId: object.id, reason: "level_not_granted", blockedBy: cell.blockedBy, results: 0 });
-        return errorResult(
-          cell.blockedBy === "not_aus"
-            ? STOP_MESSAGE
+    // Stufe der Aktion, im Bereich einzeln abgeschaltete Aktion und Vorlage der Quelle.
+    const cell = actionCellFor(rights, object.id, action)!;
+    if (!cell.allowed) {
+      const reason = action.level === "read" ? "action_not_allowed" : "level_not_granted";
+      await log("blocked", { object: object.name, objectId: object.id, reason, blockedBy: cell.blockedBy, results: 0 });
+      return errorResult(
+        cell.blockedBy === "not_aus"
+          ? STOP_MESSAGE
+          : cell.blockedBy === "bereich" || cell.blockedBy === "vorlage"
+            ? `Für ${object.name} ist „${action.label}“ nicht freigegeben (${cell.reason ?? "nicht erlaubt"}).`
             : `Für ${object.name} fehlt das Recht ${LEVEL_LABELS[action.level]} (${cell.reason ?? "nicht vergeben"}).`,
-        );
-      }
+      );
     }
     targets = { object, extra: extras };
   } else {
-    targets = { objects: readableObjects(rights, connector.kind) };
+    targets = { objects: readableObjects(rights, connector.kind, action) };
   }
 
   // 5. Schreiblimit und Menge.
@@ -328,12 +324,6 @@ async function resolveObject(
   const best = candidates[0]!.name.toLowerCase();
   const sameName = candidates.filter((candidate) => candidate.name.toLowerCase() === best);
   return sameName.find((candidate) => cellFor(rights, candidate.id, "read")?.allowed) ?? sameName[0]!;
-}
-
-/** Festes Objekt einer Art (z.B. die KI-Ablage): das erste, auf dem die Stufe geht, sonst das erste lesbare. */
-function fixedObject(rights: EffectiveRights, kind: SourceKind, objectKind: string, level: ActionLevel): SourceObject | null {
-  const entries = rights.objects.filter((entry) => entry.sourceKind === kind && entry.object.kind === objectKind);
-  return (entries.find((entry) => entry[level].allowed) ?? entries.find((entry) => entry.read.allowed) ?? entries[0])?.object ?? null;
 }
 
 /** Schritt 5: Nur Dokumente aus freigegebenen Objekten, ergänzt um Quelle, Objekt und Einstufung. */

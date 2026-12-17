@@ -3,7 +3,6 @@ import { isTextLike } from "../imap/mime.js";
 import {
   attributionFooter,
   isHidden,
-  levelAllows,
   UserFacingError,
   type Connector,
   type ConnectorContext,
@@ -18,16 +17,14 @@ import { cleanPath, httpsCertificate, NextcloudDav, nextcloudConfig, type DavEnt
 
 /**
  * Nextcloud-Connector (tief, Zugangsmuster B) mit einem Nextcloud-Konto ohne Admin-Rechte.
- * Objekte: alle Ordner, die das Konto sieht (eigene und mit ihm geteilte), mit Unterordnern als Baum (bis 3 Ebenen),
- * und die KI-Ablage (KONZEPT.md, Abschnitt 8). Neue Ordner sind ⬜, was die KI lesen darf, regelt die Einstufung.
+ * Objekte: alle Ordner, die das Konto sieht (eigene und mit ihm geteilte), mit Unterordnern als Baum (bis 3 Ebenen).
+ * Neue Ordner sind ⬜, was die KI lesen darf, regelt die Einstufung (KONZEPT.md, Abschnitt 7).
  *
- * Stufen:
+ * Stufen (KONZEPT.md, Abschnitt 8, „Überarbeitung“):
  * - 👁 Ordner auflisten, Dateien suchen, Datei lesen,
- * - ✏️ Datei in die KI-Ablage schreiben, nach „KI-Ablage/‹Person›/“, nie überschreibend.
- * ⚡ (Überschreiben, Löschen, Freigabelink) kommt nicht in M4: Die Quelle geht höchstens bis „Lesen + Entwürfe“.
+ * - ✏️ Datei anlegen: in jedem Ordner mit ✏️, nie überschreibend („(2)“). Die frühere KI-Ablage ist ein normaler Ordner.
+ * ⚡ (Überschreiben, Löschen, Verschieben) kommt später: Die Quelle geht höchstens bis „Lesen + Entwürfe“.
  */
-
-export const ABLAGE = "KI-Ablage";
 const MAX_DEPTH = 3;
 const MAX_OBJECTS = 2000;
 const MAX_READ_BYTES = 5 * 1024 * 1024;
@@ -43,7 +40,8 @@ interface FolderMeta {
 
 /** S = mit dem Konto geteilt, M = eingebunden (Gruppenordner, externer Speicher). */
 const isShared = (entry: DavEntry) => /[SM]/.test(entry.permissions);
-const canWrite = (permissions: string) => /[WCK]/.test(permissions);
+/** C = darf im Ordner Dateien anlegen. */
+const canCreate = (permissions: string) => /C/.test(permissions);
 
 function objectPath(object: SourceObject): string {
   return (object.metadata as FolderMeta).path ?? object.name;
@@ -57,12 +55,6 @@ function size(bytes: number): string {
 
 function truncate(text: string): string {
   return text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}\n\n[… gekürzt, ${text.length} Zeichen insgesamt]` : text;
-}
-
-/** Ordnername für eine Person in der KI-Ablage: ohne Zeichen, die in Pfaden stören. */
-export function personFolder(label: string): string {
-  const clean = label.replace(/[\\/:*?"<>|\x00-\x1f]+/g, " ").replace(/\s+/g, " ").trim();
-  return clean.slice(0, 80) || "Unbekannt";
 }
 
 function single(target: ToolTarget): SourceObject {
@@ -124,7 +116,7 @@ async function healthCheck(ctx: ConnectorContext): Promise<HealthCheck[]> {
 
   // Schreibrechte prüft Nextcloud nicht: In eigenen Ordnern darf das Konto immer schreiben, „Nur lesen“ setzt data-town durch.
   const root = await dav.list("");
-  const folders = root.children.filter((entry) => entry.isDir && entry.name !== ABLAGE);
+  const folders = root.children.filter((entry) => entry.isDir);
   const shared = folders.filter(isShared).length;
   checks.push(
     folders.length
@@ -132,27 +124,6 @@ async function healthCheck(ctx: ConnectorContext): Promise<HealthCheck[]> {
       : { id: "folders", label: "Ordner", status: "yellow", message: "Das Konto hat noch keine Ordner, weder eigene noch geteilte." },
   );
 
-  const level = ctx.source.accessLevel ?? "read";
-
-  if (levelAllows(level, "draft")) {
-    // Die KI-Ablage legt data-town bei Bedarf an (KONZEPT.md, Abschnitt 8).
-    let ablage = root.children.find((entry) => entry.isDir && entry.name === ABLAGE) ?? null;
-    if (!ablage) {
-      try {
-        await dav.mkcol(ABLAGE);
-        ablage = await dav.stat(ABLAGE);
-      } catch {
-        ablage = null;
-      }
-    }
-    checks.push(
-      !ablage
-        ? { id: "ablage", label: "KI-Ablage", status: "yellow", message: `Der Ordner „${ABLAGE}“ fehlt und lässt sich nicht anlegen.` }
-        : !canWrite(ablage.permissions) && ablage.permissions !== ""
-          ? { id: "ablage", label: "KI-Ablage", status: "yellow", message: `Der Ordner „${ABLAGE}“ ist nicht beschreibbar.` }
-          : { id: "ablage", label: "KI-Ablage", status: "green", message: `„${ABLAGE}“ ist vorhanden und beschreibbar.` },
-    );
-  }
   checks.push({ id: "expiry", label: "Ablauf", status: "green", message: "Das App-Passwort läuft nicht ab." });
   return checks;
 }
@@ -161,17 +132,8 @@ async function listObjects(ctx: ConnectorContext): Promise<DiscoveredObject[]> {
   const dav = new NextcloudDav(ctx);
   const objects: DiscoveredObject[] = [];
   const root = await dav.list("");
-  const ablage = root.children.find((entry) => entry.isDir && entry.name === ABLAGE);
-  if (ablage) {
-    objects.push({
-      externalId: "ablage",
-      kind: "ablage",
-      name: ABLAGE,
-      metadata: { path: ablage.path, fileId: ablage.fileId, permissions: ablage.permissions, writeTarget: true } satisfies FolderMeta,
-    });
-  }
   const queue: { entry: DavEntry; parent: string | null; depth: number }[] = root.children
-    .filter((entry) => entry.isDir && entry.name !== ABLAGE)
+    .filter((entry) => entry.isDir)
     .map((entry) => ({ entry, parent: null, depth: 1 }));
   while (queue.length && objects.length < MAX_OBJECTS) {
     const { entry, parent, depth } = queue.shift()!;
@@ -216,7 +178,7 @@ const readTools: ToolDefinition[] = [
     name: "nextcloud_list_folders",
     actionId: "folders.list",
     title: "Nextcloud: Ordner auflisten",
-    description: "Listet die Nextcloud-Ordner, die für diesen Zugang freigegeben sind, und die KI-Ablage.",
+    description: "Listet die Nextcloud-Ordner, die für diesen Zugang freigegeben sind.",
     inputSchema: {},
     async run(_ctx, _input, target) {
       const objects = "objects" in target ? target.objects : [target.object];
@@ -224,7 +186,7 @@ const readTools: ToolDefinition[] = [
         id: `folder:${object.name}`,
         title: object.name,
         objectExternalId: object.externalId,
-        text: object.kind === "ablage" ? `${object.name}/ (KI-Ablage: hier legt data-town geschriebene Dateien ab)` : `${object.name}/`,
+        text: `${object.name}/`,
       }));
     },
   },
@@ -333,12 +295,14 @@ const TEXT_TYPES: Record<string, string> = {
 const writeTools: ToolDefinition[] = [
   {
     name: "nextcloud_write_file",
-    actionId: "ablage.write",
-    title: "Nextcloud: Datei in die KI-Ablage schreiben",
+    actionId: "files.create",
+    title: "Nextcloud: Datei anlegen",
     description:
-      "Legt eine neue Textdatei in der KI-Ablage ab, im Ordner der Person, für die Sie handeln. Überschreibt nie: Gibt es den Namen schon, bekommt die Datei „(2)“.",
-    fixedObjectKind: "ablage",
+      "Legt eine neue Textdatei in einem Nextcloud-Ordner an, in dem Schreiben freigegeben ist. Überschreibt nie: Gibt es den Namen schon, bekommt die Datei „(2)“.",
+    objectParam: "folder",
+    objectMatch: "path",
     inputSchema: {
+      folder: z.string().min(1).max(1000).describe('Vorhandener Ordner, z.B. "Vertrieb/Angebote" (wie in nextcloud_list_folders)'),
       name: z
         .string()
         .min(1)
@@ -348,12 +312,13 @@ const writeTools: ToolDefinition[] = [
       content: z.string().min(1).max(1_000_000).describe("Inhalt der Datei (Text)"),
     },
     async run(ctx, input, target) {
-      const ablage = single(target);
-      if (ablage.kind !== "ablage") throw new UserFacingError("Geschrieben wird nur in die KI-Ablage.");
+      single(target);
+      const folder = cleanPath(String(input.folder));
+      if (isHidden(ctx, folder)) throw new UserFacingError(`Nicht gefunden: ${folder}`);
       const dav = new NextcloudDav(ctx);
-      const folder = `${objectPath(ablage)}/${personFolder(ctx.actor?.label ?? "Unbekannt")}`;
-      await dav.mkcol(objectPath(ablage)).catch(() => false);
-      await dav.mkcol(folder);
+      const entry = await dav.stat(folder);
+      if (!entry || !entry.isDir) throw new UserFacingError(`Ordner nicht gefunden: ${folder}`);
+      if (entry.permissions !== "" && !canCreate(entry.permissions)) throw new UserFacingError(`In ${folder} darf das Nextcloud-Konto keine Dateien anlegen.`);
       const name = String(input.name).trim();
       const dot = name.lastIndexOf(".");
       const stem = name.slice(0, dot);
@@ -384,13 +349,14 @@ export const nextcloudConnector: Connector = {
     { id: "files.list", label: "Dateien auflisten", level: "read" },
     { id: "files.search", label: "Dateien suchen", level: "read" },
     { id: "files.read", label: "Datei lesen", level: "read" },
-    { id: "ablage.write", label: "Datei in KI-Ablage schreiben", level: "draft" },
+    { id: "files.create", label: "Datei anlegen", level: "draft" },
   ],
   tools: [...readTools, ...writeTools],
   healthCheck,
   listObjects,
   writeTargetProblem(object) {
-    // Schreibziel ist nur die KI-Ablage (KONZEPT.md, Abschnitt 8).
-    return object.kind === "ablage" ? null : "nur die KI-Ablage ist Schreibziel";
+    // Schreibziel ist jeder Ordner, in dem das Konto Dateien anlegen darf (KONZEPT.md, Abschnitt 8, „Überarbeitung“).
+    const permissions = (object.metadata as Partial<FolderMeta>).permissions ?? "";
+    return permissions !== "" && !canCreate(permissions) ? "in der Nextcloud nur lesbar" : null;
   },
 };

@@ -2,7 +2,7 @@ import { Alert, Badge, Center, Loader, Modal, Table, Text, Tooltip } from "@mant
 import { IconCheck } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
 import { api, ApiError, type ActionLevel, type EffectiveCell, type EffectiveRights } from "../api";
-import { ClassDot, LevelIcon } from "./parts";
+import { LevelIcon } from "./parts";
 
 /**
  * Ansicht „effektive Rechte“ (KONZEPT.md, Abschnitt 8): pro Objekt 👁 ✏️ ⚡ mit der Ebene, die sperrt, darunter die
@@ -72,7 +72,6 @@ export function EffectiveRightsModal({ mcpId, onClose }: { mcpId: string | null;
                   <Table.Tr key={entry.objectId}>
                     <Table.Td>
                       <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-                        <ClassDot value={entry.classification} large />
                         <span>{entry.object}</span>
                         <span style={{ color: "var(--dt-muted)", fontSize: 12 }}>{entry.source}</span>
                       </span>

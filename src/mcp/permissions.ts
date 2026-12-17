@@ -14,6 +14,7 @@ import {
   type ToolDefinition,
 } from "../connectors/types.js";
 import { activeStops, stopForUser, stoppedSourceIds, type EmergencyStop } from "../safety/emergency.js";
+import { loadAreaLimits, mcpAreaLevel, parentMap, type AreaLevel, type AreaLimit } from "./limits.js";
 import type { McpScope } from "./mcps.js";
 
 /**
@@ -27,12 +28,34 @@ import type { McpScope } from "./mcps.js";
 
 // ---- Vorlagen (MCP-Ebene, „wie“) ---------------------------------------------------------------------------
 
-export function actionKey(kind: SourceKind, actionId: string): string {
-  return `${kind}:${actionId}`;
+/** Quelle, wie die Vorlage sie braucht. */
+export interface ScopeSource {
+  id: string;
+  kind: SourceKind;
 }
 
-/** Erlaubt die Vorlage diese Aktion? */
-export function templateAllows(scope: Pick<McpScope, "template" | "customActions">, kind: SourceKind, action: ActionDefinition): boolean {
+/** Kontext, um zwei Einstellungen eines MCP zu vergleichen: alle Quellen und Objekte der Instanz. */
+export interface ScopeContext {
+  sources: ScopeSource[];
+  objects: { id: string; parentId: string | null; sourceId: string }[];
+}
+
+export async function loadScopeContext(sql: AnySql): Promise<ScopeContext> {
+  const [sources, objects] = await Promise.all([
+    sql<ScopeSource[]>`select id, kind from sources`,
+    sql<{ id: string; parentId: string | null; sourceId: string }[]>`
+      select id, parent_id as "parentId", source_id as "sourceId" from source_objects`,
+  ]);
+  return { sources: [...sources], objects: [...objects] };
+}
+
+/** Häkchen bei „Benutzerdefiniert“: Aktion pro Quelle. */
+export function actionKey(sourceId: string, actionId: string): string {
+  return `${sourceId}:${actionId}`;
+}
+
+/** Erlaubt die Vorlage diese Aktion in dieser Quelle? */
+export function templateAllows(scope: Pick<McpScope, "template" | "customActions">, source: ScopeSource, action: ActionDefinition): boolean {
   switch (scope.template) {
     case "read_only":
       return action.level === "read" && !action.excludedFromReadOnly;
@@ -41,51 +64,70 @@ export function templateAllows(scope: Pick<McpScope, "template" | "customActions
     case "read_draft_execute":
       return true;
     case "custom":
-      return scope.customActions.includes(actionKey(kind, action.id));
+      return scope.customActions.includes(actionKey(source.id, action.id));
   }
 }
 
-/** Alle Aktionen, die eine Vorlage erlaubt, als "<kind>:<action>". */
-export function templateActionSet(scope: Pick<McpScope, "template" | "customActions">): Set<string> {
+/** Alle Aktionen, die eine Vorlage erlaubt, als "<sourceId>:<action>". */
+export function templateActionSet(scope: Pick<McpScope, "template" | "customActions">, sources: ScopeSource[]): Set<string> {
   const result = new Set<string>();
-  for (const connector of Object.values(CONNECTORS)) {
-    for (const action of connector.actions) if (templateAllows(scope, connector.kind, action)) result.add(actionKey(connector.kind, action.id));
+  for (const source of sources) {
+    for (const action of connectorFor(source.kind).actions) if (templateAllows(scope, source, action)) result.add(actionKey(source.id, action.id));
   }
   return result;
 }
 
-export function templateHasExecute(scope: Pick<McpScope, "template" | "customActions">): boolean {
-  return Object.values(CONNECTORS).some((connector) =>
-    connector.actions.some((action) => action.level === "execute" && templateAllows(scope, connector.kind, action)),
-  );
+export function templateHasExecute(scope: Pick<McpScope, "template" | "customActions">, sources: ScopeSource[]): boolean {
+  return sources.some((source) => connectorFor(source.kind).actions.some((action) => action.level === "execute" && templateAllows(scope, source, action)));
 }
 
-/** Gibt `next` mehr her als `previous`? Mehr Aktionen oder mehr Quellen. */
-export function scopeExpands(previous: McpScope, next: McpScope): { expands: boolean; addsExecute: boolean } {
-  const before = templateActionSet(previous);
-  const after = templateActionSet(next);
+/** Stufe des MCP pro Objekt als Rang (0 = nichts, 4 = keine Grenze). */
+function mcpRank(objectId: string, parents: Map<string, string | null>, objectLevels: Record<string, AreaLevel>): number {
+  const level = mcpAreaLevel(objectId, parents, objectLevels);
+  return level === "all" ? 4 : level ? LEVEL_RANK[level] : 0;
+}
+
+/** Gibt `next` mehr her als `previous`? Mehr Aktionen, mehr Quellen oder mehr in einem Bereich. */
+export function scopeExpands(previous: McpScope, next: McpScope, context: ScopeContext): { expands: boolean; addsExecute: boolean } {
+  const before = templateActionSet(previous, context.sources);
+  const after = templateActionSet(next, context.sources);
   const added = [...after].filter((key) => !before.has(key));
   const moreSources =
     previous.sourceIds !== null && (next.sourceIds === null || next.sourceIds.some((id) => !previous.sourceIds!.includes(id)));
-  const addsExecute = added.some((key) => {
-    const [kind, actionId] = key.split(":") as [SourceKind, string];
-    return CONNECTORS[kind]?.actions.find((action) => action.id === actionId)?.level === "execute";
-  });
-  return { expands: added.length > 0 || moreSources, addsExecute };
+  const kindOf = new Map(context.sources.map((source) => [source.id, source.kind]));
+  const levelOfKey = (key: string) => {
+    const [sourceId, actionId] = key.split(":") as [string, string];
+    const kind = kindOf.get(sourceId);
+    return kind ? connectorFor(kind).actions.find((action) => action.id === actionId)?.level : undefined;
+  };
+  let addsExecute = added.some((key) => levelOfKey(key) === "execute");
+  const parents = parentMap(context.objects);
+  let moreAreas = false;
+  for (const object of context.objects) {
+    const was = mcpRank(object.id, parents, previous.objectLevels);
+    const will = mcpRank(object.id, parents, next.objectLevels);
+    if (will > was) {
+      moreAreas = true;
+      if (was < LEVEL_RANK.execute && will >= LEVEL_RANK.execute && templateHasExecute(next, context.sources)) addsExecute = true;
+    }
+  }
+  return { expands: added.length > 0 || moreSources || moreAreas, addsExecute };
 }
 
 // ---- Effektive Rechte ----------------------------------------------------------------------------------------
 
 /** Die Ebene, die sperrt, in der Reihenfolge, in der geprüft wird. */
-export type Blocker = "not_aus" | "einstufung" | "quelle" | "person" | "vorlage" | "mcp_quellen";
+export type Blocker = "not_aus" | "einstufung" | "quelle" | "bereich" | "person" | "vorlage" | "mcp_quellen" | "mcp_bereiche";
 
 export const BLOCKER_LABELS: Record<Blocker, string> = {
   not_aus: "Not-Aus",
   einstufung: "Einstufung",
   quelle: "Quelle",
+  bereich: "Bereich",
   person: "Person",
   vorlage: "Vorlage",
   mcp_quellen: "MCP-Quellen",
+  mcp_bereiche: "MCP-Bereiche",
 };
 
 export interface Cell {
@@ -103,6 +145,10 @@ export interface EffectiveObject {
   read: Cell;
   draft: Cell;
   execute: Cell;
+  /** Im Bereich einzeln abgeschaltete Aktionen (Admin-Ebene). */
+  disabledActions: string[];
+  /** Für das Angebot der Werkzeuge: dieselben Stufen ohne den Not-Aus der Person. */
+  offerable: Record<ActionLevel, boolean>;
 }
 
 export interface AllowedTool {
@@ -118,6 +164,8 @@ export interface EffectiveRights {
   objects: EffectiveObject[];
   /** Werkzeuge, die der KI angeboten werden. */
   tools: AllowedTool[];
+  /** Die Einstellung des MCP, für die Prüfung einzelner Aktionen. */
+  scope: McpScope;
 }
 
 const CLASSIFICATION_REASON: Partial<Record<Classification, string>> = {
@@ -187,6 +235,15 @@ const SOURCE_LEVEL_REASON: Record<ActionLevel, string> = {
   execute: "",
 };
 
+/** Warum der Bereich eine Stufe nicht hergibt. */
+function areaReason(limit: ActionLevel | null): string {
+  return !limit ? "im Bereich nicht erlaubt" : limit === "read" ? "Bereich nur lesend" : "Bereich erlaubt kein ⚡ Ausführen";
+}
+
+function mcpAreaReason(limit: ActionLevel | null): string {
+  return !limit ? "Bereich nicht für diesen MCP" : limit === "read" ? "MCP in diesem Bereich nur lesend" : "MCP in diesem Bereich ohne ⚡";
+}
+
 export async function effectiveRights(
   sql: AnySql,
   input: { userId: string; scope: McpScope; stops?: EmergencyStop[] },
@@ -197,9 +254,14 @@ export async function effectiveRights(
   const sources = await sql<SourceRow[]>`select id, kind, name, access_level from sources`;
   const byId = new Map(sources.map((source) => [source.id, source]));
   const rows = await grantedObjects(sql, input.userId);
+  const sourceIds = [...new Set(rows.map((row) => row.source_id))];
+  const limits = sourceIds.length ? await loadAreaLimits(sql, sourceIds) : new Map<string, AreaLimit>();
+  const hasMcpAreas = Object.keys(input.scope.objectLevels ?? {}).length > 0;
+  const parents = hasMcpAreas
+    ? parentMap(await sql<{ id: string; parentId: string | null }[]>`select id, parent_id as "parentId" from source_objects`)
+    : new Map<string, string | null>();
 
   const objects: EffectiveObject[] = [];
-  const usableLevels = new Set<string>();
   for (const row of rows) {
     const source = byId.get(row.source_id);
     if (!source) continue;
@@ -217,6 +279,8 @@ export async function effectiveRights(
       ownerUserId: row.owner_user_id,
     };
     const granted = grantLevel(row);
+    const area = limits.get(row.id) ?? { level: source.access_level, disabledActions: [] as string[] };
+    const mcpArea = hasMcpAreas ? mcpAreaLevel(row.id, parents, input.scope.objectLevels) : "all";
     const cell = (level: ActionLevel, honorPersonStop = true): Cell => {
       const block = (blockedBy: Blocker, reason: string): Cell => ({ allowed: false, blockedBy, reason });
       if (personStop && honorPersonStop) {
@@ -230,11 +294,13 @@ export async function effectiveRights(
         if (problem) return block("einstufung", `kein Schreibziel: ${problem}`);
       }
       if (!levelAllows(source.access_level, level)) return block("quelle", SOURCE_LEVEL_REASON[source.access_level]);
+      if (!area.level || !levelAllows(area.level, level)) return block("bereich", areaReason(area.level));
+      const usable = connector.actions.filter((action) => action.level === level && !area.disabledActions.includes(action.id));
+      if (usable.length === 0) return block("bereich", "alle Aktionen dieser Stufe im Bereich abgeschaltet");
       if (!granted || !levelAllows(granted, level)) return block("person", "nicht vergeben");
-      if (!connector.actions.some((action) => action.level === level && templateAllows(input.scope, source.kind, action))) {
-        return block("vorlage", "Vorlage erlaubt es nicht");
-      }
+      if (!usable.some((action) => templateAllows(input.scope, source, action))) return block("vorlage", "Vorlage erlaubt es nicht");
       if (input.scope.sourceIds && !input.scope.sourceIds.includes(source.id)) return block("mcp_quellen", "Quelle nicht für diesen MCP");
+      if (mcpArea !== "all" && (!mcpArea || !levelAllows(mcpArea, level))) return block("mcp_bereiche", mcpAreaReason(mcpArea));
       return { allowed: true, blockedBy: null, reason: null };
     };
     objects.push({
@@ -245,32 +311,38 @@ export async function effectiveRights(
       read: cell("read"),
       draft: cell("draft"),
       execute: cell("execute"),
+      disabledActions: area.disabledActions,
+      offerable: { read: cell("read", false).allowed, draft: cell("draft", false).allowed, execute: cell("execute", false).allowed },
     });
-    // Für das Angebot der Werkzeuge zählt der Not-Aus der Person nicht (siehe unten).
-    for (const level of ACTION_LEVELS) if (cell(level, false).allowed) usableLevels.add(`${source.kind}:${level}`);
   }
 
-  // Werkzeuge: nur für Quellen, die weder gestoppt noch für diesen MCP abgewählt sind. Lesen wie bisher, sobald es
-  // eine solche Quelle gibt. ✏️ und ⚡ nur, wenn es mindestens ein Objekt gibt, auf dem die Stufe tatsächlich geht.
+  // Werkzeuge: nur für Quellen, die weder gestoppt noch für diesen MCP abgewählt sind, und nur Aktionen, die die
+  // Vorlage dort erlaubt. Lesen wie bisher schon, wenn es noch kein lesbares Objekt gibt; sonst nur, wenn die Aktion
+  // auf mindestens einem lesbaren Objekt geht. ✏️ und ⚡ nur, wenn es ein Objekt gibt, auf dem die Aktion geht.
   // Ein Not-Aus für die ganze Person blendet nichts aus: Jeder Aufruf wird mit einer Meldung abgelehnt.
-  const usableKinds = new Set(
-    sources
-      .filter((source) => !stoppedSources.has(source.id) && (!input.scope.sourceIds || input.scope.sourceIds.includes(source.id)))
-      .map((source) => source.kind),
+  const usableSources = sources.filter(
+    (source) => !stoppedSources.has(source.id) && (!input.scope.sourceIds || input.scope.sourceIds.includes(source.id)),
   );
-  const levelUsable = (kind: SourceKind, level: ActionLevel) => level === "read" || usableLevels.has(`${kind}:${level}`);
-
   const tools: AllowedTool[] = [];
-  for (const kind of usableKinds) {
+  for (const kind of new Set(usableSources.map((source) => source.kind))) {
     const connector = CONNECTORS[kind];
+    const ofKind = usableSources.filter((source) => source.kind === kind);
+    const entries = objects.filter((entry) => entry.sourceKind === kind && ofKind.some((source) => source.id === entry.object.sourceId));
     for (const tool of connector.tools) {
       const action = connector.actions.find((candidate) => candidate.id === tool.actionId);
-      if (!action || !templateAllows(input.scope, kind, action)) continue;
-      if (!levelUsable(kind, action.level)) continue;
-      tools.push({ connector, action, tool });
+      if (!action) continue;
+      const allowedIn = ofKind.filter((source) => templateAllows(input.scope, source, action));
+      if (allowedIn.length === 0) continue;
+      const works = (entry: EffectiveObject) =>
+        entry.offerable[action.level] &&
+        !entry.disabledActions.includes(action.id) &&
+        allowedIn.some((source) => source.id === entry.object.sourceId);
+      const readable = entries.filter((entry) => entry.offerable.read && allowedIn.some((source) => source.id === entry.object.sourceId));
+      const offered = action.level === "read" ? readable.length === 0 || readable.some(works) : entries.some(works);
+      if (offered) tools.push({ connector, action, tool });
     }
   }
-  return { stop: personStop, objects, tools };
+  return { stop: personStop, objects, tools, scope: input.scope };
 }
 
 /** Für die Pipeline: Darf auf diesem Objekt eine Aktion der Stufe laufen? */
@@ -279,9 +351,26 @@ export function cellFor(rights: EffectiveRights, objectId: string, level: Action
   return entry ? entry[level] : null;
 }
 
+/** Für die Pipeline: Darf genau diese Aktion auf dem Objekt laufen? Stufe, einzeln abgeschaltete Aktion, Vorlage. */
+export function actionCellFor(rights: EffectiveRights, objectId: string, action: ActionDefinition): Cell | null {
+  const entry = rights.objects.find((candidate) => candidate.object.id === objectId);
+  if (!entry) return null;
+  const cell = entry[action.level];
+  if (!cell.allowed) return cell;
+  if (entry.disabledActions.includes(action.id)) {
+    return { allowed: false, blockedBy: "bereich", reason: `„${action.label}“ ist im Bereich abgeschaltet` };
+  }
+  if (!templateAllows(rights.scope, { id: entry.object.sourceId, kind: entry.sourceKind }, action)) {
+    return { allowed: false, blockedBy: "vorlage", reason: "Vorlage erlaubt es nicht" };
+  }
+  return cell;
+}
+
 /** Objekte einer Art, die ein Werkzeug ohne Objekt-Parameter (z.B. „Repos auflisten“) sehen darf. */
-export function readableObjects(rights: EffectiveRights, kind: SourceKind): SourceObject[] {
-  return rights.objects.filter((entry) => entry.sourceKind === kind && entry.read.allowed).map((entry) => entry.object);
+export function readableObjects(rights: EffectiveRights, kind: SourceKind, action?: ActionDefinition): SourceObject[] {
+  return rights.objects
+    .filter((entry) => entry.sourceKind === kind && entry.read.allowed && (!action || actionCellFor(rights, entry.object.id, action)?.allowed))
+    .map((entry) => entry.object);
 }
 
 export function maxLevel(levels: ActionLevel[]): ActionLevel | null {

@@ -7,7 +7,7 @@ import { sourceIcon } from "../city/CityMap";
 import { ClassDot, ClassPicker } from "../city/parts";
 import { useCity } from "../shell";
 
-const KIND_LABELS: Record<string, string> = { repo: "Repository", mailbox: "Postfach", folder: "Ordner", ablage: "KI-Ablage" };
+const KIND_LABELS: Record<string, string> = { repo: "Repository", mailbox: "Postfach", folder: "Ordner" };
 
 /** Alle Objekte aller Quellen als Liste. ⬜ zuerst, mehrere auf einmal einstufen. */
 export function ClassifyPage({ me }: { me: Me }) {
