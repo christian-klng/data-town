@@ -495,14 +495,14 @@ Anlass: Die KI soll bestehende Dateien in der Nextcloud ändern und Ordner pfleg
 
 ## M4c – Dateien über kurzlebige Adressen (S)
 
-**Stand 18.12.2026: umgesetzt, noch nicht veröffentlicht** (KONZEPT.md, Abschnitt 8, „Dateien über kurzlebige Adressen“).
+**Stand 18.12.2026: umgesetzt, lokal getestet und als 0.7.6 veröffentlicht** (KONZEPT.md, Abschnitt 8, „Dateien über kurzlebige Adressen“).
 
 - Umgesetzt:
   - Migration 0013: Tabelle `file_transfers` (nur Hash des Tokens, Verbindung, Quelle, Aktion, Pfad, Name oder Version, Ablauf, eingelöst).
   - Werkzeuge `nextcloud_download_link` (👁 „Datei herunterladen“, 5 Minuten), `nextcloud_upload_new_link` („Datei anlegen“, 15 Minuten, nie überschreibend) und `nextcloud_upload_replace_link` („Datei bearbeiten“, 15 Minuten, nur mit Versionskennung). Jede Adresse nur einmal, höchstens 50 MB.
   - `GET` und `PUT /dateien/<token>` ohne Anmeldung: prüfen beim Einlösen Verbindung, MCP, Person, Not-Aus, Arbeitszeit und die Aktion auf dem Pfad erneut, reichen die Bytes unverändert durch. Log-Eintrag „Datei übertragen“ mit Pfad, Größe und Prüfsumme, nie Inhalt oder Adresse.
   - Tests: `test/m4c-transfers.test.ts` (8) gegen die nachgebaute Nextcloud, jetzt auch mit Binärdateien; 211 Tests grün, auch mit MCP_TEST_ERA=legacy.
-- Offen: Test mit echtem Claude oder ChatGPT in einer Sandbox (dort `PUBLIC_URL` prüfen, die Sandbox braucht Zugang zur Instanz), Release.
+- Offen: Test mit echtem Claude oder ChatGPT in einer Sandbox (dort `PUBLIC_URL` prüfen, die Sandbox braucht Zugang zur Instanz).
 - Danach: Freigabelinks (⚡, Einzelheiten offen).
 
 ## Nach v1
