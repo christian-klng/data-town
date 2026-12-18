@@ -464,7 +464,16 @@ Anlass: Der Admin soll pro Ordner, Repo oder Tabelle festlegen, was möglich ist
 
 ## M4b – Nextcloud bearbeiten (M)
 
-**Stand 18.12.2026: geplant, Konzept bestätigt** (KONZEPT.md, Abschnitt 8, „Nextcloud bearbeiten“).
+**Stand 18.12.2026: umgesetzt, noch nicht veröffentlicht** (KONZEPT.md, Abschnitt 8, „Nextcloud bearbeiten“).
+
+- Umgesetzt:
+  - `src/connectors/nextcloud/dav.ts`: ETag beim Lesen, `PUT` mit `If-Match`, `MOVE` ohne Überschreiben, `DELETE`, Capabilities (Versionen, Papierkorb, Versions-Labels), Label per `PROPPATCH`; 412, 423 und 403 als verständliche Meldungen.
+  - Werkzeuge `nextcloud_edit_file`, `nextcloud_replace_file`, `nextcloud_rename_file`, `nextcloud_create_folder`, `nextcloud_rename_folder`, `nextcloud_move` (mit ✏️ am Ziel über `alsoRequires`), `nextcloud_delete`; „Datei lesen“ nennt die Version und sagt bei gekürzten Dateien, dass nur Textstellen gehen. „Global“ geht bis ⚡.
+  - Strukturänderungen ziehen die Objekte sofort nach (`applyStructureChange`): neuer Pfad für Ordner und alles darunter, verschobener Ordner behält die Einstufung als eigene, gelöschte gelten als verschwunden.
+  - Prüfungen „Versionen“ und „Papierkorb“ mit `disables`: Die Aktion ist dann in der ganzen Quelle „nicht möglich“ (Werkzeug nicht angeboten, Aufruf abgelehnt, im Quellen-Popup ausgegraut mit Grund).
+  - `old_text` und `new_text` stehen im Log nur als Länge.
+  - Tests: `test/m4b-nextcloud-edit.test.ts` (10) gegen die erweiterte nachgebaute Nextcloud; 203 Tests grün, auch mit MCP_TEST_ERA=legacy.
+- Offen: Durchlauf im Browser mit einer echten Nextcloud, Release.
 
 Anlass: Die KI soll bestehende Dateien in der Nextcloud ändern und Ordner pflegen können, nicht nur neue Dateien anlegen.
 

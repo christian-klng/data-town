@@ -1,6 +1,6 @@
 # data-town – Konzept
 
-Stand: 18.12.2026 · Status: Überarbeitung des Rechtemodells bestätigt und in M3a umgesetzt (siehe 8, „Überarbeitung“); Nextcloud bearbeiten bestätigt, Umsetzung in M4b geplant (siehe 8, „Nextcloud bearbeiten“); sonst Konzept vollständig, alle Grundsatzentscheidungen und die Einzelfragen zu M3, M4, M5, M6, M7 und zur MCP-Spezifikation 2026-07-28 bestätigt; Anonymisierung zurückgestellt
+Stand: 18.12.2026 · Status: Überarbeitung des Rechtemodells bestätigt und in M3a umgesetzt (siehe 8, „Überarbeitung“); Nextcloud bearbeiten bestätigt und in M4b umgesetzt (siehe 8, „Nextcloud bearbeiten“); sonst Konzept vollständig, alle Grundsatzentscheidungen und die Einzelfragen zu M3, M4, M5, M6, M7 und zur MCP-Spezifikation 2026-07-28 bestätigt; Anonymisierung zurückgestellt
 
 ## 1. Zweck und Abgrenzung
 
@@ -113,7 +113,7 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
 - **Mail und Nextcloud** (bestätigt am 13.12.2026, streng wie bei GitHub):
   - 🔴: nicht erreichbar, Zugang ungültig, Zertifikat abgelaufen, Nextcloud-Konto ist Admin (mehr Rechte als vorgesehen).
   - Nextcloud prüft keine Schreibrechte (geändert am 16.12.2026): In eigenen Ordnern darf das Konto immer schreiben. „Nur lesen“ setzt data-town selbst durch, ohne ✏️ werden keine Schreibwerkzeuge angeboten.
-  - 🟡: Zertifikat läuft in weniger als 14 Tagen ab; Entwürfe-Ordner fehlt oder ist nicht beschreibbar (nur bei ✏️); Papierkorb fehlt (nur bei ⚡); bei Nextcloud Versionen aus (ab ✏️, geplant, siehe 8); bei C fehlende oder ungültige App-Passwörter (mit Anzahl).
+  - 🟡: Zertifikat läuft in weniger als 14 Tagen ab; Entwürfe-Ordner fehlt oder ist nicht beschreibbar (nur bei ✏️); Papierkorb fehlt (nur bei ⚡); bei Nextcloud Versionen aus (ab ✏️, siehe 8); bei C fehlende oder ungültige App-Passwörter (mit Anzahl).
   - Bei Mail mit Master-User (A) lässt sich „mehr Rechte als vorgesehen“ nicht prüfen. Das steht als Hinweis im Zustand.
 
 ## 7. Einstufung
@@ -211,8 +211,8 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
   - **Zugang:** ein Nextcloud-Konto mit App-Passwort, über WebDAV. Anmelden geht mit Nutzer-ID oder E-Mail.
   - **Objekte** (geändert am 16.12.2026): alle Ordner, die das Konto sieht, also eigene und mit ihm geteilte (auch Gruppenordner), mit Unterordnern als Baum, bis 3 Ebenen tief. Sie kommen als ⬜ und sind gesperrt, bis ein Admin sie einstuft. Die Feinsteuerung liegt damit in data-town, nicht in den Freigaben der Nextcloud.
   - **Schreiben** (geändert am 17.12.2026): ✏️ legt eine neue Datei in einem Ordner mit ✏️ an, nie überschreibend: Bei gleichem Namen bekommt die Datei „(2)“. Der Ordner muss in der Nextcloud Anlegen erlauben, sonst ist ✏️ dort „nicht möglich“. Eine frühere KI-Ablage ist ein normaler Ordner, data-town legt sie nicht mehr an.
-  - **Aktionen:** 👁 Ordner auflisten, Dateien suchen, Datei lesen. ✏️ Datei anlegen. Bis zur Umsetzung von „Nextcloud bearbeiten“ (unten) geht die Quelle höchstens bis „Lesen + Entwürfe“.
-- **Nextcloud bearbeiten** (bestätigt am 18.12.2026, Umsetzung in M4b; Office-Dateien und Freigabelinks in M4c, Einzelfragen offen):
+  - **Aktionen:** 👁 Ordner auflisten, Dateien suchen, Datei lesen. ✏️ Datei anlegen. Dazu die Aktionen aus „Nextcloud bearbeiten“ (unten); die Quelle geht damit bis ⚡, mit zweiter Person.
+- **Nextcloud bearbeiten** (bestätigt am 18.12.2026, umgesetzt in M4b; Office-Dateien und Freigabelinks in M4c, Einzelfragen offen):
   - **Aktionen und Stufen** (bestätigt am 18.12.2026, ersetzt die Einteilung vom 17.12.2026, nach der Überschreiben ⚡ war):
 
     | Aktion | Stufe | Bedingung |

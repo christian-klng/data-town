@@ -2,7 +2,8 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 
 /**
- * Nachgebaute Nextcloud für Tests: WebDAV (PROPFIND, GET, PUT, MKCOL, SEARCH), status.php und die OCS-Nutzerdaten.
+ * Nachgebaute Nextcloud für Tests: WebDAV (PROPFIND, GET, PUT, MKCOL, MOVE, DELETE, SEARCH), status.php, die
+ * OCS-Nutzerdaten und Capabilities, Versionen mit Labels, Papierkorb, Sperren und ETags (`If-Match`).
  * Ein technischer Nutzer "dt-tech" mit App-Passwort, Anmeldung auch per E-Mail; die Dateien liegen als Baum in `state.files`.
  */
 
@@ -18,6 +19,12 @@ export interface FakeNode {
   content?: Buffer;
   contentType?: string;
   fileId: number;
+  etag: string;
+  modified: Date;
+  /** Frühere Inhalte (Versionen), älteste zuerst. */
+  versions: Buffer[];
+  /** Label der aktuellen Version (Versionen-Seitenleiste). */
+  label?: string;
 }
 
 export interface FakeNextcloud {
@@ -27,10 +34,17 @@ export interface FakeNextcloud {
     files: Map<string, FakeNode>;
     groups: string[];
     maintenance: boolean;
+    capabilities: { versioning: boolean; undelete: boolean; versionLabeling: boolean };
+    /** Gesperrte Pfade (z.B. in Nextcloud Office geöffnet): Ändern, Verschieben und Löschen liefern 423. */
+    locked: Set<string>;
+    /** Gelöschte Einträge im Papierkorb. */
+    trash: { path: string; node: FakeNode }[];
   };
   /** Methode und Pfad aller Anfragen. */
   requests: string[];
-  add(path: string, node: Omit<Partial<FakeNode>, "content"> & { content?: string }): void;
+  add(path: string, node: Omit<Partial<FakeNode>, "content" | "versions" | "etag" | "modified"> & { content?: string }): void;
+  /** Ändert eine Datei wie eine Person in der Nextcloud (neue Version, neuer ETag). */
+  edit(path: string, content: string): void;
   close(): Promise<void>;
 }
 
@@ -40,23 +54,53 @@ function escapeXml(value: string): string {
 
 export async function startFakeNextcloud(): Promise<FakeNextcloud> {
   let nextId = 100;
-  const files = new Map<string, FakeNode>([["", { dir: true, permissions: "RGDNVCK", fileId: nextId++ }]]);
-  const state: FakeNextcloud["state"] = { files, groups: ["mitarbeitende"], maintenance: false };
+  let nextEtag = 1;
+  const etag = () => `e${nextEtag++}`;
+  const START = new Date("2026-12-01T09:00:00Z");
+  const node = (fields: Partial<FakeNode> & { dir: boolean; permissions: string }): FakeNode => ({
+    fileId: nextId++,
+    etag: etag(),
+    modified: START,
+    versions: [],
+    ...fields,
+  });
+  const files = new Map<string, FakeNode>([["", node({ dir: true, permissions: "RGDNVCK" })]]);
+  const state: FakeNextcloud["state"] = {
+    files,
+    groups: ["mitarbeitende"],
+    maintenance: false,
+    capabilities: { versioning: true, undelete: true, versionLabeling: true },
+    locked: new Set(),
+    trash: [],
+  };
   const requests: string[] = [];
+  // Änderungszeit in ganzen Sekunden, jede Änderung eine Sekunde später (die Versionen heißen danach).
+  let clock = Math.floor(Date.now() / 1000);
+  const tick = () => new Date((clock += 1) * 1000);
+  const parentOf = (path: string) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
+  const under = (path: string) => [...files.keys()].filter((candidate) => candidate === path || candidate.startsWith(`${path}/`));
 
-  const add: FakeNextcloud["add"] = (path, node) => {
+  const add: FakeNextcloud["add"] = (path, fields) => {
     const parts = path.split("/").filter(Boolean);
     for (let index = 1; index < parts.length; index += 1) {
       const parent = parts.slice(0, index).join("/");
-      if (!files.has(parent)) files.set(parent, { dir: true, permissions: node.permissions ?? "SRGDNV", fileId: nextId++ });
+      if (!files.has(parent)) files.set(parent, nodeOf({ dir: true, permissions: fields.permissions ?? "SRGDNV" }));
     }
-    files.set(parts.join("/"), {
-      dir: node.dir ?? node.content === undefined,
-      permissions: node.permissions ?? "SRGDNV",
-      content: node.content === undefined ? undefined : Buffer.from(node.content),
-      contentType: node.contentType ?? (node.content === undefined ? undefined : "text/plain"),
-      fileId: node.fileId ?? nextId++,
-    });
+    files.set(
+      parts.join("/"),
+      nodeOf({
+        dir: fields.dir ?? fields.content === undefined,
+        permissions: fields.permissions ?? "SRGDNV",
+        content: fields.content === undefined ? undefined : Buffer.from(fields.content),
+        contentType: fields.contentType ?? (fields.content === undefined ? undefined : "text/plain"),
+        ...(fields.fileId ? { fileId: fields.fileId } : {}),
+      }),
+    );
+  };
+  const nodeOf = node;
+  const edit: FakeNextcloud["edit"] = (path, content) => {
+    const current = files.get(path)!;
+    files.set(path, { ...current, versions: [...current.versions, current.content ?? Buffer.alloc(0)], content: Buffer.from(content), etag: etag(), modified: tick(), label: undefined });
   };
 
   const root = `/remote.php/dav/files/${NC_USER}/`;
@@ -72,7 +116,8 @@ export async function startFakeNextcloud(): Promise<FakeNextcloud> {
 <d:propstat><d:prop>
 <d:resourcetype>${node.dir ? "<d:collection/>" : ""}</d:resourcetype>
 ${node.dir ? "" : `<d:getcontentlength>${node.content?.length ?? 0}</d:getcontentlength><d:getcontenttype>${escapeXml(node.contentType ?? "application/octet-stream")}</d:getcontenttype>`}
-<d:getlastmodified>Tue, 01 Dec 2026 09:00:00 GMT</d:getlastmodified>
+<d:getlastmodified>${node.modified.toUTCString()}</d:getlastmodified>
+<d:getetag>&quot;${node.etag}&quot;</d:getetag>
 <oc:permissions>${node.permissions}</oc:permissions>
 <oc:fileid>${node.fileId}</oc:fileid>
 <oc:size>${node.content?.length ?? 0}</oc:size>
@@ -115,6 +160,25 @@ ${node.dir ? "" : `<d:getcontentlength>${node.content?.length ?? 0}</d:getconten
         });
       }
 
+      if (url.pathname === "/ocs/v2.php/cloud/capabilities") {
+        const caps = state.capabilities;
+        return send(
+          200,
+          JSON.stringify({ ocs: { meta: { status: "ok" }, data: { capabilities: { files: { versioning: caps.versioning, undelete: caps.undelete, version_labeling: caps.versionLabeling } } } } }),
+          { "content-type": "application/json" },
+        );
+      }
+
+      const versionsRoot = `/remote.php/dav/versions/${NC_USER}/versions/`;
+      if (request.method === "PROPPATCH" && url.pathname.startsWith(versionsRoot)) {
+        if (!state.capabilities.versioning || !state.capabilities.versionLabeling) return send(405);
+        const [fileId, seconds] = url.pathname.slice(versionsRoot.length).split("/");
+        const file = [...files.values()].find((candidate) => String(candidate.fileId) === fileId);
+        if (!file || Math.floor(file.modified.getTime() / 1000) !== Number(seconds)) return send(404);
+        file.label = (/<nc:version-label>([^<]*)<\/nc:version-label>/.exec(body.toString("utf8"))?.[1] ?? "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+        return send(207, multistatus([]), { "content-type": "application/xml" });
+      }
+
       if (request.method === "SEARCH" && url.pathname === "/remote.php/dav/") {
         const xml = body.toString("utf8");
         const scope = /<d:href>\/files\/[^/]+\/([^<]*)<\/d:href>/.exec(xml)?.[1] ?? "";
@@ -143,21 +207,63 @@ ${node.dir ? "" : `<d:getcontentlength>${node.content?.length ?? 0}</d:getconten
         }
         case "GET": {
           if (!node || node.dir) return send(404);
-          return send(200, node.content?.toString("utf8") ?? "", { "content-type": node.contentType ?? "application/octet-stream", "content-length": String(node.content?.length ?? 0) });
+          return send(200, node.content?.toString("utf8") ?? "", {
+            "content-type": node.contentType ?? "application/octet-stream",
+            "content-length": String(node.content?.length ?? 0),
+            etag: `"${node.etag}"`,
+          });
         }
         case "MKCOL": {
           if (node) return send(405);
-          const parent = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
-          if (!files.get(parent)?.dir) return send(409);
-          files.set(path, { dir: true, permissions: "RGDNVCK", fileId: nextId++ });
+          if (!files.get(parentOf(path))?.dir) return send(409);
+          files.set(path, nodeOf({ dir: true, permissions: "RGDNVCK", modified: tick() }));
           return send(201);
         }
         case "PUT": {
           if (node && request.headers["if-none-match"] === "*") return send(412);
-          const parent = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
-          if (!files.get(parent)?.dir) return send(409);
-          files.set(path, { dir: false, permissions: "RGDNVW", content: body, contentType: String(request.headers["content-type"] ?? "application/octet-stream"), fileId: node?.fileId ?? nextId++ });
-          return send(node ? 204 : 201);
+          const ifMatch = request.headers["if-match"];
+          if (ifMatch !== undefined && (!node || ifMatch !== `"${node.etag}"`)) return send(412);
+          if (node && state.locked.has(path)) return send(423);
+          if (node && node.permissions && !node.permissions.includes("W")) return send(403);
+          if (!files.get(parentOf(path))?.dir) return send(409);
+          const versions = node && state.capabilities.versioning ? [...node.versions, node.content ?? Buffer.alloc(0)] : [];
+          const next = nodeOf({
+            dir: false,
+            permissions: node?.permissions ?? "RGDNVW",
+            content: body,
+            contentType: String(request.headers["content-type"] ?? "application/octet-stream"),
+            fileId: node?.fileId ?? nextId++,
+            modified: tick(),
+            versions,
+          });
+          files.set(path, next);
+          return send(node ? 204 : 201, "", { etag: `"${next.etag}"` });
+        }
+        case "MOVE": {
+          if (!node) return send(404);
+          const destination = decodeURIComponent(new URL(String(request.headers.destination ?? "")).pathname.slice(root.length)).replace(/\/+$/, "");
+          if (under(path).some((candidate) => state.locked.has(candidate))) return send(423);
+          if (node.permissions && !node.permissions.includes("V")) return send(403);
+          if (files.has(destination)) return send(request.headers.overwrite === "F" ? 412 : 501);
+          if (!files.get(parentOf(destination))?.dir) return send(409);
+          // Aus einer Freigabe in einen eigenen Ordner verschoben, gehört es danach dem Konto (kein S mehr).
+          const ownTarget = !/S/.test(files.get(parentOf(destination))!.permissions);
+          for (const candidate of under(path)) {
+            const moved = files.get(candidate)!;
+            files.delete(candidate);
+            files.set(`${destination}${candidate.slice(path.length)}`, ownTarget ? { ...moved, permissions: moved.permissions.replace("S", "") } : moved);
+          }
+          return send(201);
+        }
+        case "DELETE": {
+          if (!node) return send(404);
+          if (under(path).some((candidate) => state.locked.has(candidate))) return send(423);
+          if (node.permissions && !node.permissions.includes("D")) return send(403);
+          for (const candidate of under(path)) {
+            if (state.capabilities.undelete) state.trash.push({ path: candidate, node: files.get(candidate)! });
+            files.delete(candidate);
+          }
+          return send(204);
         }
         default:
           return send(405);
@@ -171,6 +277,7 @@ ${node.dir ? "" : `<d:getcontentlength>${node.content?.length ?? 0}</d:getconten
     state,
     requests,
     add,
+    edit,
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }

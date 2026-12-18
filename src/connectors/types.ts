@@ -53,7 +53,22 @@ export interface HealthCheck {
   label: string;
   status: HealthStatus;
   message: string;
+  /**
+   * Aktionen, die wegen dieser Prüfung in der ganzen Quelle „nicht möglich“ sind (z.B. „Datei bearbeiten“, wenn in
+   * der Nextcloud Versionen aus sind). Grund ist `reason`, sonst `message`.
+   */
+  disables?: string[];
+  reason?: string;
 }
+
+/**
+ * Änderung der Struktur durch ein Werkzeug (z.B. Ordner verschoben). Die Pipeline zieht die Objekte sofort nach,
+ * damit Pfade und Rechte bis zur nächsten Synchronisierung stimmen.
+ * - move: Pfad und Elternobjekt ändern sich, ein verschobenes Objekt behält seine Einstufung als eigene,
+ * - rename: nur der Pfad ändert sich,
+ * - delete: das Objekt und alles darunter gilt als verschwunden.
+ */
+export type StructureChange = { kind: "move" | "rename"; from: string; to: string } | { kind: "delete"; path: string };
 
 /** Eine angebundene Quelle, wie der Connector sie sieht. */
 export interface SourceInfo {
@@ -138,6 +153,15 @@ export interface ConnectorContext {
    * 🔴-Unterordner beim Auflisten seines Elternordners.
    */
   knownObjects?: { name: string; readable: boolean }[];
+  /** Meldet eine Änderung der Struktur (siehe StructureChange). */
+  structureChanged?: (change: StructureChange) => Promise<void>;
+}
+
+/** Aktionen, die laut Gesundheitsprüfung in der ganzen Quelle nicht möglich sind, mit Grund. */
+export function unavailableActions(checks: readonly HealthCheck[] | null | undefined): Record<string, string> {
+  const result: Record<string, string> = {};
+  for (const check of checks ?? []) for (const id of check.disables ?? []) result[id] ??= check.reason ?? check.message;
+  return result;
 }
 
 /** Liegt der Pfad an oder unter einem Objekt, das die Person nicht lesen darf? Groß- und Kleinschreibung egal. */
@@ -250,7 +274,7 @@ export interface Connector {
   changesSince?(ctx: ConnectorContext, object: SourceObject, since: Date): Promise<Change[]>;
   /** Warum ein freigegebenes Objekt kein Schreibziel ist (z.B. „archiviert“), sonst null. */
   writeTargetProblem?(object: Pick<SourceObject, "metadata" | "kind">): string | null;
-  /** Höchste Einstellung, die die Quelle zulässt (z.B. Nextcloud in M4 nur bis „Lesen + Entwürfe“). */
+  /** Höchste Einstellung, die die Quelle zulässt (z.B. Mail bis ⚡, eine reine Lese-API nur bis „Nur lesen“). */
   maxAccessLevel?: ActionLevel;
   /**
    * Kontozuordnung automatisch über die E-Mail-Adresse (KONZEPT.md, Abschnitt 5): Für welche dieser Personen gibt es

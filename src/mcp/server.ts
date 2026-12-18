@@ -14,6 +14,7 @@ import {
   type Document,
   type SourceKind,
   type SourceObject,
+  type StructureChange,
   type ToolDefinition,
 } from "../connectors/types.js";
 import type { GrantInfo } from "../oauth/oauth.js";
@@ -27,6 +28,7 @@ import {
   type EffectiveRules,
 } from "../safety/rules.js";
 import {
+  applyStructureChange,
   connectorContext,
   errorMessage,
   findObjectCandidates,
@@ -257,6 +259,7 @@ async function runTool(
         actor: { label: userLabel(call.user), mcp: call.mcp.name },
         maxRecords: rules.maxRecords,
         knownObjects: all.map((row) => ({ name: row.name, readable: readable.has(row.id) })),
+        structureChanged: (change: StructureChange) => applyStructureChange(deps.sql, sourceId, change),
       };
       const raw = await tool.run(ctx, args, "object" in targets ? { object: objects[0]!, extra: targets.extra } : { objects });
       documents.push(...toDocuments(source.name, source.kind, objects, raw));
@@ -377,7 +380,7 @@ function errorResult(text: string): CallToolResult {
 }
 
 /** Parameter, die Inhalte tragen (Text eines Issues, Dateien, Commit-Nachricht): im Log nur ihre Länge. */
-const CONTENT_PARAMS = new Set(["title", "body", "message", "files", "content", "subject", "to", "cc", "text"]);
+const CONTENT_PARAMS = new Set(["title", "body", "message", "files", "content", "subject", "to", "cc", "text", "old_text", "new_text"]);
 
 /** Parameter fürs Log: kurz, ohne Inhalte und ohne verschachtelte Werte. */
 function loggableParams(args: Record<string, unknown>): Record<string, unknown> {

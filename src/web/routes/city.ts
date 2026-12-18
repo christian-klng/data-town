@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { ROLE_LABELS, userLabel } from "../../auth/users.js";
 import { appPermissionsUrl } from "../../connectors/github/setup.js";
 import { connectorFor } from "../../connectors/registry.js";
-import { RELEASABLE } from "../../connectors/types.js";
+import { RELEASABLE, unavailableActions } from "../../connectors/types.js";
 import { listAccounts } from "../../access/accounts.js";
 import { expandGrants, listGrants, objectCapabilities } from "../../mcp/grants.js";
 import { listMcps, TEMPLATE_LABELS } from "../../mcp/mcps.js";
@@ -159,7 +159,12 @@ export function registerCityRoutes(app: FastifyInstance, deps: AppDeps): void {
         accessLevel: source.accessLevel,
         maxAccessLevel: connectorFor(source.kind).maxAccessLevel ?? "execute",
         // Aktionskatalog des Connectors, für die Aktionen pro Bereich.
-        actions: connectorFor(source.kind).actions.map((action) => ({ id: action.id, label: action.label, level: action.level })),
+        actions: connectorFor(source.kind).actions.map((action) => ({
+          id: action.id,
+          label: action.label,
+          level: action.level,
+          unavailable: unavailableActions(source.healthChecks)[action.id] ?? null,
+        })),
         mode: source.kind === "imap" ? ((source.config as { mode?: string }).mode ?? "master") : null,
         accounts: connectorFor(source.kind).verifyAccount ? sourceAccounts : null,
         stop: stopView(stops.find((stop) => stop.scope === "source" && stop.sourceId === source.id)),

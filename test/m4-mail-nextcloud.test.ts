@@ -488,9 +488,10 @@ describe("M4: Nextcloud", () => {
     expect(objects["Eigene Projekte"]).toMatchObject({ kind: "folder", parent_id: null, classification: "unclassified" });
     expect(objects["Vertrieb/Personal"]).toMatchObject({ parent_id: objects.Vertrieb!.id, classification_inherited: true });
 
-    // Höchstens „Lesen + Entwürfe“.
+    // ⚡ geht seit M4b auch bei Nextcloud, wartet aber auf eine zweite Person.
     const execute = await api("anna", "PUT", `/api/admin/sources/${sourceId}/access`, { level: "execute" });
-    expect(execute.status).toBe(400);
+    expect(execute.json).toMatchObject({ pending: true });
+    expect((await api("anna", "POST", `/api/admin/sources/${sourceId}/access/discard`)).status).toBe(200);
   });
 
   it("vergibt ✏️ nur in Ordnern, in denen das Konto Dateien anlegen darf, und nur bis zur Grenze des Bereichs", async () => {

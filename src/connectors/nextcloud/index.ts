@@ -2,7 +2,9 @@ import { z } from "zod";
 import { isTextLike } from "../imap/mime.js";
 import {
   attributionFooter,
+  CLASSIFICATION_LABELS,
   isHidden,
+  STRICTNESS,
   UserFacingError,
   type Connector,
   type ConnectorContext,
@@ -13,17 +15,21 @@ import {
   type ToolDefinition,
   type ToolTarget,
 } from "../types.js";
-import { cleanPath, httpsCertificate, NextcloudDav, nextcloudConfig, type DavEntry } from "./dav.js";
+import { cleanPath, cleanEtag, httpsCertificate, NextcloudDav, nextcloudConfig, type DavEntry, type NextcloudCapabilities } from "./dav.js";
 
 /**
  * Nextcloud-Connector (tief, Zugangsmuster B) mit einem Nextcloud-Konto ohne Admin-Rechte.
  * Objekte: alle Ordner, die das Konto sieht (eigene und mit ihm geteilte), mit Unterordnern als Baum (bis 3 Ebenen).
  * Neue Ordner sind ⬜, was die KI lesen darf, regelt die Einstufung (KONZEPT.md, Abschnitt 7).
  *
- * Stufen (KONZEPT.md, Abschnitt 8, „Überarbeitung“):
- * - 👁 Ordner auflisten, Dateien suchen, Datei lesen,
- * - ✏️ Datei anlegen: in jedem Ordner mit ✏️, nie überschreibend („(2)“). Die frühere KI-Ablage ist ein normaler Ordner.
- * ⚡ (Überschreiben, Löschen, Verschieben) kommt später: Die Quelle geht höchstens bis „Lesen + Entwürfe“.
+ * Stufen (KONZEPT.md, Abschnitt 8, „Überarbeitung“ und „Nextcloud bearbeiten“):
+ * - 👁 Ordner auflisten, Dateien suchen, Datei lesen (mit Versionskennung),
+ * - ✏️ Datei anlegen (nie überschreibend, „(2)“), Datei bearbeiten (Textstelle oder ganze Datei, nur mit passender
+ *   Versionskennung und nur, wenn die Nextcloud Versionen führt), Datei umbenennen, Ordner anlegen, Ordner umbenennen,
+ * - ⚡ Datei oder Ordner verschieben (✏️ am Ziel, nie lockerer eingestuft), Datei oder Ordner löschen (nur mit
+ *   Papierkorb). Geteilte Ordner anderer werden nie verschoben oder gelöscht.
+ * Zusätzlich gilt, was die Nextcloud pro Eintrag erlaubt (W ändern, N umbenennen, V verschieben, D löschen,
+ * C Datei anlegen, K Ordner anlegen).
  */
 const MAX_DEPTH = 3;
 const MAX_OBJECTS = 2000;
@@ -42,6 +48,8 @@ interface FolderMeta {
 const isShared = (entry: DavEntry) => /[SM]/.test(entry.permissions);
 /** C = darf im Ordner Dateien anlegen. */
 const canCreate = (permissions: string) => /C/.test(permissions);
+/** Erlaubt die Nextcloud diese Änderung? Ohne Angabe (leere Rechte) entscheidet die Nextcloud beim Schreiben selbst. */
+const nextcloudAllows = (entry: DavEntry, letter: string) => entry.permissions === "" || entry.permissions.includes(letter);
 
 function objectPath(object: SourceObject): string {
   return (object.metadata as FolderMeta).path ?? object.name;
@@ -54,7 +62,9 @@ function size(bytes: number): string {
 }
 
 function truncate(text: string): string {
-  return text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}\n\n[… gekürzt, ${text.length} Zeichen insgesamt]` : text;
+  return text.length > MAX_TEXT
+    ? `${text.slice(0, MAX_TEXT)}\n\n[… gekürzt, ${text.length} Zeichen insgesamt. Ganz ersetzen lässt sich diese Datei nicht, nur einzelne Textstellen.]`
+    : text;
 }
 
 function single(target: ToolTarget): SourceObject {
@@ -124,8 +134,53 @@ async function healthCheck(ctx: ConnectorContext): Promise<HealthCheck[]> {
       : { id: "folders", label: "Ordner", status: "yellow", message: "Das Konto hat noch keine Ordner, weder eigene noch geteilte." },
   );
 
+  checks.push(...(await capabilityChecks(ctx, dav)));
   checks.push({ id: "expiry", label: "Ablauf", status: "green", message: "Das App-Passwort läuft nicht ab." });
   return checks;
+}
+
+/**
+ * Versionen und Papierkorb (KONZEPT.md, Abschnitt 8, „Nextcloud bearbeiten“): Ohne Versionen ist „Datei bearbeiten“
+ * nicht möglich, ohne Papierkorb „löschen“. Gelb nur, wenn „Global“ die Stufe überhaupt hergibt.
+ */
+async function capabilityChecks(ctx: ConnectorContext, dav: NextcloudDav): Promise<HealthCheck[]> {
+  let caps: NextcloudCapabilities;
+  try {
+    caps = await dav.capabilities();
+  } catch (error) {
+    const message = `Nicht lesbar, ob Versionen und Papierkorb aktiv sind (${error instanceof Error ? error.message : String(error)}).`;
+    return [
+      { id: "versions", label: "Versionen", status: ctx.source.accessLevel === "read" ? "green" : "yellow", message, disables: ["files.edit"], reason: "unklar, ob die Nextcloud Versionen führt" },
+      { id: "trash", label: "Papierkorb", status: ctx.source.accessLevel === "execute" ? "yellow" : "green", message, disables: ["files.delete"], reason: "unklar, ob die Nextcloud einen Papierkorb hat" },
+    ];
+  }
+  return [
+    caps.versioning
+      ? {
+          id: "versions",
+          label: "Versionen",
+          status: "green",
+          message: "Aktiv: Jede Änderung lässt sich in der Nextcloud rückgängig machen. Alte Versionen dünnt die Nextcloud nach ihren eigenen Regeln aus.",
+        }
+      : {
+          id: "versions",
+          label: "Versionen",
+          status: ctx.source.accessLevel === "read" ? "green" : "yellow",
+          message: "In der Nextcloud sind Versionen aus. „Datei bearbeiten“ ist deshalb nicht möglich, neue Dateien anlegen geht.",
+          disables: ["files.edit"],
+          reason: "In der Nextcloud sind Versionen aus",
+        },
+    caps.undelete
+      ? { id: "trash", label: "Papierkorb", status: "green", message: "Aktiv: Gelöschtes landet im Papierkorb der Nextcloud." }
+      : {
+          id: "trash",
+          label: "Papierkorb",
+          status: ctx.source.accessLevel === "execute" ? "yellow" : "green",
+          message: "In der Nextcloud ist der Papierkorb aus. „Löschen“ ist deshalb nicht möglich.",
+          disables: ["files.delete"],
+          reason: "In der Nextcloud ist der Papierkorb aus",
+        },
+  ];
 }
 
 async function listObjects(ctx: ConnectorContext): Promise<DiscoveredObject[]> {
@@ -269,14 +324,15 @@ const readTools: ToolDefinition[] = [
       if (!isTextLike(type, entry.name)) {
         return [{ id: `file:${entry.path}`, title: entry.name, objectExternalId: object.externalId, text: `${head}\n\nDieses Format liefert data-town nicht als Text.` }];
       }
-      const { bytes } = await dav.read(path, MAX_READ_BYTES);
+      const { bytes, etag } = await dav.read(path, MAX_READ_BYTES);
+      const version = etag ?? entry.etag;
       return [
         {
           id: `file:${entry.path}`,
           title: entry.name,
           objectExternalId: object.externalId,
           updatedAt: entry.modified ?? undefined,
-          text: `${head}\n\n${truncate(new TextDecoder("utf-8").decode(bytes))}`,
+          text: `${head}${version ? `\nVersion: ${version} (zum Bearbeiten angeben)` : ""}\n\n${truncate(new TextDecoder("utf-8").decode(bytes))}`,
         },
       ];
     },
@@ -339,19 +395,280 @@ const writeTools: ToolDefinition[] = [
   },
 ];
 
+/** Ist der Eintrag der Anfang einer Freigabe, die jemand anderes mit dem Konto geteilt hat? Darunter ist er es nicht. */
+async function isShareRoot(dav: NextcloudDav, entry: DavEntry): Promise<boolean> {
+  if (!isShared(entry)) return false;
+  const parent = parentOf(entry.path);
+  if (!parent) return true;
+  const above = await dav.stat(parent);
+  return !above || !isShared(above);
+}
+
+function parentOf(path: string): string {
+  return path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+}
+
+const nameParam = z
+  .string()
+  .min(1)
+  .max(200)
+  .regex(/^[^\\/:*?"<>|]+$/, "Nur ein Name, ohne Ordner und ohne die Zeichen \\ / : * ? \" < > |")
+  .refine((value) => value.trim() !== "." && value.trim() !== "..", "Ungültiger Name.");
+
+/** Eintrag zu einem Pfad, den die Person sehen darf, sonst „Nicht gefunden“ (🔴 bleibt unsichtbar). */
+async function visibleEntry(ctx: ConnectorContext, dav: NextcloudDav, raw: unknown): Promise<DavEntry> {
+  const path = cleanPath(String(raw));
+  if (!path || isHidden(ctx, path)) throw new UserFacingError(`Nicht gefunden: ${path || "/"}`);
+  const entry = await dav.stat(path);
+  if (!entry) throw new UserFacingError(`Nicht gefunden: ${path}`);
+  return entry;
+}
+
+/** Text einer Datei zum Bearbeiten: nur Text-Formate, nur mit passender Versionskennung. */
+async function editableText(ctx: ConnectorContext, dav: NextcloudDav, raw: unknown, version: unknown): Promise<{ entry: DavEntry; text: string; etag: string }> {
+  const entry = await visibleEntry(ctx, dav, raw);
+  if (entry.isDir) throw new UserFacingError(`${entry.path} ist ein Ordner.`);
+  if (!isTextLike(entry.contentType ?? "application/octet-stream", entry.name)) {
+    throw new UserFacingError(`${entry.path} ist keine Textdatei. Bearbeiten geht nur bei Text-Formaten wie .md, .txt oder .csv.`);
+  }
+  if (!nextcloudAllows(entry, "W")) throw new UserFacingError(`Die Nextcloud erlaubt nicht, ${entry.path} zu ändern.`);
+  const caps = await dav.capabilities();
+  if (!caps.versioning) throw new UserFacingError("In der Nextcloud sind Versionen aus. Bearbeiten ist deshalb nicht möglich.");
+  const expected = cleanEtag(String(version));
+  const { bytes, etag } = await dav.read(entry.path, MAX_READ_BYTES);
+  const current = etag ?? entry.etag;
+  if (!expected || !current || current !== expected) {
+    throw new UserFacingError(`${entry.path} wurde inzwischen geändert. Bitte die Datei neu lesen und mit der neuen Version erneut versuchen.`);
+  }
+  return { entry, text: new TextDecoder("utf-8").decode(bytes), etag: current };
+}
+
+/** Schreibt den neuen Text (nur bei unveränderter Version) und gibt der neuen Version ein Label. */
+async function saveText(ctx: ConnectorContext, dav: NextcloudDav, entry: DavEntry, etag: string, text: string): Promise<string> {
+  const extension = entry.name.includes(".") ? entry.name.slice(entry.name.lastIndexOf(".") + 1).toLowerCase() : "";
+  const type = entry.contentType ?? TEXT_TYPES[extension] ?? "text/plain; charset=utf-8";
+  const bytes = new TextEncoder().encode(text);
+  const reported = await dav.replace(entry.path, bytes, type, etag);
+  const after = await dav.stat(entry.path);
+  const next = reported ?? after?.etag ?? null;
+  let labelled = false;
+  if (after?.fileId && after.modified && ctx.actor) {
+    try {
+      labelled = await dav.labelVersion(after.fileId, after.modified, `Data Town für ${ctx.actor.label} · MCP ${ctx.actor.mcp}`);
+    } catch (error) {
+      ctx.logger.warn({ err: error }, "Label der Version nicht gesetzt");
+    }
+  }
+  return `Gespeichert: ${entry.path} (${size(bytes.byteLength)}).${next ? ` Neue Version: ${next}.` : ""}${labelled ? " Die Version trägt in der Nextcloud ein Label mit Person und MCP." : ""}`;
+}
+
+const versionParam = z.string().min(1).max(200).describe("Version aus nextcloud_read_file (Zeile „Version: …“)");
+
+const editTools: ToolDefinition[] = [
+  {
+    name: "nextcloud_edit_file",
+    actionId: "files.edit",
+    title: "Nextcloud: Textstelle ersetzen",
+    description:
+      "Ersetzt in einer Textdatei genau eine Textstelle. Der alte Text muss genau einmal vorkommen. Braucht die Version aus nextcloud_read_file; hat sich die Datei inzwischen geändert, wird abgelehnt.",
+    objectParam: "path",
+    objectMatch: "path",
+    inputSchema: {
+      path: pathParam,
+      version: versionParam,
+      old_text: z.string().min(1).max(100_000).describe("Bisheriger Text, genau so, wie er in der Datei steht"),
+      new_text: z.string().max(1_000_000).describe("Neuer Text an seiner Stelle (leer = Stelle löschen)"),
+    },
+    async run(ctx, input, target) {
+      const object = single(target);
+      const dav = new NextcloudDav(ctx);
+      const { entry, text, etag } = await editableText(ctx, dav, input.path, input.version);
+      const old = String(input.old_text);
+      const count = text.split(old).length - 1;
+      if (count === 0) throw new UserFacingError("Der alte Text kommt in der Datei nicht vor. Bitte genau so angeben, wie er in der Datei steht.");
+      if (count > 1) throw new UserFacingError(`Der alte Text kommt ${count}-mal vor. Bitte mehr umgebenden Text angeben, damit die Stelle eindeutig ist.`);
+      const next = text.replace(old, () => String(input.new_text));
+      return [{ id: `file:${entry.path}`, title: entry.name, objectExternalId: object.externalId, text: await saveText(ctx, dav, entry, etag, next) }];
+    },
+  },
+  {
+    name: "nextcloud_replace_file",
+    actionId: "files.edit",
+    title: "Nextcloud: ganze Datei ersetzen",
+    description:
+      "Ersetzt den ganzen Inhalt einer Textdatei. Nur für Dateien, die nextcloud_read_file vollständig geliefert hat (nicht gekürzt). Braucht die Version aus nextcloud_read_file.",
+    objectParam: "path",
+    objectMatch: "path",
+    inputSchema: {
+      path: pathParam,
+      version: versionParam,
+      content: z.string().max(1_000_000).describe("Neuer vollständiger Inhalt der Datei"),
+    },
+    async run(ctx, input, target) {
+      const object = single(target);
+      const dav = new NextcloudDav(ctx);
+      const { entry, text, etag } = await editableText(ctx, dav, input.path, input.version);
+      if (text.length > MAX_TEXT) {
+        throw new UserFacingError(`${entry.path} ist zu lang, um sie ganz zu ersetzen (beim Lesen gekürzt). Bitte mit nextcloud_edit_file einzelne Textstellen ändern.`);
+      }
+      return [{ id: `file:${entry.path}`, title: entry.name, objectExternalId: object.externalId, text: await saveText(ctx, dav, entry, etag, String(input.content)) }];
+    },
+  },
+  {
+    name: "nextcloud_rename_file",
+    actionId: "files.rename",
+    title: "Nextcloud: Datei umbenennen",
+    description: "Gibt einer Datei einen neuen Namen im selben Ordner. Gibt es den Namen schon, wird abgelehnt.",
+    objectParam: "path",
+    objectMatch: "path",
+    inputSchema: { path: pathParam, new_name: nameParam.describe('Neuer Dateiname ohne Ordner, z.B. "Angebot final.md"') },
+    async run(ctx, input, target) {
+      const object = single(target);
+      const dav = new NextcloudDav(ctx);
+      const entry = await visibleEntry(ctx, dav, input.path);
+      if (entry.isDir) throw new UserFacingError(`${entry.path} ist ein Ordner. Dafür nextcloud_rename_folder verwenden.`);
+      return [{ id: `file:${entry.path}`, title: entry.name, objectExternalId: object.externalId, text: await rename(ctx, dav, entry, String(input.new_name)) }];
+    },
+  },
+  {
+    name: "nextcloud_create_folder",
+    actionId: "folders.create",
+    title: "Nextcloud: Ordner anlegen",
+    description: "Legt einen neuen Unterordner in einem Ordner an, in dem Schreiben freigegeben ist.",
+    objectParam: "folder",
+    objectMatch: "path",
+    inputSchema: {
+      folder: z.string().min(1).max(1000).describe('Vorhandener Ordner, z.B. "Vertrieb/Angebote"'),
+      name: nameParam.describe('Name des neuen Ordners, z.B. "2027"'),
+    },
+    async run(ctx, input, target) {
+      const object = single(target);
+      const dav = new NextcloudDav(ctx);
+      const parent = await visibleEntry(ctx, dav, input.folder);
+      if (!parent.isDir) throw new UserFacingError(`Ordner nicht gefunden: ${parent.path}`);
+      if (!nextcloudAllows(parent, "K")) throw new UserFacingError(`In ${parent.path} darf das Nextcloud-Konto keine Ordner anlegen.`);
+      const path = `${parent.path}/${String(input.name).trim()}`;
+      if (!(await dav.mkcol(path))) throw new UserFacingError(`${path} gibt es schon.`);
+      return [{ id: `dir:${path}`, title: String(input.name).trim(), objectExternalId: object.externalId, text: `Ordner angelegt: ${path}/` }];
+    },
+  },
+  {
+    name: "nextcloud_rename_folder",
+    actionId: "folders.rename",
+    title: "Nextcloud: Ordner umbenennen",
+    description: "Gibt einem Ordner einen neuen Namen. Rechte und Einstufung in Data Town bleiben erhalten.",
+    objectParam: "path",
+    objectMatch: "path",
+    inputSchema: { path: pathParam, new_name: nameParam.describe('Neuer Ordnername, z.B. "Angebote 2026"') },
+    async run(ctx, input, target) {
+      const object = single(target);
+      const dav = new NextcloudDav(ctx);
+      const entry = await visibleEntry(ctx, dav, input.path);
+      if (!entry.isDir) throw new UserFacingError(`${entry.path} ist eine Datei. Dafür nextcloud_rename_file verwenden.`);
+      return [{ id: `dir:${entry.path}`, title: entry.name, objectExternalId: object.externalId, text: await rename(ctx, dav, entry, String(input.new_name)) }];
+    },
+  },
+];
+
+async function rename(ctx: ConnectorContext, dav: NextcloudDav, entry: DavEntry, rawName: string): Promise<string> {
+  const name = rawName.trim();
+  if (name === entry.name) throw new UserFacingError("Der neue Name ist derselbe wie der alte.");
+  if (!nextcloudAllows(entry, "N")) throw new UserFacingError(`Die Nextcloud erlaubt nicht, ${entry.path} umzubenennen.`);
+  const parent = parentOf(entry.path);
+  const to = parent ? `${parent}/${name}` : name;
+  await dav.move(entry.path, to);
+  if (entry.isDir) await ctx.structureChanged?.({ kind: "rename", from: entry.path, to });
+  return `Umbenannt: ${entry.path} → ${to}`;
+}
+
+const executeTools: ToolDefinition[] = [
+  {
+    name: "nextcloud_move",
+    actionId: "files.move",
+    title: "Nextcloud: Datei oder Ordner verschieben",
+    description:
+      "Verschiebt eine Datei oder einen Ordner in einen anderen Ordner. Nur in gleich oder strenger eingestufte Ordner, am Ziel wird nichts überschrieben. Mit anderen geteilte Ordner werden nie verschoben.",
+    objectParam: "path",
+    objectMatch: "path",
+    alsoRequires: [{ param: "to_folder", level: "draft" }],
+    inputSchema: {
+      path: pathParam,
+      to_folder: z.string().min(1).max(1000).describe('Zielordner, z.B. "Vertrieb/Archiv"'),
+    },
+    async run(ctx, input, target) {
+      const object = single(target);
+      const destination = "object" in target ? target.extra?.to_folder : undefined;
+      if (!destination) throw new UserFacingError("Zielordner nicht gefunden.");
+      const dav = new NextcloudDav(ctx);
+      const entry = await visibleEntry(ctx, dav, input.path);
+      if (await isShareRoot(dav, entry)) throw new UserFacingError(`${entry.path} wurde mit dem Konto geteilt und wird nie verschoben.`);
+      if (!nextcloudAllows(entry, "V")) throw new UserFacingError(`Die Nextcloud erlaubt nicht, ${entry.path} zu verschieben.`);
+      const folder = await visibleEntry(ctx, dav, input.to_folder);
+      if (!folder.isDir) throw new UserFacingError(`Zielordner nicht gefunden: ${folder.path}`);
+      if (folder.path === parentOf(entry.path)) throw new UserFacingError(`${entry.path} liegt schon in ${folder.path}.`);
+      if (entry.isDir && (folder.path === entry.path || folder.path.startsWith(`${entry.path}/`))) {
+        throw new UserFacingError("Ein Ordner lässt sich nicht in sich selbst verschieben.");
+      }
+      if (!nextcloudAllows(folder, entry.isDir ? "K" : "C")) throw new UserFacingError(`In ${folder.path} darf das Nextcloud-Konto nichts anlegen.`);
+      // Nie lockerer (KONZEPT.md, Abschnitt 8, „Nextcloud bearbeiten“): 🟢 → ⚪ → 🟡, nur gleich oder strenger.
+      if (STRICTNESS[destination.classification] < STRICTNESS[object.classification]) {
+        throw new UserFacingError(
+          `${folder.path} ist lockerer eingestuft (${CLASSIFICATION_LABELS[destination.classification]}) als ${entry.path} (${CLASSIFICATION_LABELS[object.classification]}). Verschoben wird nur in gleich oder strenger eingestufte Ordner.`,
+        );
+      }
+      const to = `${folder.path}/${entry.name}`;
+      await dav.move(entry.path, to);
+      if (entry.isDir) await ctx.structureChanged?.({ kind: "move", from: entry.path, to });
+      return [{ id: `${entry.isDir ? "dir" : "file"}:${to}`, title: entry.name, objectExternalId: object.externalId, text: `Verschoben: ${entry.path} → ${to}` }];
+    },
+  },
+  {
+    name: "nextcloud_delete",
+    actionId: "files.delete",
+    title: "Nextcloud: Datei oder Ordner löschen",
+    description: "Löscht eine Datei oder einen Ordner in den Papierkorb der Nextcloud (nie endgültig). Mit anderen geteilte Ordner werden nie gelöscht.",
+    objectParam: "path",
+    objectMatch: "path",
+    inputSchema: { path: pathParam },
+    async run(ctx, input, target) {
+      const object = single(target);
+      const dav = new NextcloudDav(ctx);
+      const entry = await visibleEntry(ctx, dav, input.path);
+      if (await isShareRoot(dav, entry)) throw new UserFacingError(`${entry.path} wurde mit dem Konto geteilt und wird nie gelöscht.`);
+      if (!nextcloudAllows(entry, "D")) throw new UserFacingError(`Die Nextcloud erlaubt nicht, ${entry.path} zu löschen.`);
+      if (!(await dav.capabilities()).undelete) throw new UserFacingError("In der Nextcloud ist der Papierkorb aus. Löschen ist deshalb nicht möglich.");
+      await dav.delete(entry.path);
+      if (entry.isDir) await ctx.structureChanged?.({ kind: "delete", path: entry.path });
+      return [
+        {
+          id: `${entry.isDir ? "dir" : "file"}:${entry.path}`,
+          title: entry.name,
+          objectExternalId: object.externalId,
+          text: `In den Papierkorb der Nextcloud verschoben: ${entry.path}${entry.isDir ? "/" : ""}`,
+        },
+      ];
+    },
+  },
+];
+
 export const nextcloudConnector: Connector = {
   kind: "nextcloud",
   label: "Nextcloud",
   depth: "deep",
-  maxAccessLevel: "draft",
   actions: [
     { id: "folders.list", label: "Ordner auflisten", level: "read" },
     { id: "files.list", label: "Dateien auflisten", level: "read" },
     { id: "files.search", label: "Dateien suchen", level: "read" },
     { id: "files.read", label: "Datei lesen", level: "read" },
     { id: "files.create", label: "Datei anlegen", level: "draft" },
+    { id: "files.edit", label: "Datei bearbeiten", level: "draft" },
+    { id: "files.rename", label: "Datei umbenennen", level: "draft" },
+    { id: "folders.create", label: "Ordner anlegen", level: "draft" },
+    { id: "folders.rename", label: "Ordner umbenennen", level: "draft" },
+    { id: "files.move", label: "Datei oder Ordner verschieben", level: "execute" },
+    { id: "files.delete", label: "Datei oder Ordner löschen", level: "execute" },
   ],
-  tools: [...readTools, ...writeTools],
+  tools: [...readTools, ...writeTools, ...editTools, ...executeTools],
   healthCheck,
   listObjects,
   writeTargetProblem(object) {

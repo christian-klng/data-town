@@ -16,6 +16,7 @@ import {
   type SourceInfo,
   type SourceKind,
   type SourceObject,
+  type StructureChange,
 } from "../connectors/types.js";
 import type { Vault } from "../crypto/vault.js";
 import type { Sql } from "../db/client.js";
@@ -299,6 +300,48 @@ export async function propagateClassification(tx: AnySql, sourceId: string): Pro
     changed += ids.length;
   }
   return changed;
+}
+
+/**
+ * Zieht die Objekte einer Quelle nach, wenn ein Werkzeug die Struktur geändert hat (KONZEPT.md, Abschnitt 8,
+ * „Nextcloud bearbeiten“), damit Pfade, Rechte und Einstufung bis zur nächsten Synchronisierung stimmen:
+ * - move/rename: neuer Pfad für das Objekt und alles darunter. Beim Verschieben bekommt es das Elternobjekt am neuen
+ *   Ort und behält seine Einstufung als eigene. Rechte direkt darauf bleiben, geerbte kommen vom neuen Ort.
+ * - delete: das Objekt und alles darunter gilt als verschwunden.
+ * Pfade werden genau verglichen (wie in der Quelle), nicht mit LIKE, damit % und _ in Namen nichts anrichten.
+ */
+export async function applyStructureChange(sql: Sql, sourceId: string, change: StructureChange): Promise<void> {
+  await sql.begin(async (tx) => {
+    if (change.kind === "delete") {
+      await tx`
+        update source_objects set missing_since = now()
+        where source_id = ${sourceId} and missing_since is null
+          and (name = ${change.path} or left(name, ${change.path.length + 1}) = ${`${change.path}/`})`;
+      return;
+    }
+    const { from, to } = change;
+    const affected = await tx<{ id: string; name: string; classification_inherited: boolean }[]>`
+      select id, name, classification_inherited from source_objects
+      where source_id = ${sourceId} and (name = ${from} or left(name, ${from.length + 1}) = ${`${from}/`})`;
+    for (const row of affected) {
+      const name = `${to}${row.name.slice(from.length)}`;
+      await tx`
+        update source_objects set name = ${name}, metadata = jsonb_set(metadata, '{path}', to_jsonb(${name}::text))
+        where id = ${row.id}`;
+    }
+    const moved = affected.find((row) => row.name === from);
+    if (change.kind !== "move" || !moved) return;
+    const ids = new Set(affected.map((row) => row.id));
+    const candidates = await tx<{ id: string; name: string }[]>`
+      select id, name from source_objects where source_id = ${sourceId} and missing_since is null`;
+    const parent = candidates
+      .filter((row) => !ids.has(row.id) && to.startsWith(`${row.name}/`))
+      .sort((a, b) => b.name.length - a.name.length)[0];
+    await tx`
+      update source_objects set parent_id = ${parent?.id ?? null}, classification_inherited = false
+      where id = ${moved.id}`;
+    await propagateClassification(tx, sourceId);
+  });
 }
 
 /**

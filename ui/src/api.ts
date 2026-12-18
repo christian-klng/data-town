@@ -214,6 +214,8 @@ export interface CatalogAction {
   id: string;
   label: string;
   level: ActionLevel;
+  /** In der ganzen Quelle nicht möglich (z.B. Versionen in der Nextcloud aus), mit Grund. */
+  unavailable: string | null;
 }
 
 /** Stufen einer Aktion: 👁 Lesen, ✏️ Schreiben (Entwurf), ⚡ Ausführen. */

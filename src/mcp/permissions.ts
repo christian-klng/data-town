@@ -5,10 +5,12 @@ import {
   levelAllows,
   LEVEL_RANK,
   RELEASABLE,
+  unavailableActions,
   type ActionDefinition,
   type ActionLevel,
   type Classification,
   type Connector,
+  type HealthCheck,
   type SourceKind,
   type SourceObject,
   type ToolDefinition,
@@ -147,6 +149,8 @@ export interface EffectiveObject {
   execute: Cell;
   /** Im Bereich einzeln abgeschaltete Aktionen (Admin-Ebene). */
   disabledActions: string[];
+  /** In der ganzen Quelle nicht mögliche Aktionen (laut Gesundheitsprüfung, z.B. Versionen aus), mit Grund. */
+  unavailableActions: Record<string, string>;
   /** Für das Angebot der Werkzeuge: dieselben Stufen ohne den Not-Aus der Person. */
   offerable: Record<ActionLevel, boolean>;
 }
@@ -178,6 +182,7 @@ interface SourceRow {
   kind: SourceKind;
   name: string;
   access_level: ActionLevel;
+  health_checks: HealthCheck[] | null;
 }
 
 interface ObjectGrantRow {
@@ -251,7 +256,8 @@ export async function effectiveRights(
   const stops = input.stops ?? (await activeStops(sql));
   const personStop = stopForUser(stops, input.userId);
   const stoppedSources = stoppedSourceIds(stops);
-  const sources = await sql<SourceRow[]>`select id, kind, name, access_level from sources`;
+  const sources = await sql<SourceRow[]>`select id, kind, name, access_level, health_checks from sources`;
+  const unavailable = new Map(sources.map((source) => [source.id, unavailableActions(source.health_checks)]));
   const byId = new Map(sources.map((source) => [source.id, source]));
   const rows = await grantedObjects(sql, input.userId);
   const sourceIds = [...new Set(rows.map((row) => row.source_id))];
@@ -312,6 +318,7 @@ export async function effectiveRights(
       draft: cell("draft"),
       execute: cell("execute"),
       disabledActions: area.disabledActions,
+      unavailableActions: unavailable.get(source.id) ?? {},
       offerable: { read: cell("read", false).allowed, draft: cell("draft", false).allowed, execute: cell("execute", false).allowed },
     });
   }
@@ -336,6 +343,7 @@ export async function effectiveRights(
       const works = (entry: EffectiveObject) =>
         entry.offerable[action.level] &&
         !entry.disabledActions.includes(action.id) &&
+        !(action.id in entry.unavailableActions) &&
         allowedIn.some((source) => source.id === entry.object.sourceId);
       const readable = entries.filter((entry) => entry.offerable.read && allowedIn.some((source) => source.id === entry.object.sourceId));
       const offered = action.level === "read" ? readable.length === 0 || readable.some(works) : entries.some(works);
@@ -357,6 +365,8 @@ export function actionCellFor(rights: EffectiveRights, objectId: string, action:
   if (!entry) return null;
   const cell = entry[action.level];
   if (!cell.allowed) return cell;
+  const unavailable = entry.unavailableActions[action.id];
+  if (unavailable) return { allowed: false, blockedBy: "quelle", reason: `„${action.label}“ nicht möglich: ${unavailable}` };
   if (entry.disabledActions.includes(action.id)) {
     return { allowed: false, blockedBy: "bereich", reason: `„${action.label}“ ist im Bereich abgeschaltet` };
   }

@@ -4,7 +4,8 @@ import { AccessError, UserFacingError, type ConnectorContext } from "../types.js
 
 /**
  * WebDAV- und OCS-Zugriff auf Nextcloud mit dem technischen Nutzer und seinem App-Passwort (Zugangsmuster B).
- * Nur die Bausteine, die der Connector braucht: PROPFIND, SEARCH, GET, PUT, MKCOL und die Nutzerdaten.
+ * Nur die Bausteine, die der Connector braucht: PROPFIND, SEARCH, GET, PUT, MKCOL, MOVE, DELETE, Versions-Labels,
+ * Nutzerdaten und Capabilities.
  */
 
 export interface NextcloudConfig {
@@ -40,6 +41,16 @@ function decodeEntities(value: string): string {
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
     .replace(/&amp;/g, "&");
+}
+
+/** Fehler einer Änderung in Worten, die die KI sehen darf. */
+function changeError(status: number, path: string, verb: string): Error {
+  if (status === 412) return new UserFacingError(`${path} wurde inzwischen geändert. Bitte die Datei neu lesen und mit der neuen Version erneut versuchen.`);
+  if (status === 423) return new UserFacingError(`${path} ist in der Nextcloud gerade gesperrt (z.B. geöffnet). Bitte später erneut versuchen.`);
+  if (status === 403) return new UserFacingError(`Die Nextcloud erlaubt nicht, ${path} zu ${verb}.`);
+  if (status === 404) return new UserFacingError(`Nicht gefunden: ${path}`);
+  if (status === 409) return new UserFacingError(`Der Zielordner für ${path} fehlt.`);
+  return new Error(`Nextcloud antwortet mit ${status} beim ${verb === "ändern" ? "Ändern" : verb === "löschen" ? "Löschen" : "Verschieben"}.`);
 }
 
 export function parseXml(xml: string): XmlNode {
@@ -90,9 +101,24 @@ export interface DavEntry {
   /** Nextcloud-Rechte als Buchstaben, z.B. "SRGDNVCK" (S = geteilt, W/C/K = schreiben/anlegen). */
   permissions: string;
   fileId: string | null;
+  /** Versionskennung (ETag) ohne Anführungszeichen. Ändert sich mit jedem Schreiben. */
+  etag: string | null;
 }
 
-const PROPS = `<d:prop><d:resourcetype/><d:getcontentlength/><d:getlastmodified/><d:getcontenttype/><oc:permissions/><oc:fileid/><oc:size/></d:prop>`;
+/** Was die Nextcloud kann (Capabilities): Versionen, Papierkorb, Labels für Versionen. */
+export interface NextcloudCapabilities {
+  versioning: boolean;
+  undelete: boolean;
+  versionLabeling: boolean;
+}
+
+/** ETag ohne Anführungszeichen und ohne schwache Kennzeichnung („W/“). */
+export function cleanEtag(value: string | null | undefined): string | null {
+  const clean = (value ?? "").trim().replace(/^W\//, "").replace(/^"|"$/g, "");
+  return clean || null;
+}
+
+const PROPS = `<d:prop><d:resourcetype/><d:getcontentlength/><d:getlastmodified/><d:getcontenttype/><oc:permissions/><oc:fileid/><oc:size/><d:getetag/></d:prop>`;
 const NS = `xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns"`;
 
 export function encodePath(path: string): string {
@@ -186,6 +212,7 @@ export class NextcloudDav {
         contentType: child(prop, "getcontenttype")?.text.trim() || null,
         permissions: child(prop, "permissions")?.text.trim() ?? "",
         fileId: child(prop, "fileid")?.text.trim() || null,
+        etag: cleanEtag(child(prop, "getetag")?.text),
       };
     });
   }
@@ -201,7 +228,7 @@ export class NextcloudDav {
     if (response.status === 404) throw new UserFacingError(`Nicht gefunden: ${clean || "/"}`);
     if (response.status !== 207) throw new Error(`Nextcloud antwortet mit ${response.status} auf PROPFIND.`);
     const entries = this.entries(await response.text(), root);
-    const self = entries.find((entry) => entry.path === clean) ?? { path: clean, name: clean.split("/").pop() ?? "", isDir: true, size: 0, modified: null, contentType: null, permissions: "", fileId: null };
+    const self = entries.find((entry) => entry.path === clean) ?? { path: clean, name: clean.split("/").pop() ?? "", isDir: true, size: 0, modified: null, contentType: null, permissions: "", fileId: null, etag: null };
     return { self, children: entries.filter((entry) => entry.path !== clean) };
   }
 
@@ -242,7 +269,7 @@ export class NextcloudDav {
     return this.entries(await response.text(), await this.filesRoot()).filter((entry) => entry.path !== clean);
   }
 
-  async read(path: string, maxBytes: number): Promise<{ bytes: Uint8Array; contentType: string | null; size: number }> {
+  async read(path: string, maxBytes: number): Promise<{ bytes: Uint8Array; contentType: string | null; size: number; etag: string | null }> {
     const clean = cleanPath(path);
     const response = await this.request("GET", `${await this.filesRoot()}${encodePath(clean)}`);
     if (response.status === 404) throw new UserFacingError(`Nicht gefunden: ${clean}`);
@@ -254,7 +281,7 @@ export class NextcloudDav {
     }
     const bytes = new Uint8Array(await response.arrayBuffer());
     if (bytes.byteLength > maxBytes) throw new UserFacingError(`Die Datei ist zu groß (${Math.round(bytes.byteLength / 1048576)} MB).`);
-    return { bytes, contentType: response.headers.get("content-type"), size: bytes.byteLength };
+    return { bytes, contentType: response.headers.get("content-type"), size: bytes.byteLength, etag: cleanEtag(response.headers.get("etag")) };
   }
 
   /** Legt einen Ordner an. true = neu, false = gab es schon. */
@@ -274,6 +301,66 @@ export class NextcloudDav {
     if (response.status === 412) return false;
     if (response.status === 201 || response.status === 204) return true;
     throw new UserFacingError(`Die Datei lässt sich nicht schreiben (${response.status}).`);
+  }
+
+  /**
+   * Ersetzt den Inhalt einer bestehenden Datei, nur wenn sie noch die erwartete Version hat (`If-Match`).
+   * Liefert die neue Versionskennung, wenn die Nextcloud sie meldet.
+   */
+  async replace(path: string, body: Uint8Array, contentType: string, etag: string): Promise<string | null> {
+    const clean = cleanPath(path);
+    const response = await this.request("PUT", `${await this.filesRoot()}${encodePath(clean)}`, {
+      body,
+      headers: { "content-type": contentType, "if-match": `"${etag}"` },
+    });
+    if (response.status === 201 || response.status === 204 || response.status === 200) return cleanEtag(response.headers.get("etag"));
+    throw changeError(response.status, clean, "ändern");
+  }
+
+  /** Verschiebt oder benennt um. Überschreibt nie (`Overwrite: F`). */
+  async move(from: string, to: string): Promise<void> {
+    const root = await this.filesRoot();
+    const source = cleanPath(from);
+    const destination = cleanPath(to);
+    const response = await this.request("MOVE", `${root}${encodePath(source)}`, {
+      headers: { destination: `${root}${encodePath(destination)}`, overwrite: "F" },
+    });
+    if (response.status === 201 || response.status === 204) return;
+    if (response.status === 412) throw new UserFacingError(`${destination} gibt es schon. Überschrieben wird nie, bitte einen anderen Namen wählen.`);
+    throw changeError(response.status, source, "verschieben");
+  }
+
+  /** Löscht eine Datei oder einen Ordner. Ist der Papierkorb der Nextcloud aktiv, landet es dort. */
+  async delete(path: string): Promise<void> {
+    const clean = cleanPath(path);
+    const response = await this.request("DELETE", `${await this.filesRoot()}${encodePath(clean)}`);
+    if (response.status === 204 || response.status === 200) return;
+    throw changeError(response.status, clean, "löschen");
+  }
+
+  /** Capabilities der Nextcloud (OCS). Fehlt eine Angabe, gilt sie als aus. */
+  async capabilities(): Promise<NextcloudCapabilities> {
+    const response = await this.request("GET", `${this.base}/ocs/v2.php/cloud/capabilities?format=json`, { headers: { accept: "application/json" } });
+    if (!response.ok) throw new Error(`Nextcloud antwortet mit ${response.status} auf die Capabilities.`);
+    const json = (await response.json()) as { ocs?: { data?: { capabilities?: { files?: { versioning?: boolean; undelete?: boolean; version_labeling?: boolean } } } } };
+    const files = json.ocs?.data?.capabilities?.files ?? {};
+    return { versioning: files.versioning === true, undelete: files.undelete === true, versionLabeling: files.version_labeling === true };
+  }
+
+  /**
+   * Gibt der aktuellen Version einer Datei ein Label (Versionen-Seitenleiste, ab Nextcloud 26). Die aktuelle Version
+   * heißt dort nach ihrer Änderungszeit in Sekunden. Liefert false, wenn die Nextcloud es nicht annimmt.
+   */
+  async labelVersion(fileId: string, modified: string, label: string): Promise<boolean> {
+    const seconds = Math.floor(new Date(modified).getTime() / 1000);
+    if (!Number.isFinite(seconds)) return false;
+    const escapeXml = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const url = `${this.base}/remote.php/dav/versions/${encodeURIComponent(await this.userId())}/versions/${encodeURIComponent(fileId)}/${seconds}`;
+    const response = await this.request("PROPPATCH", url, {
+      body: `<?xml version="1.0"?><d:propertyupdate ${NS}><d:set><d:prop><nc:version-label>${escapeXml(label)}</nc:version-label></d:prop></d:set></d:propertyupdate>`,
+      headers: { "content-type": "application/xml; charset=utf-8" },
+    });
+    return response.status === 207 || response.status === 200 || response.status === 204;
   }
 
   /** Nutzerdaten des technischen Nutzers (OCS), u.a. seine Gruppen. */

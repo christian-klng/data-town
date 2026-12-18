@@ -541,9 +541,9 @@ function AreaActions({
                 <Checkbox
                   key={action.id}
                   size="xs"
-                  label={action.label}
-                  checked={open && !disabled.has(action.id)}
-                  disabled={!canEdit || busy || !open}
+                  label={action.unavailable ? `${action.label} (nicht möglich: ${action.unavailable})` : action.label}
+                  checked={open && !disabled.has(action.id) && !action.unavailable}
+                  disabled={!canEdit || busy || !open || Boolean(action.unavailable)}
                   onChange={(event) => {
                     const next = new Set(disabled);
                     if (event.currentTarget.checked) next.delete(action.id);
