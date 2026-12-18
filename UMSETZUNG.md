@@ -424,7 +424,7 @@ Anlass: Die MCP-Spezifikation 2026-07-28 macht das Protokoll zustandslos (kein `
 
 ## M3a – Rechte pro Bereich (L)
 
-**Stand 17.12.2026: umgesetzt, noch nicht veröffentlicht** (KONZEPT.md, Abschnitt 8, „Überarbeitung“).
+**Stand 17.12.2026: umgesetzt, lokal getestet und als 0.7.4 veröffentlicht** (KONZEPT.md, Abschnitt 8, „Überarbeitung“).
 
 - Umgesetzt:
   - Migration 0012: Tabelle `area_limits` (Stufe und abgeschaltete Aktionen pro Bereich), `mcps.object_levels`, Aktions-Häkchen pro Quelle (bisherige pro Typ auf jede Quelle des Typs übertragen, „ablage.write“ wird „files.create“), KI-Ablage wird normaler Ordner mit derselben Kennung wie beim Abgleich.
@@ -434,7 +434,7 @@ Anlass: Die MCP-Spezifikation 2026-07-28 macht das Protokoll zustandslos (kein `
   - Nextcloud: Werkzeug „Datei anlegen“ mit Ordner, in jedem Ordner mit ✏️, nie überschreibend; KI-Ablage und ihre Prüfung entfallen.
   - Tests: `test/m3a-areas.test.ts` (8, GitHub über echtes HTTP mit MCP-Client), Nextcloud-Tests umgestellt, Datenumstellung der Migration in `test/migrate.test.ts`; 193 Tests grün.
   - Durchlauf im Browser mit Demo-Daten als Admin: Bereich abschalten, Aktion abschalten, zurücksetzen, Protokoll, MCP-Bereiche, „Rechte ansehen“.
-- Offen: Bereich „ganze Quelle“ (erst mit einem Connector ohne Objekte), Durchlauf als Prüferin und Mitarbeiter, Release. Vorab erledigt: Die Einstufung ist aus Stadtplan, Liste und Popups entfernt und steht nur noch auf der Seite „Einstufung“ (KONZEPT.md, Abschnitt 7).
+- Offen: Bereich „ganze Quelle“ (erst mit einem Connector ohne Objekte), Durchlauf als Prüferin und Mitarbeiter. Vorab erledigt: Die Einstufung ist aus Stadtplan, Liste und Popups entfernt und steht nur noch auf der Seite „Einstufung“ (KONZEPT.md, Abschnitt 7).
 
 Anlass: Der Admin soll pro Ordner, Repo oder Tabelle festlegen, was möglich ist, und das direkt im Quellen-Popup. Person und MCP grenzen weiter ein. Bisher gab es dafür nur die Einstellung pro Quelle und die Einstufung, die nur das Lesen regelt.
 
@@ -464,7 +464,7 @@ Anlass: Der Admin soll pro Ordner, Repo oder Tabelle festlegen, was möglich ist
 
 ## M4b – Nextcloud bearbeiten (M)
 
-**Stand 18.12.2026: umgesetzt, noch nicht veröffentlicht** (KONZEPT.md, Abschnitt 8, „Nextcloud bearbeiten“).
+**Stand 18.12.2026: umgesetzt, lokal getestet und als 0.7.5 veröffentlicht** (KONZEPT.md, Abschnitt 8, „Nextcloud bearbeiten“).
 
 - Umgesetzt:
   - `src/connectors/nextcloud/dav.ts`: ETag beim Lesen, `PUT` mit `If-Match`, `MOVE` ohne Überschreiben, `DELETE`, Capabilities (Versionen, Papierkorb, Versions-Labels), Label per `PROPPATCH`; 412, 423 und 403 als verständliche Meldungen.
@@ -473,7 +473,7 @@ Anlass: Der Admin soll pro Ordner, Repo oder Tabelle festlegen, was möglich ist
   - Prüfungen „Versionen“ und „Papierkorb“ mit `disables`: Die Aktion ist dann in der ganzen Quelle „nicht möglich“ (Werkzeug nicht angeboten, Aufruf abgelehnt, im Quellen-Popup ausgegraut mit Grund).
   - `old_text` und `new_text` stehen im Log nur als Länge.
   - Tests: `test/m4b-nextcloud-edit.test.ts` (10) gegen die erweiterte nachgebaute Nextcloud; 203 Tests grün, auch mit MCP_TEST_ERA=legacy.
-- Offen: Durchlauf im Browser mit einer echten Nextcloud, Release.
+- Offen: Durchlauf im Browser mit einer echten Nextcloud.
 
 Anlass: Die KI soll bestehende Dateien in der Nextcloud ändern und Ordner pflegen können, nicht nur neue Dateien anlegen.
 
