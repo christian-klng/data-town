@@ -1,6 +1,6 @@
 import type postgres from "postgres";
 import { accountAccess, upsertUserAccount } from "../access/accounts.js";
-import { credentialAccess, encryptCredentials, forgetCachedTokens } from "../access/credentials.js";
+import { credentialAccess, encryptCredentials, forgetCachedTokens, type SourceOAuth } from "../access/credentials.js";
 import { appendAudit, appendAuditTx } from "../audit/audit.js";
 import type { AnySql } from "../auth/users.js";
 import { connectorFor } from "../connectors/registry.js";
@@ -391,11 +391,17 @@ export async function classifyObjects(
 export function connectorContext(deps: SourceDeps, source: SourceInfo): ConnectorContext {
   return {
     source,
-    credentials: credentialAccess(deps.sql, deps.vault, source.id),
+    credentials: credentialAccess(deps.sql, deps.vault, source.id, sourceOAuth(deps, source)),
     accounts: accountAccess(deps.sql, deps.vault, source.id),
     fetch: deps.fetch ?? fetch,
     logger: deps.logger,
   };
+}
+
+/** OAuth der Quelle, wenn ihr Connector sich per OAuth anmeldet. */
+export function sourceOAuth(deps: Pick<SourceDeps, "fetch">, source: Pick<SourceInfo, "kind" | "config">): SourceOAuth | undefined {
+  const provider = connectorFor(source.kind).oauth;
+  return provider ? { provider, config: source.config, fetch: deps.fetch ?? fetch } : undefined;
 }
 
 export async function sourceInfo(sql: AnySql, id: string): Promise<SourceInfo | null> {

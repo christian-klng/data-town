@@ -120,7 +120,7 @@ Bewahren Sie die täglichen Backups so lange auf, wie es Ihre Betriebsvereinbaru
 
 ## 6. Erste Quellen anbinden
 
-Auf dem Stadtplan steht ein gestricheltes Gebäude **+ Quelle anbinden**. Es öffnet einen Assistenten. Nach dem Anbinden synchronisiert Data Town die Struktur (Ordner, Repos). Neue Objekte sind ⬜ **nicht eingestuft** und damit für KI gesperrt, bis ein Admin sie unter **Einstufung** einstuft:
+Auf dem Stadtplan steht ein gestricheltes Gebäude **+ Quelle anbinden**. Es öffnet ein Fenster mit allen Quellen, danach den Assistenten der gewählten Quelle. Nach dem Anbinden synchronisiert Data Town die Struktur (Ordner, Repos). Neue Objekte sind ⬜ **nicht eingestuft** und damit für KI gesperrt, bis ein Admin sie unter **Einstufung** einstuft:
 
 - 🟢 öffentlich und ⚪ intern: frei vergebbar,
 - 🟡 personenbezogen: vergebbar, überall markiert und von Alarmregeln beobachtet,
@@ -143,6 +143,20 @@ Danach bekommt jede Person im Personen-Popup Rechte pro Objekt: 👁 lesen, ✏�
 - Typ „GitHub“, Name und die Organisation. Data Town führt Sie zu GitHub, legt dort eine eigene GitHub App an und kommt zurück.
 - Ein Owner installiert die App über den angezeigten Link in der Organisation und wählt die Repos aus.
 - Standardmäßig darf die App nur lesen. Mehr Rechte stellen Sie im Quellen-Popup ein und bestätigen sie danach bei GitHub.
+
+**Gmail**
+- Kachel „Gmail“: die Mail-Quelle mit `imap.gmail.com`, Port 993 und App-Passwort pro Person.
+- Jede Person schaltet in ihrem Google-Konto die Bestätigung in zwei Schritten ein, erzeugt unter myaccount.google.com/apppasswords ein App-Passwort und hinterlegt es unter **Mein Konto**.
+
+**Notion, Miro, Microsoft Teams**
+
+Diese Quellen melden sich per OAuth an. Dafür legen Sie beim Anbieter eine eigene App an. Data Town nutzt ein Konto pro Quelle und sieht nur, was dieses Konto sieht. Die Quellen sind zunächst nur lesend (👁).
+
+- Der Assistent zeigt die **Rückleitungs-Adresse**, `https://<Ihre Domain>/api/sources/oauth/callback`. Tragen Sie sie beim Anbieter genau so ein. Dafür muss `PUBLIC_URL` gesetzt sein.
+- **Notion:** Unter notion.so/profile/integrations eine **öffentliche** Integration anlegen, Fähigkeit nur „Inhalte lesen“, Rückleitungs-Adresse eintragen. OAuth Client ID und Secret in Data Town eintragen. Beim Anmelden wählen Sie die Seiten, die Data Town sehen darf. Seiten und Datenbanken erscheinen als Baum.
+- **Miro:** Unter Miro → Einstellungen → Apps eine App anlegen, Scope `boards:read`, „Expire user authorization token“ einschalten, Rückleitungs-Adresse eintragen. Client ID und Secret in Data Town eintragen. Beim Anmelden wählen Sie das Team. Boards erscheinen als Objekte.
+- **Microsoft Teams:** Im Entra Admin Center unter „App-Registrierungen“ eine App registrieren, Plattform „Web“ mit der Rückleitungs-Adresse. Unter „API-Berechtigungen“ für Microsoft Graph delegiert `Team.ReadBasic.All`, `Channel.ReadBasic.All` und `ChannelMessage.Read.All` hinzufügen und die **Administratorzustimmung** erteilen. Unter „Zertifikate & Geheimnisse“ einen geheimen Schlüssel anlegen. In Data Town Anwendungs-ID, den **Wert** des Schlüssels und den Tenant (Domain oder Verzeichnis-ID) eintragen. Teams und Kanäle erscheinen als Baum.
+- Lehnt der Anbieter den Zugang später ab (widerrufen, abgelaufen, Secret erneuert), wird die Quelle 🔴. Im Quellen-Popup **Neu verbinden** wählen. Einstufung und Rechte bleiben erhalten.
 
 ## 7. KI-Client verbinden
 

@@ -20,7 +20,7 @@ import {
 import { cleanPath, cleanEtag, httpsCertificate, NextcloudDav, nextcloudConfig, type DavEntry, type NextcloudCapabilities } from "./dav.js";
 
 /**
- * Nextcloud-Connector (tief, Zugangsmuster B) mit einem Nextcloud-Konto ohne Admin-Rechte.
+ * Nextcloud-Connector (Zugangsmuster B) mit einem Nextcloud-Konto ohne Admin-Rechte.
  * Objekte: alle Ordner, die das Konto sieht (eigene und mit ihm geteilte), mit Unterordnern als Baum (bis 3 Ebenen).
  * Neue Ordner sind ⬜, was die KI lesen darf, regelt die Einstufung (KONZEPT.md, Abschnitt 7).
  *
@@ -818,7 +818,6 @@ const transfer: FileTransfer = {
 export const nextcloudConnector: Connector = {
   kind: "nextcloud",
   label: "Nextcloud",
-  depth: "deep",
   actions: [
     { id: "folders.list", label: "Ordner auflisten", level: "read" },
     { id: "files.list", label: "Dateien auflisten", level: "read" },

@@ -19,7 +19,7 @@ import { closeClient, imapConfig, isAuthFailure, openClient, probeServer, withMa
 import { buildDraft, contentBytes, formatAddress, formatAddresses, htmlToText, isTextLike, parseMail } from "./mime.js";
 
 /**
- * Mail-Connector (IMAP, tief). Objekte: Postfächer mit ihren Ordnern als Baum (KONZEPT.md, Abschnitt 8,
+ * Mail-Connector (IMAP). Objekte: Postfächer mit ihren Ordnern als Baum (KONZEPT.md, Abschnitt 8,
  * „Mail und Nextcloud“). Persönliche Postfächer entstehen über die Kontozuordnung und gehören ihrer Person,
  * gemeinsame legt der Admin an.
  *
@@ -672,7 +672,6 @@ const writeTools: ToolDefinition[] = [
 export const imapConnector: Connector = {
   kind: "imap",
   label: "Mail",
-  depth: "deep",
   actions: [
     { id: "folders.list", label: "Postfächer und Ordner auflisten", level: "read" },
     { id: "messages.search", label: "Mails suchen", level: "read" },

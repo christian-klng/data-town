@@ -86,7 +86,6 @@ export function registerSourceRoutes(app: FastifyInstance, deps: AppDeps): void 
       connectors: Object.values(CONNECTORS).map((connector) => ({
         kind: connector.kind,
         label: connector.label,
-        depth: connector.depth,
         actions: connector.actions,
         tools: connector.tools.map((tool) => ({ name: tool.name, title: tool.title, actionId: tool.actionId })),
       })),

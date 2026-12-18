@@ -30,6 +30,7 @@ function connectionLabel(source: Source): string {
     const host = config.url ? new URL(config.url).host : "?";
     return `Nextcloud · ${host} · Nutzer ${config.user ?? "?"}`;
   }
+  if (connectorFor(source.kind).oauth) return `${connectorFor(source.kind).label} · ${String((source.config as { account?: string }).account ?? "?")}`;
   return connectorFor(source.kind).label;
 }
 

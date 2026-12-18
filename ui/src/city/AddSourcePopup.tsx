@@ -1,43 +1,248 @@
-import { Alert, Anchor, Button, Checkbox, NumberInput, PasswordInput, SegmentedControl, Stack, Text, Textarea, TextInput } from "@mantine/core";
-import { IconBrandGithub, IconCloud, IconMail, IconX } from "@tabler/icons-react";
-import { useState } from "react";
+import { Alert, Anchor, Button, Checkbox, CopyButton, Modal, NumberInput, PasswordInput, SegmentedControl, Stack, Text, Textarea, TextInput, UnstyledButton } from "@mantine/core";
+import { IconArrowLeft, IconBrandGithub, IconBrandGmail, IconBrandNotion, IconBrandTeams, IconCloud, IconLayoutBoard, IconMail, IconSearch, IconX } from "@tabler/icons-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, ApiError } from "../api";
 
-type Kind = "github" | "imap" | "nextcloud";
+export type SourceType = "github" | "gmail" | "imap" | "miro" | "nextcloud" | "notion" | "teams";
+type OAuthKind = "notion" | "miro" | "teams";
+
+/** Alle Quellen, die Data Town anbinden kann (KONZEPT.md, Abschnitt 14, „Neue Quellen“). Icons liegen in der App. */
+interface SourceTypeInfo {
+  type: SourceType;
+  label: string;
+  hint: string;
+  color: string;
+  icon: (size: number) => ReactNode;
+}
+
+const TYPES: SourceTypeInfo[] = [
+  { type: "github", label: "GitHub", hint: "Code, Issues, Pull Requests", color: "#24292F", icon: (size) => <IconBrandGithub size={size} stroke={1.8} /> },
+  { type: "gmail", label: "Gmail", hint: "Mail über IMAP mit App-Passwort", color: "#EA4335", icon: (size) => <IconBrandGmail size={size} stroke={1.8} /> },
+  { type: "imap", label: "Mail (IMAP)", hint: "Eigener oder gehosteter Mailserver", color: "#5F6672", icon: (size) => <IconMail size={size} stroke={1.8} /> },
+  { type: "teams", label: "Microsoft Teams", hint: "Kanäle und Nachrichten", color: "#5059C9", icon: (size) => <IconBrandTeams size={size} stroke={1.8} /> },
+  { type: "miro", label: "Miro", hint: "Boards", color: "#E6B400", icon: (size) => <IconLayoutBoard size={size} stroke={1.8} /> },
+  { type: "nextcloud", label: "Nextcloud", hint: "Ordner und Dateien", color: "#0082C9", icon: (size) => <IconCloud size={size} stroke={1.8} /> },
+  { type: "notion", label: "Notion", hint: "Seiten und Datenbanken", color: "#111111", icon: (size) => <IconBrandNotion size={size} stroke={1.8} /> },
+];
+export const SOURCE_TYPES = [...TYPES].sort((a, b) => a.label.localeCompare(b.label, "de"));
+
+function typeInfo(type: SourceType) {
+  return SOURCE_TYPES.find((entry) => entry.type === type)!;
+}
+
+/** Fenster „Quelle anbinden“: alle Quellen als alphabetisches Raster mit Suchfeld. */
+export function SourcePickerModal({ opened, onClose, onPick }: { opened: boolean; onClose: () => void; onPick: (type: SourceType) => void }) {
+  const [query, setQuery] = useState("");
+  useEffect(() => {
+    if (opened) setQuery("");
+  }, [opened]);
+  const shown = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return needle ? SOURCE_TYPES.filter((entry) => `${entry.label} ${entry.hint}`.toLowerCase().includes(needle)) : SOURCE_TYPES;
+  }, [query]);
+  return (
+    <Modal opened={opened} onClose={onClose} title="Quelle anbinden" size="lg" centered>
+      <Stack gap="md">
+        <TextInput
+          placeholder="Suchen, z.B. Notion"
+          leftSection={<IconSearch size={14} />}
+          value={query}
+          onChange={(event) => setQuery(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && shown.length === 1) onPick(shown[0]!.type);
+          }}
+          data-autofocus
+          aria-label="Quelle suchen"
+        />
+        {shown.length ? (
+          <div className="dt-source-grid">
+            {shown.map((entry) => (
+              <UnstyledButton key={entry.type} className="dt-source-tile" onClick={() => onPick(entry.type)}>
+                <span className="dt-source-logo" style={{ color: entry.color }} aria-hidden="true">
+                  {entry.icon(26)}
+                </span>
+                <span className="dt-source-name">{entry.label}</span>
+                <span className="dt-source-hint">{entry.hint}</span>
+              </UnstyledButton>
+            ))}
+          </div>
+        ) : (
+          <Text size="sm" c="dimmed">
+            Keine Quelle gefunden.
+          </Text>
+        )}
+      </Stack>
+    </Modal>
+  );
+}
 
 /**
- * Assistent „Quelle anbinden“ im Popup: GitHub, Mail (IMAP) oder Nextcloud.
- * Die Einstellung (Nur lesen oder Lesen + Entwürfe) gilt für die ganze Quelle.
- * ⚡ Ausführen wird erst danach im Quellen-Popup freigeschaltet, mit einer zweiten Person.
+ * Assistent für die gewählte Quelle im Popup. Die Einstellung (Nur lesen oder Lesen + Entwürfe) gilt für die ganze
+ * Quelle. ⚡ Ausführen wird erst danach im Quellen-Popup freigeschaltet, mit einer zweiten Person.
+ * Notion, Miro und MS Teams melden sich per OAuth an und sind zunächst nur lesend.
  */
-export function AddSourcePopup({ onClose, onCreated }: { onClose: () => void; onCreated: (sourceId: string) => void }) {
-  const [kind, setKind] = useState<Kind>("github");
-  const icon = kind === "github" ? <IconBrandGithub size={16} stroke={1.8} /> : kind === "imap" ? <IconMail size={16} stroke={1.8} /> : <IconCloud size={16} stroke={1.8} />;
+export function AddSourcePopup({
+  type,
+  onBack,
+  onClose,
+  onCreated,
+}: {
+  type: SourceType;
+  onBack: () => void;
+  onClose: () => void;
+  onCreated: (sourceId: string) => void;
+}) {
+  const info = typeInfo(type);
   return (
     <section className="dt-popup source" aria-label="Quelle anbinden">
       <div className="dt-popup-head">
-        <span className="dt-icon-tile" aria-hidden="true">
-          {icon}
+        <span className="dt-icon-tile" aria-hidden="true" style={{ color: info.color }}>
+          {info.icon(16)}
         </span>
-        <h2 className="dt-popup-title">Quelle anbinden</h2>
+        <h2 className="dt-popup-title">{info.label}</h2>
         <button type="button" className="dt-close" aria-label="Schließen" onClick={onClose}>
           <IconX size={15} />
         </button>
       </div>
-      <SegmentedControl
-        fullWidth
-        size="xs"
-        aria-label="Typ der Quelle"
-        value={kind}
-        onChange={(value) => setKind(value as Kind)}
-        data={[
-          { value: "github", label: "GitHub" },
-          { value: "imap", label: "Mail" },
-          { value: "nextcloud", label: "Nextcloud" },
-        ]}
-      />
-      {kind === "github" ? <GitHubForm onCreated={onCreated} /> : kind === "imap" ? <MailForm onCreated={onCreated} /> : <NextcloudForm onCreated={onCreated} />}
+      <Anchor component="button" type="button" size="sm" onClick={onBack} style={{ alignSelf: "flex-start", display: "inline-flex", alignItems: "center", gap: 4 }}>
+        <IconArrowLeft size={13} /> Andere Quelle wählen
+      </Anchor>
+      {type === "github" ? (
+        <GitHubForm onCreated={onCreated} />
+      ) : type === "imap" ? (
+        <MailForm onCreated={onCreated} />
+      ) : type === "gmail" ? (
+        <MailForm onCreated={onCreated} gmail />
+      ) : type === "nextcloud" ? (
+        <NextcloudForm onCreated={onCreated} />
+      ) : (
+        <OAuthForm kind={type} />
+      )}
     </section>
+  );
+}
+
+const OAUTH_GUIDES: Record<OAuthKind, { name: string; steps: ReactNode; idLabel: string; secretLabel: string }> = {
+  notion: {
+    name: "Notion",
+    idLabel: "OAuth Client ID",
+    secretLabel: "OAuth Client Secret",
+    steps: (
+      <>
+        Unter <Anchor href="https://www.notion.so/profile/integrations" target="_blank" rel="noreferrer">notion.so/profile/integrations</Anchor> eine öffentliche
+        Integration anlegen (Fähigkeit nur „Inhalte lesen“) und die Rückleitungs-Adresse eintragen. Beim Anmelden wählen Sie die Seiten, die Data Town sehen darf.
+      </>
+    ),
+  },
+  miro: {
+    name: "Miro",
+    idLabel: "Client ID",
+    secretLabel: "Client Secret",
+    steps: (
+      <>
+        Unter <Anchor href="https://miro.com/app/settings/user-profile/apps" target="_blank" rel="noreferrer">Miro → Einstellungen → Apps</Anchor> eine App anlegen,
+        nur den Scope <code>boards:read</code> wählen, „Expire user authorization token“ einschalten und die Rückleitungs-Adresse eintragen. Beim Anmelden wählen
+        Sie das Team.
+      </>
+    ),
+  },
+  teams: {
+    name: "Microsoft",
+    idLabel: "Anwendungs-ID (Client)",
+    secretLabel: "Geheimer Clientschlüssel (Wert)",
+    steps: (
+      <>
+        Im <Anchor href="https://entra.microsoft.com" target="_blank" rel="noreferrer">Entra Admin Center</Anchor> eine App registrieren (Plattform „Web“ mit der
+        Rückleitungs-Adresse), delegierte Berechtigungen <code>Team.ReadBasic.All</code>, <code>Channel.ReadBasic.All</code> und{" "}
+        <code>ChannelMessage.Read.All</code>. Für die Kanalnachrichten muss ein Admin des Tenants zustimmen.
+      </>
+    ),
+  },
+};
+
+/** Notion, Miro, MS Teams: eigene OAuth-App des Kunden, danach Anmeldung beim Anbieter (KONZEPT.md, Abschnitt 5). */
+function OAuthForm({ kind }: { kind: OAuthKind }) {
+  const guide = OAUTH_GUIDES[kind];
+  const [name, setName] = useState(typeInfo(kind).label);
+  const [clientId, setClientId] = useState("");
+  const [clientSecret, setClientSecret] = useState("");
+  const [tenant, setTenant] = useState("");
+  const [redirectUri, setRedirectUri] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    void api.get<{ redirectUri: string }>("/api/admin/sources/oauth").then((result) => setRedirectUri(result.redirectUri)).catch(() => setRedirectUri(null));
+  }, []);
+  return (
+    <form
+      onSubmit={async (event) => {
+        event.preventDefault();
+        setBusy(true);
+        setError(null);
+        try {
+          const { url } = await api.post<{ url: string }>(`/api/admin/sources/oauth/${kind}/start`, { name, clientId, clientSecret, ...(kind === "teams" ? { tenant } : {}) });
+          window.location.href = url;
+        } catch (err) {
+          setError(err instanceof ApiError ? err.message : String(err));
+          setBusy(false);
+        }
+      }}
+    >
+      <Stack gap="sm">
+        {error && (
+          <Alert color="red" variant="light" p="sm">
+            {error}
+          </Alert>
+        )}
+        <div className="dt-props">
+          <span className="label">Global</span>
+          <span>Nur lesen</span>
+          <span className="label">Zugang</span>
+          <span>eigene OAuth-App, ein Konto</span>
+        </div>
+        <Text size="xs" c="dimmed">
+          {guide.steps}
+        </Text>
+        <div>
+          <Text size="sm" fw={500} mb={4}>
+            Rückleitungs-Adresse
+          </Text>
+          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            <code className="dt-ellipsis" style={{ flex: 1, fontSize: 11 }}>
+              {redirectUri ?? "…"}
+            </code>
+            {redirectUri && (
+              <CopyButton value={redirectUri}>
+                {({ copied, copy }) => (
+                  <Button size="compact-xs" variant="default" onClick={copy}>
+                    {copied ? "Kopiert" : "Kopieren"}
+                  </Button>
+                )}
+              </CopyButton>
+            )}
+          </div>
+        </div>
+        <TextInput label="Name in Data Town" value={name} onChange={(event) => setName(event.currentTarget.value)} required />
+        <TextInput label={guide.idLabel} value={clientId} onChange={(event) => setClientId(event.currentTarget.value)} required autoComplete="off" />
+        <PasswordInput label={guide.secretLabel} value={clientSecret} onChange={(event) => setClientSecret(event.currentTarget.value)} required autoComplete="new-password" />
+        {kind === "teams" && (
+          <TextInput
+            label="Tenant"
+            description="Verzeichnis-ID (Mandant) oder Domain. Leer: jedes Arbeits- oder Schulkonto."
+            placeholder="z.B. firma.onmicrosoft.com"
+            value={tenant}
+            onChange={(event) => setTenant(event.currentTarget.value)}
+            autoComplete="off"
+          />
+        )}
+        <Text size="xs" c="dimmed">
+          Data Town sieht danach nur, was das angemeldete Konto sieht. Alles kommt zunächst gesperrt an, was die KI lesen darf, stufen Sie danach ein.
+        </Text>
+        <Button type="submit" loading={busy}>
+          Bei {guide.name} anmelden
+        </Button>
+      </Stack>
+    </form>
   );
 }
 
@@ -86,12 +291,12 @@ function useSubmit(onCreated: (sourceId: string) => void) {
  * Mail über IMAP. Zugang A: Master-User (sieht jedes Postfach, data-town nutzt nur zugeordnete).
  * Zugang C: App-Passwort pro Person, das jede Person selbst unter „Mein Konto“ hinterlegt.
  */
-function MailForm({ onCreated }: { onCreated: (sourceId: string) => void }) {
-  const [name, setName] = useState("Mail");
-  const [host, setHost] = useState("");
+function MailForm({ onCreated, gmail = false }: { onCreated: (sourceId: string) => void; gmail?: boolean }) {
+  const [name, setName] = useState(gmail ? "Gmail" : "Mail");
+  const [host, setHost] = useState(gmail ? "imap.gmail.com" : "");
   const [security, setSecurity] = useState<"tls" | "starttls">("tls");
   const [port, setPort] = useState<number | string>(993);
-  const [mode, setMode] = useState<"master" | "app_password">("master");
+  const [mode, setMode] = useState<"master" | "app_password">(gmail ? "app_password" : "master");
   const [masterUser, setMasterUser] = useState("");
   const [masterPassword, setMasterPassword] = useState("");
   const [separator, setSeparator] = useState(false);
@@ -130,6 +335,15 @@ function MailForm({ onCreated }: { onCreated: (sourceId: string) => void }) {
             draft: "Zusätzlich Entwürfe im Entwürfe-Ordner ablegen, markieren und verschieben. Gesendet wird nie.",
           }}
         />
+        {gmail && (
+          <Text size="xs" c="dimmed">
+            Gmail läuft über die Mail-Quelle mit App-Passwort pro Person: Jede Person erzeugt unter{" "}
+            <Anchor href="https://myaccount.google.com/apppasswords" target="_blank" rel="noreferrer" size="xs">
+              myaccount.google.com/apppasswords
+            </Anchor>{" "}
+            ein App-Passwort (dafür ist die Bestätigung in zwei Schritten nötig) und hinterlegt es danach unter „Mein Konto“.
+          </Text>
+        )}
         <TextInput label="Name in Data Town" value={name} onChange={(event) => setName(event.currentTarget.value)} required />
         <div style={{ display: "grid", gridTemplateColumns: "1fr 96px", gap: 8 }}>
           <TextInput label="IMAP-Server" placeholder="mail.firma.de" value={host} onChange={(event) => setHost(event.currentTarget.value)} required />

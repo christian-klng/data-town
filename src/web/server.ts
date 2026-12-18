@@ -16,6 +16,7 @@ import { registerMailRoutes } from "./routes/mail.js";
 import { CORS_HEADERS, registerMcpRoutes } from "./routes/mcp.js";
 import { registerMcpAdminRoutes } from "./routes/mcps.js";
 import { registerOAuthRoutes } from "./routes/oauth.js";
+import { registerOAuthSourceRoutes } from "./routes/oauth-sources.js";
 import { registerSafetyRoutes } from "./routes/safety.js";
 import { registerSourceRoutes } from "./routes/sources.js";
 import { registerSetupRoutes } from "./routes/setup.js";
@@ -73,6 +74,7 @@ export function buildServer(deps: AppDeps, options: { uiDir?: string } = {}) {
   registerAdminRoutes(app, deps);
   registerSourceRoutes(app, deps);
   registerMailRoutes(app, deps);
+  registerOAuthSourceRoutes(app, deps);
   registerMcpAdminRoutes(app, deps);
   registerGrantRoutes(app, deps);
   registerAreaRoutes(app, deps);

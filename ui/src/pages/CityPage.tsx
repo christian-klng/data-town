@@ -3,7 +3,7 @@ import { notifications } from "@mantine/notifications";
 import { IconBuildingCommunity, IconList, IconPlus } from "@tabler/icons-react";
 import { useEffect, useMemo, useState } from "react";
 import { ACCESS_LABELS, api, ApiError, formatRelative, grantLevel, type ActionLevel, type AreaLevel, type CitySource, type Grant, type Mcp, type Me } from "../api";
-import { AddSourcePopup } from "../city/AddSourcePopup";
+import { AddSourcePopup, SourcePickerModal, type SourceType } from "../city/AddSourcePopup";
 import { CityMap, HEALTH_COLORS, sourceIcon, type Access } from "../city/CityMap";
 import type { McpEditorValue } from "../city/McpEditor";
 import { AccessBar, effectiveState, type ToggleState } from "../city/parts";
@@ -22,7 +22,9 @@ export function CityPage({ me }: { me: Me }) {
   const { path, search } = useLocation();
   const [view, setView] = useState<"city" | "list">(() => (localStorage.getItem("dt-view") === "list" ? "list" : "city"));
   const [tab, setTab] = useState<"sources" | "mcps">("sources");
-  const [adding, setAdding] = useState(false);
+  const [addType, setAddType] = useState<SourceType | null>(null);
+  const [picking, setPicking] = useState(false);
+  const adding = addType !== null;
   const [busy, setBusy] = useState(false);
 
   const fromPath = path.startsWith("/admin/quellen/") ? path.slice("/admin/quellen/".length) : null;
@@ -208,7 +210,7 @@ export function CityPage({ me }: { me: Me }) {
         }
       >
         {city.canEdit && view === "list" && (
-          <Button size="compact-sm" variant="default" leftSection={<IconPlus size={14} />} onClick={() => { setAdding(true); select({ quelle: null }); }}>
+          <Button size="compact-sm" variant="default" leftSection={<IconPlus size={14} />} onClick={() => setPicking(true)}>
             Quelle anbinden
           </Button>
         )}
@@ -244,16 +246,13 @@ export function CityPage({ me }: { me: Me }) {
           selectedPersonId={personId}
           access={access}
           globalStop={city.emergency.global !== null}
-          addingSource={adding}
+          addingSource={adding || picking}
           onPickSource={(id) => {
-            setAdding(false);
+            setAddType(null);
             select({ quelle: id === sourceId ? null : id });
           }}
           onPickPerson={(id) => !isEmployee && select({ person: id === personId ? null : id })}
-          onAddSource={() => {
-            setAdding(true);
-            select({ quelle: null });
-          }}
+          onAddSource={() => setPicking(true)}
         />
       ) : (
         <SourceList narrow={source !== null || adding} sources={sources} selectedId={sourceId} access={personId ? access : null} grants={grants} full={full} onPick={(id) => select({ quelle: id === sourceId ? null : id })} />
@@ -267,11 +266,23 @@ export function CityPage({ me }: { me: Me }) {
         </div>
       )}
 
-      {adding && (
+      <SourcePickerModal
+        opened={picking}
+        onClose={() => setPicking(false)}
+        onPick={(type) => {
+          setPicking(false);
+          setAddType(type);
+          select({ quelle: null });
+        }}
+      />
+      {addType && (
         <AddSourcePopup
-          onClose={() => setAdding(false)}
+          key={addType}
+          type={addType}
+          onBack={() => setPicking(true)}
+          onClose={() => setAddType(null)}
           onCreated={(id) => {
-            setAdding(false);
+            setAddType(null);
             void reload().then(() => navigate(`/?quelle=${id}&installieren=1`));
           }}
         />

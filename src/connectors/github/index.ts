@@ -15,7 +15,7 @@ import {
 import { GitHubApi, permissionsFor, type Permissions } from "./api.js";
 
 /**
- * GitHub-Connector (tief): Objekte sind Repos. Zugang: GitHub App, in einer Organisation oder einem persönlichen
+ * GitHub-Connector: Objekte sind Repos. Zugang: GitHub App, in einer Organisation oder einem persönlichen
  * Konto installiert, Repos einzeln ausgewählt.
  *
  * Stufen (KONZEPT.md, Abschnitt 8, „✏️ und ⚡ bei GitHub“):
@@ -841,7 +841,6 @@ async function healthCheck(ctx: ConnectorContext): Promise<HealthCheck[]> {
 export const githubConnector: Connector = {
   kind: "github",
   label: "GitHub",
-  depth: "deep",
   actions: [
     { id: "repos.list", label: "Repos auflisten", level: "read" },
     { id: "code.read", label: "Code lesen", level: "read" },

@@ -1,0 +1,323 @@
+import type { Client } from "@modelcontextprotocol/client";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { OAuthCredentials } from "../src/access/oauth.js";
+import { listAudit, verifyAuditChain } from "../src/audit/audit.js";
+import { hashPassword } from "../src/auth/passwords.js";
+import { createSession } from "../src/auth/sessions.js";
+import { migrate } from "../src/db/migrate.js";
+import { buildServer } from "../src/web/server.js";
+import { CLIENT, startFakeProviders, type FakeProviders } from "./fake-oauth-providers.js";
+import { connectMcp } from "./mcp-client.js";
+import { resetDatabase, testDb, testDeps } from "./helpers.js";
+
+/**
+ * M10 „OAuth-Quellen“ Ende-zu-Ende: Ein Admin meldet Notion, Miro und MS Teams mit seiner eigenen OAuth-App an,
+ * data-town legt die Objekte gesperrt an, erneuert Tokens selbst (nacheinander) und meldet widerrufene Zugänge mit
+ * „Neu verbinden“. Ein MCP liest nur freigegebene Objekte, 🔴 bleibt unsichtbar.
+ */
+
+const sql = testDb();
+let providers: FakeProviders;
+let app: ReturnType<typeof buildServer>;
+let deps: ReturnType<typeof testDeps>;
+let base = "";
+const people: Record<string, { id: string; cookie: string }> = {};
+
+async function person(key: string, role: "admin" | "mitarbeiter", name: string) {
+  const [row] = await sql<{ id: string }[]>`
+    insert into users (email, display_name, role, password_hash)
+    values (${`${key}@firma.test`}, ${name}, ${role}, ${await hashPassword("ein sicheres Passwort 123")})
+    returning id`;
+  const token = await createSession(sql, { userId: row!.id, mfa: true, hours: 1 });
+  people[key] = { id: row!.id, cookie: `dt_session=${token}` };
+}
+
+async function api(who: string, method: string, path: string, body?: unknown) {
+  const headers: Record<string, string> = { origin: base, cookie: people[who]!.cookie };
+  if (body !== undefined) headers["content-type"] = "application/json";
+  const response = await fetch(`${base}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), redirect: "manual" });
+  const json = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  return { status: response.status, json, location: response.headers.get("location") };
+}
+
+/** Anmeldung beim Anbieter: Start, „Zustimmen“ beim Anbieter (Code), Rückleitung. Liefert die Weiterleitung. */
+async function connect(kind: string, code: string, body: Record<string, unknown> = {}, who = "anna") {
+  const started = await api(who, "POST", `/api/admin/sources/oauth/${kind}/start`, { name: kind, clientId: CLIENT.id, clientSecret: CLIENT.secret, ...body });
+  expect(started.status).toBe(200);
+  const authorize = new URL(started.json.url as string);
+  if (kind === "teams") providers.microsoft.challenge = authorize.searchParams.get("code_challenge");
+  const state = authorize.searchParams.get("state")!;
+  const callback = await api(who, "GET", `/api/sources/oauth/callback?code=${code}&state=${encodeURIComponent(state)}`);
+  return { authorize, callback };
+}
+
+const sourceIdFrom = (location: string | null) => location!.split("/admin/quellen/")[1]!;
+const text = (result: Record<string, unknown>) => JSON.stringify(result.content);
+
+async function objectsOf(sourceId: string) {
+  const rows = await sql<{ id: string; name: string; kind: string; classification: string; parent_id: string | null }[]>`
+    select id, name, kind, classification, parent_id from source_objects where source_id = ${sourceId}`;
+  return Object.fromEntries(rows.map((row) => [row.name, row]));
+}
+
+async function credentialsOf(sourceId: string): Promise<OAuthCredentials> {
+  const [row] = await sql<{ credentials_enc: string }[]>`select credentials_enc from sources where id = ${sourceId}`;
+  return JSON.parse(deps.vault.decrypt(row!.credentials_enc)) as OAuthCredentials;
+}
+
+async function expireToken(sourceId: string) {
+  const credentials = { ...(await credentialsOf(sourceId)), expiresAt: new Date(Date.now() - 1000).toISOString() };
+  await sql`update sources set credentials_enc = ${deps.vault.encrypt(JSON.stringify(credentials))} where id = ${sourceId}`;
+}
+
+const grant = (userId: string, objectId: string, level: string | null) => api("anna", "PUT", "/api/admin/grants", { userId, objectId, level });
+const classify = (ids: string[], classification: string) => api("anna", "POST", "/api/admin/objects/classify", { ids, classification });
+
+async function mcpFor(who: string): Promise<Client> {
+  const created = await api("anna", "POST", "/api/admin/mcps", { userId: people[who]!.id, name: `KI ${Math.random()}`, template: "read_only" });
+  const mcpId = (created.json.mcp as { id: string }).id;
+  const { client } = await connectMcp(new URL(`${base}/mcp/${mcpId}`), async (requestId) => {
+    const decision = await api(who, "POST", `/api/oauth/requests/${requestId}/decision`, { approve: true });
+    return decision.json.redirectTo as string;
+  });
+  return client;
+}
+
+beforeAll(async () => {
+  providers = startFakeProviders();
+  providers.notion.items.push(
+    { object: "page", id: "1111aaaa-0000-0000-0000-000000000001", title: "Wiki", parent: { type: "workspace" }, blocks: [
+      { type: "heading_1", text: "Willkommen" },
+      { type: "paragraph", text: "Unser Wissen an einem Ort." },
+      { type: "child_page", title: "Onboarding" },
+      { type: "child_page", title: "Gehälter" },
+    ] },
+    { object: "page", id: "1111aaaa-0000-0000-0000-000000000002", title: "Onboarding", parent: { type: "page_id", page_id: "1111aaaa-0000-0000-0000-000000000001" }, blocks: [{ type: "to_do", text: "Laptop abholen" }] },
+    { object: "page", id: "1111aaaa-0000-0000-0000-000000000003", title: "Gehälter", parent: { type: "page_id", page_id: "1111aaaa-0000-0000-0000-000000000001" }, blocks: [{ type: "paragraph", text: "Gehalt Anna: geheim" }] },
+    { object: "database", id: "1111aaaa-0000-0000-0000-000000000004", title: "Kunden", parent: { type: "page_id", page_id: "1111aaaa-0000-0000-0000-000000000001" } },
+    { object: "page", id: "1111aaaa-0000-0000-0000-000000000005", title: "ACME GmbH", parent: { type: "database_id", database_id: "1111aaaa-0000-0000-0000-000000000004" }, properties: { Ansprechpartner: "Max Muster" }, blocks: [{ type: "paragraph", text: "Rahmenvertrag bis 2027." }] },
+    { object: "page", id: "1111aaaa-0000-0000-0000-000000000006", title: "Projekte/2027", parent: { type: "workspace" }, blocks: [] },
+  );
+  providers.miro.boards.push(
+    { id: "board-1", name: "Roadmap", items: [
+      { id: "f1", type: "frame", data: { title: "Q1" } },
+      { id: "s1", type: "sticky_note", data: { content: "<p>Notion anbinden</p>" }, parent: { id: "f1" } },
+      { id: "t1", type: "text", data: { content: "Ziele &amp; Ideen" } },
+    ] },
+    { id: "board-2", name: "Personalplanung", items: [{ id: "s2", type: "sticky_note", data: { content: "Kündigung Ben" } }] },
+  );
+  providers.microsoft.teams.push({
+    id: "team-a",
+    displayName: "Vertrieb",
+    channels: [
+      { id: "ch-1", displayName: "Allgemein", messages: [{ id: "m1", author: "Mia", html: "<p>Angebot für <b>ACME</b> ist raus.</p>" }] },
+      { id: "ch-2", displayName: "Betriebsrat", messages: [{ id: "m2", author: "Paul", html: "Vertraulich" }] },
+    ],
+  });
+
+  await resetDatabase(sql);
+  await migrate(sql);
+  await sql`update setup_state set completed_at = now()`;
+  deps = { ...testDeps(sql), fetch: providers.fetch };
+  app = buildServer(deps, { uiDir: "/nicht/vorhanden" });
+  await app.listen({ host: "127.0.0.1", port: 0 });
+  const address = app.server.address();
+  base = `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
+  deps.config.PUBLIC_URL = base;
+  await person("anna", "admin", "Anna Admin");
+  await person("ben", "mitarbeiter", "Ben Mitarbeiter");
+});
+
+afterAll(async () => {
+  await app.close();
+  await sql.end();
+});
+
+describe("M10: Anmelden per OAuth", () => {
+  it("nennt die Rückleitungs-Adresse und kennt nur OAuth-Quellen", async () => {
+    expect((await api("anna", "GET", "/api/admin/sources/oauth")).json).toEqual({ redirectUri: `${base}/api/sources/oauth/callback` });
+    expect((await api("anna", "POST", "/api/admin/sources/oauth/nextcloud/start", { name: "x", clientId: "a", clientSecret: "b" })).status).toBe(404);
+    expect((await api("ben", "POST", "/api/admin/sources/oauth/notion/start", { name: "x", clientId: "a", clientSecret: "b" })).status).toBe(403);
+  });
+
+  it("legt keine Quelle an, wenn die Anmeldung abgebrochen wird, abgelaufen ist oder der Code nicht stimmt", async () => {
+    const started = await api("anna", "POST", "/api/admin/sources/oauth/notion/start", { name: "Notion", clientId: CLIENT.id, clientSecret: CLIENT.secret });
+    const state = new URL(started.json.url as string).searchParams.get("state")!;
+    const denied = await api("anna", "GET", `/api/sources/oauth/callback?error=access_denied&state=${encodeURIComponent(state)}`);
+    expect(denied.location).toContain("/admin/quellen?fehler=");
+    // Derselbe state gilt nur einmal.
+    const again = await api("anna", "GET", `/api/sources/oauth/callback?code=notion-code&state=${encodeURIComponent(state)}`);
+    expect(decodeURIComponent(again.location!)).toContain("abgelaufen");
+    const wrong = await connect("notion", "falscher-code");
+    expect(decodeURIComponent(wrong.callback.location!)).toContain("invalid_grant");
+    expect(await sql`select id from sources`).toHaveLength(0);
+  });
+});
+
+describe("M10: Notion", () => {
+  let sourceId = "";
+  let objects: Awaited<ReturnType<typeof objectsOf>> = {};
+  let client: Client;
+
+  it("meldet sich mit der eigenen Integration an und übernimmt Seiten und Datenbanken als Baum, gesperrt", async () => {
+    const { authorize, callback } = await connect("notion", "notion-code");
+    expect(authorize.origin + authorize.pathname).toBe("https://api.notion.com/v1/oauth/authorize");
+    expect(authorize.searchParams.get("owner")).toBe("user");
+    expect(authorize.searchParams.get("redirect_uri")).toBe(`${base}/api/sources/oauth/callback`);
+    expect(callback.status).toBe(302);
+    sourceId = sourceIdFrom(callback.location);
+
+    objects = await objectsOf(sourceId);
+    expect(Object.keys(objects).sort()).toEqual(["Projekte-2027", "Wiki", "Wiki/Gehälter", "Wiki/Kunden", "Wiki/Onboarding"]);
+    expect(objects["Wiki/Kunden"]).toMatchObject({ kind: "database", parent_id: objects.Wiki!.id });
+    expect(Object.values(objects).every((object) => object.classification === "unclassified")).toBe(true);
+
+    const [source] = await sql<{ config: { account: string }; access_level: string; health_status: string }[]>`
+      select config, access_level, health_status from sources where id = ${sourceId}`;
+    expect(source).toMatchObject({ config: { account: "Firma Wiki" }, access_level: "read", health_status: "green" });
+    // Nur lesend: „Lesen + Entwürfe“ gibt die Quelle nicht her.
+    expect((await api("anna", "PUT", `/api/admin/sources/${sourceId}/access`, { level: "draft" })).status).toBe(400);
+
+    // Secret und Tokens stehen nur verschlüsselt in der Datenbank, nie im Log.
+    expect(await credentialsOf(sourceId)).toMatchObject({ clientId: CLIENT.id, clientSecret: CLIENT.secret, accessToken: "notion-access-1" });
+    const dump = JSON.stringify(await sql`select * from sources`) + JSON.stringify(await listAudit(sql, {}));
+    expect(dump).not.toContain(CLIENT.secret);
+    expect(dump).not.toContain("notion-access-1");
+    expect(await sql`select 1 from oauth_source_states`).toHaveLength(0);
+  });
+
+  it("liest nur freigegebene Seiten; eine 🔴-Unterseite bleibt unsichtbar, auch in der Suche", async () => {
+    await classify([objects.Wiki!.id], "internal");
+    await classify([objects["Wiki/Gehälter"]!.id], "blocked");
+    await classify([objects["Wiki/Kunden"]!.id], "personal");
+    expect((await grant(people.ben!.id, objects.Wiki!.id, "read")).status).toBe(200);
+    client = await mcpFor("ben");
+    expect((await client.listTools()).tools.map((tool) => tool.name).sort()).toEqual(["notion_list_pages", "notion_read_entry", "notion_read_page", "notion_search"]);
+
+    const list = text(await client.callTool({ name: "notion_list_pages", arguments: {} }));
+    expect(list).toContain("Wiki/Onboarding");
+    expect(list).toContain("Wiki/Kunden");
+    expect(list).not.toContain("Gehälter");
+    expect(list).not.toContain("Projekte");
+
+    const wiki = text(await client.callTool({ name: "notion_read_page", arguments: { page: "Wiki" } }));
+    expect(wiki).toContain("Unser Wissen an einem Ort.");
+    expect(wiki).toContain("Unterseite: Wiki/Onboarding");
+    expect(wiki).not.toContain("Gehälter");
+
+    const before = providers.requests.length;
+    const blocked = await client.callTool({ name: "notion_read_page", arguments: { page: "Wiki/Gehälter" } });
+    expect(blocked.isError).toBe(true);
+    expect(providers.requests.slice(before)).toEqual([]);
+
+    expect(text(await client.callTool({ name: "notion_search", arguments: { query: "Gehälter" } }))).toContain("Keine Ergebnisse");
+    expect(text(await client.callTool({ name: "notion_search", arguments: { query: "Onboarding" } }))).toContain("Wiki/Onboarding");
+  });
+
+  it("liest Datenbanken mit ihren Einträgen, aber nur Einträge genau dieser Datenbank", async () => {
+    const table = text(await client.callTool({ name: "notion_read_page", arguments: { page: "Wiki/Kunden" } }));
+    expect(table).toContain("ACME GmbH");
+    expect(table).toContain("Max Muster");
+    expect(table).toContain("Personenbezogen");
+    const found = text(await client.callTool({ name: "notion_search", arguments: { query: "ACME" } }));
+    expect(found).toContain("Eintrag in Wiki/Kunden");
+
+    const entry = text(await client.callTool({ name: "notion_read_entry", arguments: { database: "Wiki/Kunden", entry: "1111aaaa-0000-0000-0000-000000000005" } }));
+    expect(entry).toContain("Rahmenvertrag bis 2027.");
+    // Eine Seite, die kein Eintrag dieser Datenbank ist (hier die gesperrte Gehaltsseite), bleibt unsichtbar.
+    const foreign = await client.callTool({ name: "notion_read_entry", arguments: { database: "Wiki/Kunden", entry: "1111aaaa-0000-0000-0000-000000000003" } });
+    expect(foreign.isError).toBe(true);
+    expect(text(foreign)).not.toContain("geheim");
+  });
+
+  it("erneuert ein abgelaufenes Token genau einmal, auch bei gleichzeitigen Aufrufen", async () => {
+    await expireToken(sourceId);
+    const refreshes = providers.notion.tokens.refreshes;
+    const results = await Promise.all([1, 2, 3].map(() => client.callTool({ name: "notion_read_page", arguments: { page: "Wiki/Onboarding" } })));
+    for (const result of results) expect(text(result)).toContain("Laptop abholen");
+    expect(providers.notion.tokens.refreshes).toBe(refreshes + 1);
+    const credentials = await credentialsOf(sourceId);
+    expect(Date.parse(credentials.expiresAt!)).toBeGreaterThan(Date.now() + 30 * 60 * 1000);
+  });
+
+  it("setzt die Quelle bei widerrufenem Zugang auf 🔴 „Neu verbinden“ und verbindet mit derselben App neu", async () => {
+    providers.notion.tokens.revoked = true;
+    await expireToken(sourceId);
+    const failed = await client.callTool({ name: "notion_read_page", arguments: { page: "Wiki" } });
+    expect(failed.isError).toBe(true);
+    const [broken] = await sql<{ health_status: string; health_checks: { message: string }[] }[]>`
+      select health_status, health_checks from sources where id = ${sourceId}`;
+    expect(broken!.health_status).toBe("red");
+    expect(broken!.health_checks[0]!.message).toContain("Neu verbinden");
+
+    providers.notion.tokens.revoked = false;
+    const started = await api("anna", "POST", `/api/admin/sources/${sourceId}/reconnect`);
+    const authorize = new URL(started.json.url as string);
+    expect(authorize.searchParams.get("client_id")).toBe(CLIENT.id);
+    const callback = await api("anna", "GET", `/api/sources/oauth/callback?code=notion-code&state=${encodeURIComponent(authorize.searchParams.get("state")!)}`);
+    expect(sourceIdFrom(callback.location)).toBe(sourceId);
+    const [fixed] = await sql<{ health_status: string }[]>`select health_status from sources where id = ${sourceId}`;
+    expect(fixed!.health_status).toBe("green");
+    expect(text(await client.callTool({ name: "notion_read_page", arguments: { page: "Wiki" } }))).toContain("Willkommen");
+    // Einstufung und Rechte bleiben beim Neu-Verbinden erhalten.
+    expect((await objectsOf(sourceId))["Wiki/Gehälter"]!.classification).toBe("blocked");
+    const [audit] = await listAudit(sql, { limit: 50 }).then((entries) => entries.filter((entry) => entry.action === "source.reconnected"));
+    expect(audit).toBeDefined();
+  });
+});
+
+describe("M10: Miro", () => {
+  it("übernimmt Boards, liest freigegebene mit Rahmen und lässt gesperrte weg", async () => {
+    const { authorize, callback } = await connect("miro", "miro-code");
+    expect(authorize.origin + authorize.pathname).toBe("https://miro.com/oauth/authorize");
+    const sourceId = sourceIdFrom(callback.location);
+    const objects = await objectsOf(sourceId);
+    expect(Object.keys(objects).sort()).toEqual(["Personalplanung", "Roadmap"]);
+    const [source] = await sql<{ config: { account: string } }[]>`select config from sources where id = ${sourceId}`;
+    expect(source!.config.account).toBe("Design-Team");
+
+    await classify([objects.Roadmap!.id], "internal");
+    await classify([objects.Personalplanung!.id], "blocked");
+    await grant(people.ben!.id, objects.Roadmap!.id, "read");
+    const client = await mcpFor("ben");
+    expect(text(await client.callTool({ name: "miro_list_boards", arguments: {} }))).not.toContain("Personalplanung");
+    const board = text(await client.callTool({ name: "miro_read_board", arguments: { board: "Roadmap" } }));
+    expect(board).toContain("Notion anbinden (im Rahmen „Q1“)");
+    expect(board).toContain("Ziele & Ideen");
+    expect((await client.callTool({ name: "miro_read_board", arguments: { board: "Personalplanung" } })).isError).toBe(true);
+  });
+});
+
+describe("M10: Microsoft Teams", () => {
+  it("meldet sich mit PKCE im Tenant an, übernimmt Teams und Kanäle und liest nur freigegebene Kanäle", async () => {
+    const { authorize, callback } = await connect("teams", "ms-code", { tenant: "firma.onmicrosoft.com" });
+    expect(authorize.pathname).toBe("/firma.onmicrosoft.com/oauth2/v2.0/authorize");
+    expect(authorize.searchParams.get("code_challenge_method")).toBe("S256");
+    expect(authorize.searchParams.get("scope")).toContain("ChannelMessage.Read.All");
+    expect(providers.microsoft.tenants).toContain("firma.onmicrosoft.com");
+    const sourceId = sourceIdFrom(callback.location);
+    const objects = await objectsOf(sourceId);
+    expect(Object.keys(objects).sort()).toEqual(["Vertrieb", "Vertrieb/Allgemein", "Vertrieb/Betriebsrat"]);
+    expect(objects["Vertrieb/Allgemein"]).toMatchObject({ kind: "channel", parent_id: objects.Vertrieb!.id });
+
+    await classify([objects.Vertrieb!.id], "internal");
+    await classify([objects["Vertrieb/Betriebsrat"]!.id], "blocked");
+    await grant(people.ben!.id, objects.Vertrieb!.id, "read");
+    const client = await mcpFor("ben");
+    const channels = text(await client.callTool({ name: "teams_list_channels", arguments: {} }));
+    expect(channels).toContain("Vertrieb/Allgemein");
+    expect(channels).not.toContain("Betriebsrat");
+    const messages = text(await client.callTool({ name: "teams_read_messages", arguments: { channel: "Vertrieb/Allgemein" } }));
+    expect(messages).toContain("Angebot für ACME ist raus.");
+    expect(messages).toContain("Von: Mia");
+    expect((await client.callTool({ name: "teams_read_messages", arguments: { channel: "Vertrieb/Betriebsrat" } })).isError).toBe(true);
+    expect(text(await client.callTool({ name: "teams_read_messages", arguments: { channel: "Vertrieb" } }))).toContain("kein Kanal");
+
+    providers.microsoft.consent = false;
+    expect(text(await client.callTool({ name: "teams_read_messages", arguments: { channel: "Vertrieb/Allgemein" } }))).toContain("ChannelMessage.Read.All");
+  });
+
+  it("hält die Log-Kette unversehrt", async () => {
+    expect((await verifyAuditChain(sql)).ok).toBe(true);
+  });
+});

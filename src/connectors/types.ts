@@ -2,21 +2,21 @@ import type { ZodRawShape } from "zod";
 import type { Logger } from "../logger.js";
 
 /**
- * Connector-Schnittstelle. Jede Datenquelle (GitHub, später Mail, Nextcloud …) ist ein fest eingebautes Modul
+ * Connector-Schnittstelle. Jede Datenquelle (GitHub, Mail, Nextcloud, Notion …) ist ein fest eingebautes Modul
  * unter src/connectors/<name>, das diese Schnittstelle erfüllt. Siehe KONZEPT.md, Abschnitt 5.
  *
  * Ein Connector liefert:
  * 1. den Zugang (Einrichtung läuft über eigene Routen, die Zugangsdaten verwahrt das Zugangs-Modul),
  * 2. eine Gesundheitsprüfung,
  * 3. einen Aktionskatalog mit Stufen 👁 ✏️ ⚡ und den Werkzeugen, die der KI angeboten werden,
- * 4. bei tiefen Connectors die Struktur (Objekte) für Synchronisierung und Einstufung,
+ * 4. die Struktur (Objekte) für Synchronisierung und Einstufung,
  * 5. Inhalte im einheitlichen Dokument-Format,
  * 6. optional „Änderungen seit …“.
  *
  * Rechte, Einstufung, Filtern und Log sind NICHT Sache des Connectors, das erledigt die Pipeline in src/mcp.
  */
 
-export type SourceKind = "github" | "imap" | "nextcloud";
+export type SourceKind = "github" | "imap" | "nextcloud" | "notion" | "miro" | "teams";
 
 /** Einstufung eines Objekts (KONZEPT.md, Abschnitt 7). */
 export type Classification = "unclassified" | "public" | "internal" | "personal" | "blocked";
@@ -134,6 +134,29 @@ export interface CredentialAccess {
   get<T>(): Promise<T>;
   /** Kurzlebige Tokens zwischenspeichern und bei Bedarf erneuern. */
   cached(key: string, fetcher: () => Promise<{ value: string; expiresAt: Date }>): Promise<string>;
+  /** Nur bei OAuth-Quellen: gültiges Access-Token, vorher erneuert, wenn es bald abläuft (wirft AccessError). */
+  accessToken?(): Promise<string>;
+}
+
+/**
+ * Anmeldung per OAuth beim Anbieter (KONZEPT.md, Abschnitt 5, „Zugangs-Modul“). Der Kunde registriert die OAuth-App
+ * selbst, data-town führt den Ablauf mit Code (und PKCE, wo der Anbieter es kann) und erneuert die Tokens.
+ */
+export interface OAuthProvider {
+  /** Anmeldeseite beim Anbieter. `config` ist die Konfiguration der Quelle (z.B. Tenant bei Microsoft). */
+  authorizeUrl(config: Record<string, unknown>): string;
+  tokenUrl(config: Record<string, unknown>): string;
+  /** Scopes für die Anmeldeseite. Leer: Der Anbieter nimmt die Scopes aus den Einstellungen der App. */
+  scopes: string[];
+  /** Weitere feste Parameter der Anmeldeseite (z.B. owner=user bei Notion). */
+  authorizeParams?: Record<string, string>;
+  /** Client-ID und Secret als HTTP Basic (Notion) oder im Formular. */
+  clientAuth: "basic" | "body";
+  /** Token-Anfrage als JSON (Notion) oder als Formular (Standard). */
+  tokenFormat?: "form" | "json";
+  pkce?: boolean;
+  /** Nach der Anmeldung: Angaben zum Konto für die Konfiguration der Quelle (z.B. Name des Workspace). */
+  describe(fetcher: typeof fetch, accessToken: string, token: Record<string, unknown>): Promise<{ account: string } & Record<string, unknown>>;
 }
 
 export interface ConnectorContext {
@@ -287,12 +310,11 @@ export interface Change {
 export interface Connector {
   kind: SourceKind;
   label: string;
-  depth: "deep" | "flat";
   actions: readonly ActionDefinition[];
   tools: readonly ToolDefinition[];
   healthCheck(ctx: ConnectorContext): Promise<HealthCheck[]>;
   /**
-   * Nur bei tiefen Connectors: die Struktur der Quelle. `keepUnder`: externe Kennungen, deren Objekte (samt allem
+   * Die Struktur der Quelle. `keepUnder`: externe Kennungen, deren Objekte (samt allem
    * darunter) diesmal nicht geprüft werden konnten und deshalb nicht als verschwunden gelten (z.B. ein Postfach,
    * dessen App-Passwort fehlt).
    */
@@ -303,6 +325,8 @@ export interface Connector {
   writeTargetProblem?(object: Pick<SourceObject, "metadata" | "kind">): string | null;
   /** Herunter- und Hochladen über kurzlebige Adressen. */
   transfer?: FileTransfer;
+  /** Zugang per OAuth (Anmelden und „Neu verbinden“ statt eines Formulars mit Passwort). */
+  oauth?: OAuthProvider;
   /** Höchste Einstellung, die die Quelle zulässt (z.B. Mail bis ⚡, eine reine Lese-API nur bis „Nur lesen“). */
   maxAccessLevel?: ActionLevel;
   /**

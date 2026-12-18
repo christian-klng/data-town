@@ -16,6 +16,8 @@ import {
 import { Fragment, useMemo, useState } from "react";
 import {
   ACCESS_LABELS,
+  api,
+  ApiError,
   formatRelative,
   grantLevel,
   type ActionLevel,
@@ -31,6 +33,19 @@ import { EndStopModal, StartStopModal } from "../components/StopDialogs";
 import { HEALTH_COLORS, sourceIcon } from "./CityMap";
 import { LEVEL_RANK, LevelIcon, nextLevel, reasonFor, RightToggle, ToggleHeads, toggleStates, type ToggleState } from "./parts";
 import { isTree, treeRows, type TreeRow } from "./tree";
+
+/** Quellen mit Anmeldung per OAuth (KONZEPT.md, Abschnitt 5): „Neu verbinden“ statt Passwort. */
+const OAUTH_KINDS = new Set(["notion", "miro", "teams"]);
+
+async function reconnect(sourceId: string): Promise<string | null> {
+  try {
+    const { url } = await api.post<{ url: string }>(`/api/admin/sources/${sourceId}/reconnect`, {});
+    window.location.href = url;
+    return null;
+  } catch (error) {
+    return error instanceof ApiError ? error.message : String(error);
+  }
+}
 
 const HEALTH_LABELS = { green: "in Ordnung", yellow: "Hinweis", red: "Achtung", unknown: "noch nicht geprüft" } as const;
 
@@ -92,6 +107,10 @@ export function SourcePopup(props: SourcePopupProps) {
   }, [source.objects, query]);
 
   const checks = source.healthChecks ?? [];
+  const oauth = OAUTH_KINDS.has(source.kind);
+  const accessBroken = checks.some((check) => check.id === "access" && check.status === "red");
+  const [reconnectError, setReconnectError] = useState<string | null>(null);
+  const startReconnect = () => void reconnect(source.id).then(setReconnectError);
   const notInstalled = checks.some((check) => check.id === "installed" && check.status !== "green");
 
   return (
@@ -131,6 +150,7 @@ export function SourcePopup(props: SourcePopupProps) {
             </Menu.Target>
             <Menu.Dropdown>
               <Menu.Item onClick={() => setRenaming(source.name)}>Umbenennen</Menu.Item>
+              {oauth && <Menu.Item onClick={startReconnect}>Neu verbinden</Menu.Item>}
               {!source.stop && (
                 <Menu.Item color="red" leftSection={<IconPlayerStop size={14} />} onClick={() => setStopping(true)}>
                   Quelle stoppen
@@ -155,7 +175,9 @@ export function SourcePopup(props: SourcePopupProps) {
               ? "Die App bei GitHub bleibt bestehen und lässt sich dort deinstallieren."
               : source.kind === "imap"
                 ? "Am Mailserver ändert sich nichts. Hinterlegte Passwörter werden gelöscht."
-                : "In der Nextcloud ändert sich nichts."}
+                : oauth
+                  ? "Beim Anbieter ändert sich nichts. Die Anmeldung lässt sich dort widerrufen."
+                  : "In der Nextcloud ändert sich nichts."}
           </Text>
           <Group gap="xs">
             <Button size="xs" color="red" onClick={props.onDelete} loading={props.busy}>
@@ -205,6 +227,19 @@ export function SourcePopup(props: SourcePopupProps) {
           </>
         )}
       </div>
+
+      {full && oauth && (accessBroken || reconnectError) && (
+        <Alert variant="light" color="red" p="sm" title="Anmeldung beim Anbieter erneuern">
+          <Text size="sm" mb={canEdit ? "xs" : 0}>
+            {reconnectError ?? "Der Anbieter lehnt den Zugang ab, z.B. weil die Anmeldung widerrufen wurde oder abgelaufen ist."}
+          </Text>
+          {canEdit && (
+            <Button size="xs" onClick={startReconnect}>
+              Neu verbinden
+            </Button>
+          )}
+        </Alert>
+      )}
 
       {full && source.accessWithoutSecondPerson && source.accessLevel === "execute" && (
         <Tooltip label="Es gab keine zweite Person, die ⚡ hätte freigeben können." withArrow>

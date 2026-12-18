@@ -531,6 +531,8 @@ Kann vorgezogen werden, z.B. wenn es ein Pilotkunde oder sein Betriebsrat wünsc
 
 Grundlage: KONZEPT.md, Abschnitt 5, „Jeder Connector hat Objekte“ und „OAuth-Quellen“. Anlass: Test in Produktion mit eigenen Zugängen.
 
+**Stand 18.12.2026: Schritte 1 bis 6 umgesetzt und lokal getestet (221 Tests, Migration 0014). Release und Test in Produktion stehen noch aus.**
+
 - **1 OAuth im Zugangs-Modul:** Anmeldung mit Code und PKCE, Rückleitung über eine feste Adresse von Data Town, Tokens im Tresor, Erneuerung vor Ablauf und nacheinander pro Quelle (rotierende Refresh-Tokens). Scheitert die Erneuerung: `AccessError`, Quelle 🔴 mit „Neu verbinden“.
 - **2 „Quelle anbinden“:** Fenster mit alphabetischem Raster aller Quellen (Icon, Name, Suchfeld), danach der Assistent der Quelle. Icons im Repo. `depth` fällt aus der Connector-Schnittstelle.
 - **3 Notion:** Formular für Client-ID und Secret der eigenen Integration, Anmeldung per OAuth. Objekte: geteilte Seiten und Datenbanken als Baum. Werkzeuge 👁: Seiten auflisten, suchen (Treffer nur aus freigegebenen Objekten), Seite oder Datenbank lesen.
