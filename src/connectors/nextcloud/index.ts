@@ -4,12 +4,14 @@ import {
   attributionFooter,
   CLASSIFICATION_LABELS,
   isHidden,
+  MAX_TRANSFER_BYTES,
   STRICTNESS,
   UserFacingError,
   type Connector,
   type ConnectorContext,
   type ConnectorDocument,
   type DiscoveredObject,
+  type FileTransfer,
   type HealthCheck,
   type SourceObject,
   type ToolDefinition,
@@ -23,9 +25,10 @@ import { cleanPath, cleanEtag, httpsCertificate, NextcloudDav, nextcloudConfig, 
  * Neue Ordner sind ⬜, was die KI lesen darf, regelt die Einstufung (KONZEPT.md, Abschnitt 7).
  *
  * Stufen (KONZEPT.md, Abschnitt 8, „Überarbeitung“ und „Nextcloud bearbeiten“):
- * - 👁 Ordner auflisten, Dateien suchen, Datei lesen (mit Versionskennung),
+ * - 👁 Ordner auflisten, Dateien suchen, Datei lesen (mit Versionskennung), Datei herunterladen (kurzlebige Adresse),
  * - ✏️ Datei anlegen (nie überschreibend, „(2)“), Datei bearbeiten (Textstelle oder ganze Datei, nur mit passender
- *   Versionskennung und nur, wenn die Nextcloud Versionen führt), Datei umbenennen, Ordner anlegen, Ordner umbenennen,
+ *   Versionskennung und nur, wenn die Nextcloud Versionen führt), Datei umbenennen, Ordner anlegen, Ordner umbenennen;
+ *   Hochladen über eine kurzlebige Adresse gehört zu „Datei anlegen“ (neue Datei) bzw. „Datei bearbeiten“ (ersetzen),
  * - ⚡ Datei oder Ordner verschieben (✏️ am Ziel, nie lockerer eingestuft), Datei oder Ordner löschen (nur mit
  *   Papierkorb). Geteilte Ordner anderer werden nie verschoben oder gelöscht.
  * Zusätzlich gilt, was die Nextcloud pro Eintrag erlaubt (W ändern, N umbenennen, V verschieben, D löschen,
@@ -322,7 +325,7 @@ const readTools: ToolDefinition[] = [
       const type = entry.contentType ?? "application/octet-stream";
       const head = `${entry.path} · ${type} · ${size(entry.size)}${entry.modified ? ` · geändert ${new Date(entry.modified).toISOString().slice(0, 10)}` : ""}`;
       if (!isTextLike(type, entry.name)) {
-        return [{ id: `file:${entry.path}`, title: entry.name, objectExternalId: object.externalId, text: `${head}\n\nDieses Format liefert data-town nicht als Text.` }];
+        return [{ id: `file:${entry.path}`, title: entry.name, objectExternalId: object.externalId, text: `${head}\n\nDieses Format liefert data-town nicht als Text. Eine Kopie gibt es über nextcloud_download_link.` }];
       }
       const { bytes, etag } = await dav.read(path, MAX_READ_BYTES);
       const version = etag ?? entry.etag;
@@ -447,7 +450,11 @@ async function editableText(ctx: ConnectorContext, dav: NextcloudDav, raw: unkno
 async function saveText(ctx: ConnectorContext, dav: NextcloudDav, entry: DavEntry, etag: string, text: string): Promise<string> {
   const extension = entry.name.includes(".") ? entry.name.slice(entry.name.lastIndexOf(".") + 1).toLowerCase() : "";
   const type = entry.contentType ?? TEXT_TYPES[extension] ?? "text/plain; charset=utf-8";
-  const bytes = new TextEncoder().encode(text);
+  return saveBytes(ctx, dav, entry, etag, new TextEncoder().encode(text), type);
+}
+
+/** Schreibt neue Bytes (nur bei unveränderter Version) und gibt der neuen Version ein Label. */
+async function saveBytes(ctx: ConnectorContext, dav: NextcloudDav, entry: DavEntry, etag: string, bytes: Uint8Array, type: string): Promise<string> {
   const reported = await dav.replace(entry.path, bytes, type, etag);
   const after = await dav.stat(entry.path);
   const next = reported ?? after?.etag ?? null;
@@ -651,6 +658,163 @@ const executeTools: ToolDefinition[] = [
   },
 ];
 
+// ---- Herunter- und Hochladen über kurzlebige Adressen ----------------------------------------------------------
+
+const MB = `${MAX_TRANSFER_BYTES / 1048576} MB`;
+
+/** Eine Datei, die die Person sehen darf und die nicht zu groß ist. */
+async function visibleFile(ctx: ConnectorContext, dav: NextcloudDav, raw: unknown): Promise<DavEntry> {
+  const entry = await visibleEntry(ctx, dav, raw);
+  if (entry.isDir) throw new UserFacingError(`${entry.path} ist ein Ordner.`);
+  if (entry.size > MAX_TRANSFER_BYTES) throw new UserFacingError(`${entry.path} ist zu groß (höchstens ${MB}).`);
+  return entry;
+}
+
+/** Ein Ordner, in dem das Nextcloud-Konto Dateien anlegen darf. */
+async function creatableFolder(ctx: ConnectorContext, dav: NextcloudDav, raw: unknown): Promise<DavEntry> {
+  const folder = await visibleEntry(ctx, dav, raw);
+  if (!folder.isDir) throw new UserFacingError(`Ordner nicht gefunden: ${folder.path}`);
+  if (!nextcloudAllows(folder, "C")) throw new UserFacingError(`In ${folder.path} darf das Nextcloud-Konto keine Dateien anlegen.`);
+  return folder;
+}
+
+/** Eine Datei, die ersetzt werden darf: Nextcloud erlaubt Ändern, Versionen sind an, die Version passt. */
+async function replaceableFile(ctx: ConnectorContext, dav: NextcloudDav, raw: unknown, version: unknown): Promise<DavEntry> {
+  const entry = await visibleEntry(ctx, dav, raw);
+  if (entry.isDir) throw new UserFacingError(`${entry.path} ist ein Ordner.`);
+  if (!nextcloudAllows(entry, "W")) throw new UserFacingError(`Die Nextcloud erlaubt nicht, ${entry.path} zu ändern.`);
+  if (!(await dav.capabilities()).versioning) throw new UserFacingError("In der Nextcloud sind Versionen aus. Ersetzen ist deshalb nicht möglich.");
+  const expected = cleanEtag(String(version ?? ""));
+  if (!expected || !entry.etag || entry.etag !== expected) {
+    throw new UserFacingError(`${entry.path} wurde inzwischen geändert. Bitte die Version neu lesen (nextcloud_read_file) und erneut versuchen.`);
+  }
+  return entry;
+}
+
+function issue(ctx: ConnectorContext) {
+  if (!ctx.issueTransfer) throw new Error("Adressen lassen sich nur in einem Werkzeug-Aufruf ausstellen.");
+  return ctx.issueTransfer;
+}
+
+const minutes = (expiresAt: Date) => Math.round((expiresAt.getTime() - Date.now()) / 60_000);
+
+const transferTools: ToolDefinition[] = [
+  {
+    name: "nextcloud_download_link",
+    actionId: "files.download",
+    title: "Nextcloud: Datei herunterladen",
+    description:
+      "Gibt eine kurzlebige Adresse, unter der sich eine Kopie der Datei unverändert herunterladen lässt (z.B. Word, Excel, PowerPoint, PDF), etwa mit curl in einer Sandbox. Die Adresse gilt 5 Minuten und nur einmal.",
+    objectParam: "path",
+    objectMatch: "path",
+    inputSchema: { path: pathParam },
+    async run(ctx, input, target) {
+      const object = single(target);
+      const dav = new NextcloudDav(ctx);
+      const entry = await visibleFile(ctx, dav, input.path);
+      const { url, expiresAt } = await issue(ctx)({ kind: "download", path: entry.path });
+      return [
+        {
+          id: `file:${entry.path}`,
+          title: entry.name,
+          objectExternalId: object.externalId,
+          text: [
+            `${entry.path} · ${entry.contentType ?? "unbekannter Typ"} · ${size(entry.size)}${entry.etag ? ` · Version: ${entry.etag}` : ""}`,
+            `Download-Adresse (gilt ${minutes(expiresAt)} Minuten, nur einmal): ${url}`,
+            `Beispiel: curl -fsS -o '${entry.name.replace(/'/g, "")}' '${url}'`,
+          ].join("\n"),
+        },
+      ];
+    },
+  },
+  {
+    name: "nextcloud_upload_new_link",
+    actionId: "files.create",
+    title: "Nextcloud: neue Datei hochladen",
+    description:
+      `Gibt eine kurzlebige Adresse, um eine neue Datei beliebigen Typs in einen Ordner hochzuladen (HTTP PUT, höchstens ${MB}). Überschreibt nie: Gibt es den Namen schon, bekommt die Datei „(2)“. Die Adresse gilt 15 Minuten und nur einmal.`,
+    objectParam: "folder",
+    objectMatch: "path",
+    inputSchema: {
+      folder: z.string().min(1).max(1000).describe('Vorhandener Ordner, z.B. "Vertrieb/Angebote"'),
+      name: nameParam.describe('Dateiname ohne Ordner, z.B. "Angebot 2027.docx"'),
+    },
+    async run(ctx, input, target) {
+      const object = single(target);
+      const dav = new NextcloudDav(ctx);
+      const folder = await creatableFolder(ctx, dav, input.folder);
+      const name = String(input.name).trim();
+      const { url, expiresAt } = await issue(ctx)({ kind: "upload", path: folder.path, fileName: name });
+      return [
+        {
+          id: `upload:${folder.path}/${name}`,
+          title: name,
+          objectExternalId: object.externalId,
+          text: [
+            `Upload-Adresse für eine neue Datei ${folder.path}/${name} (gilt ${minutes(expiresAt)} Minuten, nur einmal): ${url}`,
+            `Beispiel: curl -fsS -X PUT -H 'content-type: application/octet-stream' --data-binary @'${name.replace(/'/g, "")}' '${url}'`,
+          ].join("\n"),
+        },
+      ];
+    },
+  },
+  {
+    name: "nextcloud_upload_replace_link",
+    actionId: "files.edit",
+    title: "Nextcloud: Datei ersetzen (hochladen)",
+    description:
+      `Gibt eine kurzlebige Adresse, um eine bestehende Datei durch eine neue Fassung zu ersetzen (HTTP PUT, höchstens ${MB}). Braucht die Version aus nextcloud_download_link oder nextcloud_read_file; hat sich die Datei inzwischen geändert, wird abgelehnt. Die alte Fassung bleibt in den Versionen der Nextcloud. Die Adresse gilt 15 Minuten und nur einmal.`,
+    objectParam: "path",
+    objectMatch: "path",
+    inputSchema: { path: pathParam, version: versionParam },
+    async run(ctx, input, target) {
+      const object = single(target);
+      const dav = new NextcloudDav(ctx);
+      const entry = await replaceableFile(ctx, dav, input.path, input.version);
+      const { url, expiresAt } = await issue(ctx)({ kind: "upload", path: entry.path, version: entry.etag! });
+      return [
+        {
+          id: `upload:${entry.path}`,
+          title: entry.name,
+          objectExternalId: object.externalId,
+          text: [
+            `Upload-Adresse zum Ersetzen von ${entry.path} (gilt ${minutes(expiresAt)} Minuten, nur einmal): ${url}`,
+            `Beispiel: curl -fsS -X PUT -H 'content-type: application/octet-stream' --data-binary @'${entry.name.replace(/'/g, "")}' '${url}'`,
+          ].join("\n"),
+        },
+      ];
+    },
+  },
+];
+
+/** Einlösen der Adressen: dieselben Prüfungen wie beim Ausstellen, dazu die Version beim Ersetzen (`If-Match`). */
+const transfer: FileTransfer = {
+  async download(ctx, request, maxBytes) {
+    const dav = new NextcloudDav(ctx);
+    const entry = await visibleFile(ctx, dav, request.path);
+    const { bytes, contentType } = await dav.read(entry.path, maxBytes);
+    return { bytes, contentType: contentType ?? entry.contentType ?? "application/octet-stream", name: entry.name, path: entry.path };
+  },
+  async upload(ctx, request, bytes, contentType) {
+    const dav = new NextcloudDav(ctx);
+    if (request.version) {
+      const entry = await replaceableFile(ctx, dav, request.path, request.version);
+      const type = contentType === "application/octet-stream" && entry.contentType ? entry.contentType : contentType;
+      return { path: entry.path, message: await saveBytes(ctx, dav, entry, request.version, bytes, type) };
+    }
+    const folder = await creatableFolder(ctx, dav, request.path);
+    const name = String(request.fileName ?? "").trim();
+    const dot = name.lastIndexOf(".");
+    const stem = dot > 0 ? name.slice(0, dot) : name;
+    const extension = dot > 0 ? name.slice(dot) : "";
+    for (let attempt = 1; attempt <= 50; attempt += 1) {
+      const path = `${folder.path}/${attempt === 1 ? name : `${stem} (${attempt})${extension}`}`;
+      if (await dav.create(path, bytes, contentType)) return { path, message: `Gespeichert in ${path} (${size(bytes.byteLength)}).` };
+    }
+    throw new UserFacingError("Zu viele Dateien mit diesem Namen. Bitte einen anderen Namen wählen.");
+  },
+};
+
 export const nextcloudConnector: Connector = {
   kind: "nextcloud",
   label: "Nextcloud",
@@ -660,6 +824,7 @@ export const nextcloudConnector: Connector = {
     { id: "files.list", label: "Dateien auflisten", level: "read" },
     { id: "files.search", label: "Dateien suchen", level: "read" },
     { id: "files.read", label: "Datei lesen", level: "read" },
+    { id: "files.download", label: "Datei herunterladen", level: "read" },
     { id: "files.create", label: "Datei anlegen", level: "draft" },
     { id: "files.edit", label: "Datei bearbeiten", level: "draft" },
     { id: "files.rename", label: "Datei umbenennen", level: "draft" },
@@ -668,7 +833,8 @@ export const nextcloudConnector: Connector = {
     { id: "files.move", label: "Datei oder Ordner verschieben", level: "execute" },
     { id: "files.delete", label: "Datei oder Ordner löschen", level: "execute" },
   ],
-  tools: [...readTools, ...writeTools, ...editTools, ...executeTools],
+  tools: [...readTools, ...transferTools, ...writeTools, ...editTools, ...executeTools],
+  transfer,
   healthCheck,
   listObjects,
   writeTargetProblem(object) {

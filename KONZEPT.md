@@ -260,6 +260,7 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
     - Hochladen ersetzt eine Datei nur mit der Versionskennung vom Lesen oder legt eine neue an, nie überschreibend. Die Versionen der Nextcloud machen es rückgängig.
     - Beim Einlösen prüft data-town die Rechte erneut. Ist der MCP gesperrt oder der Not-Aus aktiv, gilt die Adresse nicht mehr.
     - Erstellen und Einlösen stehen im Log, mit Person, MCP, Datei, Größe und Prüfsumme.
+    - Umsetzung (M4c): „Datei herunterladen“ ist eine eigene 👁-Aktion. Hochladen gehört zu den vorhandenen Aktionen „Datei anlegen“ (neue Datei) und „Datei bearbeiten“ (ersetzen, also nur mit Versionen), damit gelten deren Schalter im Bereich und in der Vorlage. Höchstgröße 50 MB.
 
 **MCP-Ebene** (bestätigt am 13.12.2026):
 - Ein MCP darf weniger als die Person, nie mehr. Er schränkt auf zwei Arten ein:

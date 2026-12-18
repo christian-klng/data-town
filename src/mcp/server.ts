@@ -5,6 +5,7 @@ import { appendAudit } from "../audit/audit.js";
 import { userLabel, type User } from "../auth/users.js";
 import {
   AccessError,
+  type SourceInfo,
   CLASSIFICATION_LABELS,
   LEVEL_LABELS,
   RELEASABLE,
@@ -16,6 +17,7 @@ import {
   type SourceObject,
   type StructureChange,
   type ToolDefinition,
+  type TransferRequest,
 } from "../connectors/types.js";
 import type { GrantInfo } from "../oauth/oauth.js";
 import { activeStops, STOP_MESSAGE } from "../safety/emergency.js";
@@ -36,6 +38,7 @@ import {
   type SourceDeps,
 } from "../sources/sources.js";
 import type { Mcp } from "./mcps.js";
+import { createTransfer } from "./transfers.js";
 import { actionCellFor, cellFor, effectiveRights, readableObjects, type AllowedTool, type EffectiveRights } from "./permissions.js";
 
 /**
@@ -56,6 +59,8 @@ export interface McpCall {
   grant: GrantInfo;
   mcp: Mcp;
   user: User;
+  /** Öffentliche Adresse der Instanz, für kurzlebige Download- und Upload-Adressen. */
+  baseUrl?: string;
 }
 
 const INSTRUCTIONS =
@@ -158,7 +163,7 @@ async function runTool(
     const value = args[extra.param];
     if (value === undefined || value === null || value === "") continue;
     const name = String(value);
-    const object = await resolveObject(deps, rights, connector.kind, tool, name);
+    const object = await resolveObject(deps, rights, connector.kind, tool.objectMatch, name);
     const cell = object ? cellFor(rights, object.id, extra.level) : null;
     if (!object || !cell || !cell.allowed) {
       const visible = object && cellFor(rights, object.id, "read")?.allowed;
@@ -181,7 +186,7 @@ async function runTool(
   let targets: { object: SourceObject; extra?: Record<string, SourceObject> } | { objects: SourceObject[] };
   if (tool.objectParam) {
     const name = String(args[tool.objectParam] ?? "");
-    const object = await resolveObject(deps, rights, connector.kind, tool, name);
+    const object = await resolveObject(deps, rights, connector.kind, tool.objectMatch, name);
     const read = object ? cellFor(rights, object.id, "read") : null;
     if (!object || !read || (!read.allowed && read.blockedBy !== "not_aus")) {
       const released = object && !object.missingSince && RELEASABLE.includes(object.classification);
@@ -252,14 +257,12 @@ async function runTool(
       currentSource = sourceId;
       const source = await sourceInfo(deps.sql, sourceId);
       if (!source) continue;
-      const readable = new Set(rights.objects.filter((entry) => entry.read.allowed).map((entry) => entry.object.id));
-      const all = await deps.sql<{ id: string; name: string }[]>`select id, name from source_objects where source_id = ${sourceId}`;
       const ctx = {
-        ...connectorContext(deps, source),
-        actor: { label: userLabel(call.user), mcp: call.mcp.name },
+        ...(await pipelineContext(deps, rights, source, call)),
         maxRecords: rules.maxRecords,
-        knownObjects: all.map((row) => ({ name: row.name, readable: readable.has(row.id) })),
         structureChanged: (change: StructureChange) => applyStructureChange(deps.sql, sourceId, change),
+        issueTransfer: (request: TransferRequest) =>
+          createTransfer(deps.sql, { grantId: call.grant.grantId, sourceId, actionId: action.id, request, baseUrl: call.baseUrl ?? "" }),
       };
       const raw = await tool.run(ctx, args, "object" in targets ? { object: objects[0]!, extra: targets.extra } : { objects });
       documents.push(...toDocuments(source.name, source.kind, objects, raw));
@@ -305,19 +308,33 @@ async function runTool(
 }
 
 /**
+ * Kontext für den Connector in der Pipeline: wer handelt und welche Objekte die Person lesen darf (damit z.B. ein
+ * 🔴-Unterordner beim Auflisten fehlt).
+ */
+export async function pipelineContext(deps: SourceDeps, rights: EffectiveRights, source: SourceInfo, call: Pick<McpCall, "user" | "mcp">) {
+  const readable = new Set(rights.objects.filter((entry) => entry.read.allowed).map((entry) => entry.object.id));
+  const all = await deps.sql<{ id: string; name: string }[]>`select id, name from source_objects where source_id = ${source.id}`;
+  return {
+    ...connectorContext(deps, source),
+    actor: { label: userLabel(call.user), mcp: call.mcp.name },
+    knownObjects: all.map((row) => ({ name: row.name, readable: readable.has(row.id) })),
+  };
+}
+
+/**
  * Objekt zu einem Namen aus den Eingaben. Bei "path" das tiefste bekannte Objekt über dem Pfad. Unter mehreren
  * gleichnamigen (z.B. zwei Quellen derselben Art) zählt das erste, das die Person lesen darf.
  */
-async function resolveObject(
-  deps: SourceDeps,
+export async function resolveObject(
+  deps: Pick<SourceDeps, "sql">,
   rights: EffectiveRights,
   kind: SourceKind,
-  tool: ToolDefinition,
+  match: ToolDefinition["objectMatch"],
   name: string,
 ): Promise<SourceObject | null> {
   const clean = name.trim().replace(/^\/+|\/+$/g, "");
   const names = [clean];
-  if (tool.objectMatch === "path") {
+  if (match === "path") {
     const parts = clean.split("/").filter(Boolean);
     for (let length = parts.length - 1; length > 0; length -= 1) names.push(parts.slice(0, length).join("/"));
   }

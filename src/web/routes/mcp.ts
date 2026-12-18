@@ -108,7 +108,7 @@ export function registerMcpRoutes(app: FastifyInstance, deps: AppDeps): void {
     const verbose = info.era === "2026" || info.method === "initialize" || info.method === "server/discover";
     deps.logger[verbose ? "info" : "debug"]({ mcp: id, client: grant.clientName, ...info }, "MCP-Anfrage");
 
-    const call: McpCall = { grant, mcp, user };
+    const call: McpCall = { grant, mcp, user, baseUrl: baseUrl(request, deps) };
     const auth: AuthInfo = { token, clientId: grant.clientId, scopes: [], extra: { [CALL_KEY]: call } };
 
     reply.hijack();

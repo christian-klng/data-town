@@ -60,6 +60,7 @@ export const ACTION_LABELS: Record<string, string> = {
   "mcp.disconnected": "Verbindung getrennt",
   "mcp.token_reuse": "Token doppelt benutzt, Verbindung gesperrt",
   "mcp.tool_call": "Werkzeug-Aufruf",
+  "mcp.file_transfer": "Datei übertragen",
   "account.linked": "Postfach zugeordnet",
   "account.removed": "Zuordnung entfernt",
   "account.shared_added": "Gemeinsames Postfach angelegt",
@@ -135,6 +136,8 @@ const REASONS_MCP: Record<string, string> = {
   emergency_stop: "Not-Aus",
   outside_working_hours: "außerhalb der Arbeitszeit",
   write_limit: "Schreiblimit erreicht",
+  connection_inactive: "Verbindung oder MCP nicht mehr aktiv",
+  not_allowed: "Recht fehlt inzwischen",
 };
 
 const AREA_TEXT: Record<string, string> = { none: "nichts", read: "👁 Lesen", draft: "✏️ Schreiben", execute: "⚡ Ausführen" };
@@ -216,6 +219,13 @@ export function describeAudit(entry: AuditTextEntry): string {
       const reason = REASONS_MCP[String(d.reason)] ?? String(d.reason ?? "");
       const outcome = d.outcome === "allowed" ? "erlaubt" : d.outcome === "blocked" ? `abgelehnt: ${reason}` : `Fehler: ${reason}`;
       return `${String(d.mcp ?? "")} · ${String(d.client ?? "")}: ${String(d.tool ?? "")}${target} (${outcome})`;
+    }
+    case "mcp.file_transfer": {
+      const reason = REASONS_MCP[String(d.reason)] ?? String(d.reason ?? "");
+      const outcome = d.outcome === "allowed" ? "erlaubt" : d.outcome === "blocked" ? `abgelehnt: ${reason}` : `Fehler: ${reason}`;
+      const what = d.direction === "upload" ? "hochgeladen" : "heruntergeladen";
+      const bytes = typeof d.bytes === "number" ? `, ${Math.ceil(d.bytes / 1024)} KB` : "";
+      return `${String(d.mcp ?? "")} · ${String(d.client ?? "")}: ${String(d.path ?? "")} ${what}${bytes} (${outcome})`;
     }
     case "source.access_changed":
     case "source.access_requested":

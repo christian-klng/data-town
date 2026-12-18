@@ -258,7 +258,7 @@ async function issueTokens(tx: AnySql, grantId: string): Promise<TokenResponse> 
 }
 
 /** Prüft, ob die Verbindung noch gilt: nicht widerrufen, MCP aktiv, Person aktiv. */
-async function usableGrant(tx: AnySql, grantId: string): Promise<GrantInfo | null> {
+export async function usableGrant(tx: AnySql, grantId: string): Promise<GrantInfo | null> {
   const [row] = await tx<
     { id: string; client_id: string; client_name: string | null; mcp_id: string; mcp_name: string; user_id: string }[]
   >`

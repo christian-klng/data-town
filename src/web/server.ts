@@ -20,6 +20,7 @@ import { registerSafetyRoutes } from "./routes/safety.js";
 import { registerSourceRoutes } from "./routes/sources.js";
 import { registerSetupRoutes } from "./routes/setup.js";
 import { registerStatusRoutes } from "./routes/status.js";
+import { registerTransferRoutes } from "./routes/transfers.js";
 import { registerTransparencyRoutes } from "./routes/transparency.js";
 
 export type { AppDeps } from "./context.js";
@@ -28,7 +29,7 @@ export type { AppDeps } from "./context.js";
 export const defaultUiDir = fileURLToPath(new URL("../../dist/ui", import.meta.url));
 
 /** Schnittstellen für KI-Clients (OAuth und MCP). */
-const CLIENT_API_PREFIXES = ["/mcp/", "/.well-known/", "/oauth/register", "/oauth/token", "/oauth/revoke"];
+const CLIENT_API_PREFIXES = ["/mcp/", "/.well-known/", "/oauth/register", "/oauth/token", "/oauth/revoke", "/dateien/"];
 
 export function buildServer(deps: AppDeps, options: { uiDir?: string } = {}) {
   // Hinter Coolify (Traefik) kommen Protokoll und Host über X-Forwarded-*.
@@ -81,6 +82,7 @@ export function buildServer(deps: AppDeps, options: { uiDir?: string } = {}) {
   registerCityRoutes(app, deps);
   registerOAuthRoutes(app, deps);
   registerMcpRoutes(app, deps);
+  registerTransferRoutes(app, deps);
 
   const uiDir = options.uiDir ?? defaultUiDir;
   const hasUi = existsSync(`${uiDir}/index.html`);
@@ -95,7 +97,7 @@ export function buildServer(deps: AppDeps, options: { uiDir?: string } = {}) {
   app.setNotFoundHandler(async (request, reply) => {
     const path = request.url.split("?")[0] ?? "";
     // Fehlende Bundle-Dateien (z.B. alter Browser-Tab nach einem Update) nicht mit der Oberfläche beantworten.
-    const isApiOrAsset = ["/api/", "/auth/", "/assets/", "/mcp/", "/.well-known/"].some((prefix) => path.startsWith(prefix));
+    const isApiOrAsset = ["/api/", "/auth/", "/assets/", "/mcp/", "/.well-known/", "/dateien/"].some((prefix) => path.startsWith(prefix));
     if (request.method !== "GET" || isApiOrAsset) {
       return reply.code(404).send({ error: "not_found" });
     }

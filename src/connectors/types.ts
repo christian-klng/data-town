@@ -155,6 +155,33 @@ export interface ConnectorContext {
   knownObjects?: { name: string; readable: boolean }[];
   /** Meldet eine Änderung der Struktur (siehe StructureChange). */
   structureChanged?: (change: StructureChange) => Promise<void>;
+  /** Kurzlebige Adresse zum Herunter- oder Hochladen ausstellen (nur im Werkzeug-Aufruf, siehe FileTransfer). */
+  issueTransfer?: (transfer: TransferRequest) => Promise<{ url: string; expiresAt: Date }>;
+}
+
+/**
+ * Datei über eine kurzlebige Adresse (KONZEPT.md, Abschnitt 8, „Dateien über kurzlebige Adressen“). data-town wandelt
+ * nichts um, es reicht die Bytes durch. Die Adresse stellt das Werkzeug aus, eingelöst wird sie über eine eigene Route,
+ * die die Rechte für Aktion und Pfad erneut prüft.
+ * - download: `path` ist die Datei,
+ * - upload mit `version`: ersetzt die Datei `path`, nur wenn sie noch diese Version hat,
+ * - upload mit `fileName`: legt im Ordner `path` eine neue Datei an, nie überschreibend.
+ */
+/** Höchstgröße einer Datei beim Herunter- und Hochladen. */
+export const MAX_TRANSFER_BYTES = 50 * 1024 * 1024;
+
+export interface TransferRequest {
+  kind: "download" | "upload";
+  path: string;
+  fileName?: string;
+  version?: string;
+}
+
+export interface FileTransfer {
+  /** Herunterladen: Inhalt, Typ und Name der Datei. */
+  download(ctx: ConnectorContext, transfer: TransferRequest, maxBytes: number): Promise<{ bytes: Uint8Array; contentType: string; name: string; path: string }>;
+  /** Hochladen: gespeicherter Pfad und Text für die Antwort. */
+  upload(ctx: ConnectorContext, transfer: TransferRequest, bytes: Uint8Array, contentType: string): Promise<{ path: string; message: string }>;
 }
 
 /** Aktionen, die laut Gesundheitsprüfung in der ganzen Quelle nicht möglich sind, mit Grund. */
@@ -274,6 +301,8 @@ export interface Connector {
   changesSince?(ctx: ConnectorContext, object: SourceObject, since: Date): Promise<Change[]>;
   /** Warum ein freigegebenes Objekt kein Schreibziel ist (z.B. „archiviert“), sonst null. */
   writeTargetProblem?(object: Pick<SourceObject, "metadata" | "kind">): string | null;
+  /** Herunter- und Hochladen über kurzlebige Adressen. */
+  transfer?: FileTransfer;
   /** Höchste Einstellung, die die Quelle zulässt (z.B. Mail bis ⚡, eine reine Lese-API nur bis „Nur lesen“). */
   maxAccessLevel?: ActionLevel;
   /**

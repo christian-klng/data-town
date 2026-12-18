@@ -42,7 +42,7 @@ export interface FakeNextcloud {
   };
   /** Methode und Pfad aller Anfragen. */
   requests: string[];
-  add(path: string, node: Omit<Partial<FakeNode>, "content" | "versions" | "etag" | "modified"> & { content?: string }): void;
+  add(path: string, node: Omit<Partial<FakeNode>, "content" | "versions" | "etag" | "modified"> & { content?: string | Buffer }): void;
   /** Ändert eine Datei wie eine Person in der Nextcloud (neue Version, neuer ETag). */
   edit(path: string, content: string): void;
   close(): Promise<void>;
@@ -141,7 +141,7 @@ ${node.dir ? "" : `<d:getcontentlength>${node.content?.length ?? 0}</d:getconten
       const body = Buffer.concat(chunks);
       const url = new URL(request.url ?? "/", "http://localhost");
       requests.push(`${request.method} ${decodeURIComponent(url.pathname)}`);
-      const send = (status: number, text = "", headers: Record<string, string> = {}) => {
+      const send = (status: number, text: string | Buffer = "", headers: Record<string, string> = {}) => {
         response.writeHead(status, headers);
         response.end(text);
       };
@@ -207,7 +207,7 @@ ${node.dir ? "" : `<d:getcontentlength>${node.content?.length ?? 0}</d:getconten
         }
         case "GET": {
           if (!node || node.dir) return send(404);
-          return send(200, node.content?.toString("utf8") ?? "", {
+          return send(200, node.content ?? "", {
             "content-type": node.contentType ?? "application/octet-stream",
             "content-length": String(node.content?.length ?? 0),
             etag: `"${node.etag}"`,
