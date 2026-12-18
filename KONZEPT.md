@@ -1,6 +1,6 @@
 # data-town – Konzept
 
-Stand: 18.12.2026 · Status: Überarbeitung des Rechtemodells bestätigt und in M3a umgesetzt (siehe 8, „Überarbeitung“); Nextcloud bearbeiten bestätigt und in M4b umgesetzt (siehe 8, „Nextcloud bearbeiten“); Dateien über kurzlebige Adressen bestätigt am 18.12.2026, für M4c; sonst Konzept vollständig, alle Grundsatzentscheidungen und die Einzelfragen zu M3, M4, M5, M6, M7 und zur MCP-Spezifikation 2026-07-28 bestätigt; Anonymisierung zurückgestellt
+Stand: 18.12.2026 · Status: Überarbeitung des Rechtemodells bestätigt und in M3a umgesetzt (siehe 8, „Überarbeitung“); Nextcloud bearbeiten bestätigt und in M4b umgesetzt (siehe 8, „Nextcloud bearbeiten“); Dateien über kurzlebige Adressen bestätigt am 18.12.2026, für M4c; jeder Connector mit Objekten und OAuth-Quellen (Notion, Miro, MS Teams) bestätigt am 18.12.2026, für M10 (siehe 5); sonst Konzept vollständig, alle Grundsatzentscheidungen und die Einzelfragen zu M3, M4, M5, M6, M7 und zur MCP-Spezifikation 2026-07-28 bestätigt; Anonymisierung zurückgestellt
 
 ## 1. Zweck und Abgrenzung
 
@@ -60,23 +60,17 @@ Mitarbeiter ──Login (Passwort + 2. Faktor)──▶ eigenes Konto in data-to
 
 **Die Quellen sind erweiterbar.** Mailserver, Nextcloud und GitHub sind nur der Anfang, weitere Anbieter kommen laufend hinzu.
 
-**Connectors in zwei Tiefen**, beide hinter derselben Connector-Schnittstelle:
-
-| | Tief | Flach |
-|---|---|---|
-| Wofür | Quellen mit sensiblen Daten (Mail, Dateien, Datenbanken) | weniger heikle Dienste (Kalender, Projekttools, CRM) |
-| Einstufung | pro Ordner, Repo oder Tabelle | eine Stufe für die ganze Quelle |
-| Rechte | Aktionen + Objekte + Schreibziele | nur Aktionen |
+**Jeder Connector hat Objekte** (geändert am 18.12.2026, vorher „tiefe“ und „flache“ Connectors): Der Admin verwaltet alle Zugangsregeln in Data Town, Objekt für Objekt, auch bei Quellen, die selbst Freigaben kennen. Data Town muss deshalb die Objekte jeder Quelle kennen, Aufrufe darauf prüfen und Ergebnisse filtern. Eine Einstufung für eine ganze Quelle gibt es nicht.
 
 **Jeder Connector liefert:**
 1. ein Formular oder eine OAuth-Anmeldung für den Zugang,
 2. eine Gesundheitsprüfung,
 3. einen Aktionskatalog, in dem jede Aktion einer Stufe 👁 ✏️ ⚡ zugeordnet ist,
-4. nur bei tiefen Connectors: die Struktur für Synchronisierung und Einstufung,
+4. die Struktur für Synchronisierung und Einstufung,
 5. Inhalte immer im **einheitlichen Dokument-Format**: Text plus Metadaten (Quelle, Objekt, Einstufung, ID),
 6. optional die Fähigkeit **„Änderungen seit …“**, also was sich seit einem Zeitpunkt geändert hat. Das braucht später der Index.
 
-**Zugangs-Modul:** Ein eigenes kleines Modul speichert die Zugangsdaten verschlüsselt, erneuert sie bei Bedarf und meldet Fehler an die Gesundheitsprüfung. Ein externer Zugangs-Helfer (z.B. Nango selbst gehostet) wird erst geprüft, wenn viele OAuth-Anbieter dazukommen. Er lässt sich hinter der Connector-Schnittstelle austauschen.
+**Zugangs-Modul:** Ein eigenes kleines Modul speichert die Zugangsdaten verschlüsselt, erneuert sie bei Bedarf und meldet Fehler an die Gesundheitsprüfung. **OAuth** erledigt es selbst, ohne externen Helfer (bestätigt am 18.12.2026): Anmeldung mit Code und PKCE, Tokens im Tresor, Erneuerung vor Ablauf. Erneuert wird pro Quelle nacheinander, weil manche Anbieter ein Refresh-Token nur einmal annehmen. Scheitert die Erneuerung, wird die Quelle 🔴 mit „Neu verbinden“.
 
 Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist **schon bei der Quelle selbst auf das Nötigste beschränkt**, die Regeln der App kommen obendrauf.
 
@@ -98,6 +92,18 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
 - Der Admin kann eine Zuordnung im Personen-Popup ändern (abweichender Login) oder entfernen. Jede Zuordnung, Änderung und Entfernung steht im Log.
 - IMAP kann keine Postfächer auflisten. Pro Person gibt es deshalb genau die Postfächer aus der Kontozuordnung, dazu die gemeinsamen, die der Admin anlegt.
 - In M4 nur für Mail. GitHub-Nutzer und Nextcloud-Konten folgen bei Bedarf.
+
+**OAuth-Quellen: Notion, Miro, MS Teams** (bestätigt am 18.12.2026, für M10):
+- **Grundsatz:** Auch hier legt der Admin in Data Town fest, was die KI darf, Objekt für Objekt. Die Freigabe beim Anbieter (bei Notion die geteilten Seiten, bei Miro das Team der App) ist nur das zweite Schloss.
+- **Zugang B:** ein Konto pro Quelle. Der Admin meldet sich beim Anbinden einmal per OAuth an. Die OAuth-App registriert der Kunde selbst (siehe 12), das Formular nennt die Rückleitungs-Adresse.
+- **Objekte:** bei Notion die geteilten Seiten und Datenbanken als Baum (Unterseiten erben, Einträge einer Datenbank gehören zur Datenbank), bei Miro die Boards, bei MS Teams die Teams mit ihren Kanälen.
+- **Zuerst nur 👁:** Objekte auflisten, suchen (Treffer nur aus freigegebenen Objekten), lesen. ✏️ und ⚡ folgen einzeln.
+- **Reihenfolge:** Notion, Miro, MS Teams. Teams braucht zum Lesen von Kanalnachrichten die Zustimmung eines Admins im Microsoft-Tenant (`ChannelMessage.Read.All`).
+- **Gmail:** kein eigener Connector. Die Mail-Quelle funktioniert mit `imap.gmail.com` und einem Google-App-Passwort (Zugang C).
+- **Verworfen:**
+  - Nango (selbst gehostet): bringt nur die Anmeldung, kostet zwei Container pro Instanz, die Lizenz (ELv2) ist bei betreuten Instanzen eine Grauzone.
+  - Composio: Die Zugänge lägen bei Composio, die eigene Umgebung (BYOC) gibt es nur für Enterprise auf Kubernetes.
+  - MCP-Server der Anbieter durchreichen: Data Town kennt dann keine Objekte. Dazu erlaubt Miro nur eine MCP-Verbindung pro Person, und Werkzeuge können sich unangekündigt ändern.
 
 ## 6. Synchronisierung und Gesundheitsprüfung
 
@@ -618,7 +624,7 @@ Die App ist das wertvollste System, weil sie alle Zugänge hält. Deshalb:
   - Am Ende ein kurzer Abschnitt für den Betreiber zu betreuten Instanzen: `DATA_TOWN_MANAGED=true`, Eintrag in der Betreiber-Sicht, AVV, feste ausgehende IP.
   - Geprüft wird sie lokal mit der Deploy-Vorlage auf leeren Volumes (inklusive Update, Backup und echtem Rollback) und danach auf einer neuen Coolify-Ressource.
 - **Pro Instanz:** eigener Tresor-Schlüssel und eigene Backups. Eine Instanz kann wiederhergestellt werden, ohne andere Kunden zu berühren.
-- **OAuth-Apps** (Google, Microsoft …) registriert jeder Kunde in seinem eigenen Konto als interne App.
+- **OAuth-Apps** (Google, Microsoft, Notion, Miro …) registriert jeder Kunde in seinem eigenen Konto, wo möglich als interne App.
 
 ## 13. Technische Architektur
 
@@ -742,7 +748,8 @@ Grundlage ist das UI-Konzept „Datenstadt“ (Konzept 6). Datenquellen erschein
   - Das Quellen-Popup hat einen Block „Zustand“ mit den einzelnen Prüfungen, der letzten Synchronisierung und „Jetzt synchronisieren“.
 - **Neue Quellen** (bestätigt am 13.12.2026):
   - Auf dem nächsten freien Bauplatz steht ein gestricheltes Gebäude „+ Quelle anbinden“.
-  - Es öffnet einen Assistenten im Popup: Typ wählen, Name und bei GitHub optional die Organisation angeben, App bei GitHub anlegen (oder App-ID und Schlüssel eintragen), App installieren, danach wird automatisch synchronisiert.
+  - Es öffnet ein Fenster mit allen Quellen, die Data Town anbinden kann, als alphabetisches Raster mit Icon und Suchfeld (bestätigt am 18.12.2026). Die Icons bringt die App selbst mit, geladen wird nichts von außen.
+  - Nach der Wahl folgt der Assistent der Quelle: Name und bei GitHub optional die Organisation angeben, App bei GitHub anlegen (oder App-ID und Schlüssel eintragen), App installieren, danach wird automatisch synchronisiert.
   - Bauplätze kommen aus einer festen Liste und werden der Reihe nach vergeben, gespeichert wird dafür nichts. Ist die Liste voll, wächst die Stadt um einen Block.
 - **Navigation und Rollen** (bestätigt am 13.12.2026):
 
@@ -778,7 +785,7 @@ Grundlage ist das UI-Konzept „Datenstadt“ (Konzept 6). Datenquellen erschein
 
 **Später:**
 - weitere ⚡-Aktionen (z.B. Senden über SMTP)
-- weitere Quellen: WordPress, Gmail, MS Teams
+- weitere Quellen: Notion, Miro, MS Teams (M10, siehe 5), WordPress; Gmail über die Mail-Quelle
 - eigene Regeln
 - Anbindung externer Ticketsysteme
 - Anonymisierung live, pro Quelle schaltbar (Richtung bestätigt, siehe 10)

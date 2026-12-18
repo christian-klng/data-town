@@ -527,6 +527,22 @@ Kann vorgezogen werden, z.B. wenn es ein Pilotkunde oder sein Betriebsrat wünsc
 
 **Testbar, wenn:** eine semantische Suche über mehrere Quellen nur freigegebene Treffer liefert und ein in der Quelle gelöschtes Dokument auch aus dem Index verschwindet.
 
+### M10 – OAuth-Quellen: Notion, Miro, MS Teams (L)
+
+Grundlage: KONZEPT.md, Abschnitt 5, „Jeder Connector hat Objekte“ und „OAuth-Quellen“. Anlass: Test in Produktion mit eigenen Zugängen.
+
+- **1 OAuth im Zugangs-Modul:** Anmeldung mit Code und PKCE, Rückleitung über eine feste Adresse von Data Town, Tokens im Tresor, Erneuerung vor Ablauf und nacheinander pro Quelle (rotierende Refresh-Tokens). Scheitert die Erneuerung: `AccessError`, Quelle 🔴 mit „Neu verbinden“.
+- **2 „Quelle anbinden“:** Fenster mit alphabetischem Raster aller Quellen (Icon, Name, Suchfeld), danach der Assistent der Quelle. Icons im Repo. `depth` fällt aus der Connector-Schnittstelle.
+- **3 Notion:** Formular für Client-ID und Secret der eigenen Integration, Anmeldung per OAuth. Objekte: geteilte Seiten und Datenbanken als Baum. Werkzeuge 👁: Seiten auflisten, suchen (Treffer nur aus freigegebenen Objekten), Seite oder Datenbank lesen.
+- **4 Miro:** wie Notion. Objekte: Boards. Werkzeuge 👁: Boards auflisten, Board lesen (Elemente als Text).
+- **5 MS Teams:** wie Notion, über Microsoft Graph. Objekte: Teams und Kanäle. Werkzeuge 👁: Kanäle auflisten, Nachrichten eines Kanals lesen. Hinweis im Formular: Admin-Zustimmung für `ChannelMessage.Read.All` nötig.
+- **6 Tests** gegen nachgebaute APIs der drei Anbieter (Anmeldung, Erneuerung, gescheiterte Erneuerung, Filtern gesperrter Objekte).
+- **7 Abschluss:** Anleitung in EINRICHTUNG.md (OAuth-App beim Anbieter anlegen, Rückleitungs-Adresse), Release, Test in Produktion mit eigenen Zugängen.
+
+Gmail braucht nichts Neues: Mail-Quelle mit `imap.gmail.com`, Zugang C und Google-App-Passwort.
+
+**Testbar, wenn:** ein MCP über Data Town eine freigegebene Notion-Seite liest, eine gesperrte Unterseite weder in der Suche noch beim Lesen erscheint und ein widerrufener Zugang die Quelle auf 🔴 „Neu verbinden“ setzt.
+
 ## Parallel: Pilotkunde und Betriebsrat
 
 Eine Betriebsvereinbarung dauert erfahrungsgemäß Wochen bis Monate. Deshalb:
