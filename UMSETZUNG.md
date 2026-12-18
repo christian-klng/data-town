@@ -1,6 +1,6 @@
 # data-town – Umsetzung in Meilensteinen
 
-Stand: 17.12.2026 · Grundlage: [KONZEPT.md](KONZEPT.md)
+Stand: 18.12.2026 · Grundlage: [KONZEPT.md](KONZEPT.md)
 
 **Leitlinie:** so früh wie möglich ein echter Durchstich. Ein KI-Client liest über einen MCP echte Daten, und das wird geloggt. Danach wird in die Breite gebaut. Jeder Meilenstein endet mit etwas Testbarem.
 
@@ -461,6 +461,30 @@ Anlass: Der Admin soll pro Ordner, Repo oder Tabelle festlegen, was möglich ist
 - **7 Abschluss:** KONZEPT.md nachziehen (alte Regeln in Abschnitt 8 ersetzen, Schreibziele, Begriffe), Durchlauf im Browser mit Demo-Daten als Admin, Prüferin und Mitarbeiter, Release.
 
 **Testbar, wenn:** ein Admin im Quellen-Popup einen Ordner auf „nur lesen“ stellt und eine einzelne Aktion abschaltet, eine Person darauf nicht mehr bekommen kann, ein MCP auf einen Bereich eingegrenzt nur diesen sieht und die KI bei Nextcloud eine neue Datei in einen freigegebenen Ordner schreibt, aber nichts überschreibt.
+
+## M4b – Nextcloud bearbeiten (M)
+
+**Stand 18.12.2026: geplant, Konzept bestätigt** (KONZEPT.md, Abschnitt 8, „Nextcloud bearbeiten“).
+
+Anlass: Die KI soll bestehende Dateien in der Nextcloud ändern und Ordner pflegen können, nicht nur neue Dateien anlegen.
+
+- **1 Connector:**
+  - „Datei lesen“ liefert die Versionskennung (ETag) mit,
+  - neue Werkzeuge: Textstelle ersetzen ✏️, ganze Datei ersetzen ✏️ (nur vollständig gelesene Dateien), Datei umbenennen ✏️, Ordner anlegen ✏️, Ordner umbenennen ✏️, Datei oder Ordner verschieben ⚡, Datei oder Ordner löschen ⚡ (in den Papierkorb),
+  - Bearbeiten nur mit passender Versionskennung (`If-Match`), gesperrte Dateien werden abgelehnt,
+  - jedes Werkzeug prüft zusätzlich die Rechte, die die Nextcloud pro Datei meldet.
+- **2 Rechte:**
+  - Verschieben braucht ⚡ am alten Ort und ✏️ am Ziel, nie lockerer (🟢 → ⚪ → 🟡), nie nach ⬜ oder 🔴, geteilte Ordner anderer nie,
+  - verschobene Ordner behalten ihre Einstufung als eigene,
+  - „Global“ geht bei Nextcloud bis ⚡, mit zweiter Person.
+- **3 Ampel:** Prüfung auf Versionen und Papierkorb bei jeder Synchronisierung (Capabilities), „nicht möglich“ mit Grund, wenn sie aus sind, 🟡 je nach „Global“, Hinweis zum Ausdünnen der Versionen in der Hover-Karte.
+- **4 Kennzeichnung:** Versions-Label „Data Town für ‹Person› · MCP ‹Name›“ ab Nextcloud 26, Log mit altem und neuem Pfad, Person und MCP, ohne Inhalt.
+- **5 Tests** gegen die nachgebaute Nextcloud, erweitert um Versionen, Papierkorb, Sperren und ETags: inzwischen geändert, gesperrt, Textstelle doppelt, gekürzte Datei ganz ersetzen, Verschieben von 🟡 nach ⚪, geteilten Ordner verschieben, Versionen aus.
+- **6 Abschluss:** Durchlauf im Browser, KONZEPT.md nachziehen, Release.
+
+**Testbar, wenn:** eine KI in einer Textdatei der Nextcloud eine Stelle ändert und die Nextcloud die alte Version mit Label zeigt, eine gleichzeitige Änderung durch eine Person abgelehnt wird und Verschieben in einen lockerer eingestuften Ordner nicht geht.
+
+**Danach (M4c, Einzelfragen offen):** Office-Dateien (Word, Excel, PowerPoint als Text lesen, neu anlegen, bearbeiten) und Freigabelinks (⚡).
 
 ## Nach v1
 
