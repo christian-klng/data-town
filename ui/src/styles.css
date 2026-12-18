@@ -633,7 +633,7 @@ button {
 
 .dt-props {
   display: grid;
-  grid-template-columns: 96px 1fr;
+  grid-template-columns: 96px minmax(0, 1fr);
   row-gap: 10px;
   column-gap: 8px;
   align-items: center;

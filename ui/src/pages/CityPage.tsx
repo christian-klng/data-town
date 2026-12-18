@@ -314,7 +314,7 @@ export function CityPage({ me }: { me: Me }) {
   );
 }
 
-const HEALTH_TEXT = { green: "in Ordnung", yellow: "Hinweis", red: "gestört", unknown: "ungeprüft" } as const;
+const HEALTH_TEXT = { green: "in Ordnung", yellow: "Hinweis", red: "Achtung", unknown: "ungeprüft" } as const;
 
 /** Die Stadt als Tabelle: bedienbar per Tastatur, übersichtlich bei vielen Quellen. */
 function SourceList({

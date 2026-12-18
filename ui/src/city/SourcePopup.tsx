@@ -32,7 +32,7 @@ import { HEALTH_COLORS, sourceIcon } from "./CityMap";
 import { LEVEL_RANK, LevelIcon, nextLevel, reasonFor, RightToggle, ToggleHeads, toggleStates, type ToggleState } from "./parts";
 import { isTree, treeRows, type TreeRow } from "./tree";
 
-const HEALTH_LABELS = { green: "in Ordnung", yellow: "Hinweis", red: "gestört", unknown: "noch nicht geprüft" } as const;
+const HEALTH_LABELS = { green: "in Ordnung", yellow: "Hinweis", red: "Achtung", unknown: "noch nicht geprüft" } as const;
 
 export interface SourcePopupProps {
   source: CitySource;
@@ -90,7 +90,6 @@ export function SourcePopup(props: SourcePopupProps) {
       .sort((a, b) => Number(a.missing) - Number(b.missing) || a.name.localeCompare(b.name, "de"))
       .map((object) => ({ object, depth: 0, label: object.name }));
   }, [source.objects, query]);
-  const accessOptions = (Object.keys(ACCESS_LABELS) as ActionLevel[]).filter((value) => LEVEL_RANK[value] <= LEVEL_RANK[source.maxAccessLevel ?? "execute"]);
 
   const checks = source.healthChecks ?? [];
   const notInstalled = checks.some((check) => check.id === "installed" && check.status !== "green");
@@ -187,27 +186,15 @@ export function SourcePopup(props: SourcePopupProps) {
         <span className="label">Zugang</span>
         <span className="dt-ellipsis">{source.connection}</span>
         <span className="label">Global</span>
-        {canEdit ? (
-          <Select
-            size="xs"
-            aria-label="Globale Grenze der Quelle"
-            data={accessOptions.map((value) => ({ value, label: ACCESS_LABELS[value] }))}
-            value={source.accessLevel}
-            onChange={(value) => value && value !== source.accessLevel && props.onSetAccess(value as ActionLevel)}
-            allowDeselect={false}
-            disabled={props.busy}
-          />
-        ) : (
-          <span>{ACCESS_LABELS[source.accessLevel]}</span>
-        )}
+        <GlobalToggles source={source} canEdit={canEdit} busy={props.busy} onSet={props.onSetAccess} />
         <span className="label">Ansicht</span>
-        <span>{person ? `Rechte von ${person.name}` : full ? "Was in den Bereichen möglich ist" : "Eigene Rechte"}</span>
+        <span>{person ? `Rechte von ${person.name}` : full ? "Global" : "Eigene Rechte"}</span>
         {full && (
           <>
             <span className="label">Verbindung</span>
             <HealthStatus source={source} canEdit={canEdit} />
             <span className="label">Synchronisiert</span>
-            <span style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+            <span style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "2px 6px" }}>
               <span style={{ whiteSpace: "nowrap" }}>{formatRelative(source.lastSyncAt)}</span>
               {canEdit && (
                 <Button size="compact-xs" variant="subtle" leftSection={<IconRefresh size={12} />} onClick={props.onSync} loading={props.busy} title="Jetzt synchronisieren">
@@ -453,6 +440,36 @@ function HealthStatus({ source, canEdit }: { source: CitySource; canEdit: boolea
 }
 
 /** Schalter 👁 ✏️ ⚡ der Admin-Ebene für einen Bereich, mit Zurück-Pfeil und Aufklappen der Aktionen. */
+/**
+ * „Global“ der Quelle als dieselben drei Schalter wie bei den Bereichen: Der angeklickte Schalter wird die Stufe,
+ * „Lesen“ ist das Mindeste. Gleicher Aufbau wie eine Bereichszeile, damit die Schalter genau übereinander stehen.
+ */
+function GlobalToggles({ source, canEdit, busy, onSet }: { source: CitySource; canEdit: boolean; busy: boolean; onSet: (level: ActionLevel) => void }) {
+  const rank = LEVEL_RANK[source.accessLevel];
+  const max = source.maxAccessLevel ?? "execute";
+  const state = (target: ActionLevel): ToggleState => (rank >= LEVEL_RANK[target] ? "on" : LEVEL_RANK[target] <= LEVEL_RANK[max] ? "off" : "na");
+  return (
+    <span className="dt-toggles" style={{ gap: 4, justifyContent: "flex-end" }} title={ACCESS_LABELS[source.accessLevel]}>
+      <span style={{ width: 20 }} />
+      {(["read", "draft", "execute"] as const).map((target) => (
+        <RightToggle
+          key={target}
+          level={target}
+          objectName="Global"
+          state={state(target)}
+          reason={`Diese Quelle geht höchstens bis „${ACCESS_LABELS[max]}“`}
+          disabled={!canEdit || busy || (target === "read" && rank === 1)}
+          onToggle={() => {
+            const next = nextLevel(source.accessLevel, target) ?? "read";
+            if (next !== source.accessLevel) onSet(next);
+          }}
+        />
+      ))}
+      <span style={{ width: 20 }} />
+    </span>
+  );
+}
+
 function AreaToggles({
   object,
   canEdit,
