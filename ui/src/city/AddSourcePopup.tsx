@@ -45,7 +45,7 @@ function AccessChoice({ value, onChange, hints }: { value: "read" | "draft"; onC
   return (
     <div>
       <Text size="sm" fw={500} mb={4}>
-        Einstellung
+        Global
       </Text>
       <SegmentedControl
         fullWidth
@@ -325,7 +325,7 @@ function GitHubForm({ onCreated }: { onCreated: (sourceId: string) => void }) {
 
       <div>
         <Text size="sm" fw={500} mb={4}>
-          Einstellung
+          Global
         </Text>
         <SegmentedControl
           fullWidth

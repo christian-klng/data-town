@@ -130,7 +130,7 @@ export function CityPage({ me }: { me: Me }) {
           color: "brand",
           message: result.pending
             ? "⚡ Ausführen wartet auf die Freigabe durch eine zweite Person."
-            : `Einstellung: ${ACCESS_LABELS[level]}.${level !== "read" && s.kind === "github" ? " Die App braucht bei GitHub die passenden Rechte." : ""}`,
+            : `Global: ${ACCESS_LABELS[level]}.${level !== "read" && s.kind === "github" ? " Die App braucht bei GitHub die passenden Rechte." : ""}`,
         });
       }),
     onApproveAccess: () => run(() => api.post(`/api/admin/sources/${s.id}/access/approve`), "⚡ Ausführen freigegeben."),
@@ -340,8 +340,8 @@ function SourceList({
         <thead>
           <tr>
             <th>Quelle</th>
-            <th>Verbindung</th>
-            {full && <th>Zustand</th>}
+            <th>Zugang</th>
+            {full && <th>Verbindung</th>}
             <th>Objekte</th>
             {access && <th style={{ width: 180 }}>Lesen</th>}
             {full && <th>Synchronisiert</th>}

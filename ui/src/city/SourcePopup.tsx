@@ -1,4 +1,4 @@
-import { Alert, Badge, Button, Checkbox, Group, Menu, PasswordInput, Select, Text, TextInput, Tooltip } from "@mantine/core";
+import { Alert, Badge, Button, Checkbox, Group, HoverCard, Menu, PasswordInput, Select, Text, TextInput, Tooltip } from "@mantine/core";
 import {
   IconArrowBackUp,
   IconCheck,
@@ -6,6 +6,7 @@ import {
   IconChevronRight,
   IconDots,
   IconExternalLink,
+  IconInfoCircle,
   IconPlayerStop,
   IconPlus,
   IconRefresh,
@@ -91,9 +92,7 @@ export function SourcePopup(props: SourcePopupProps) {
   }, [source.objects, query]);
   const accessOptions = (Object.keys(ACCESS_LABELS) as ActionLevel[]).filter((value) => LEVEL_RANK[value] <= LEVEL_RANK[source.maxAccessLevel ?? "execute"]);
 
-  const health = source.health;
   const checks = source.healthChecks ?? [];
-  const problems = checks.filter((check) => check.status !== "green");
   const notInstalled = checks.some((check) => check.id === "installed" && check.status !== "green");
 
   return (
@@ -185,13 +184,13 @@ export function SourcePopup(props: SourcePopupProps) {
       )}
 
       <div className="dt-props">
-        <span className="label">Verbindung</span>
+        <span className="label">Zugang</span>
         <span className="dt-ellipsis">{source.connection}</span>
-        <span className="label">Einstellung</span>
+        <span className="label">Global</span>
         {canEdit ? (
           <Select
             size="xs"
-            aria-label="Einstellung der Quelle"
+            aria-label="Globale Grenze der Quelle"
             data={accessOptions.map((value) => ({ value, label: ACCESS_LABELS[value] }))}
             value={source.accessLevel}
             onChange={(value) => value && value !== source.accessLevel && props.onSetAccess(value as ActionLevel)}
@@ -205,11 +204,8 @@ export function SourcePopup(props: SourcePopupProps) {
         <span>{person ? `Rechte von ${person.name}` : full ? "Was in den Bereichen möglich ist" : "Eigene Rechte"}</span>
         {full && (
           <>
-            <span className="label">Zustand</span>
-            <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              <span className="dt-dot large" style={{ background: health === "unknown" ? "#FFFFFF" : HEALTH_COLORS[health], border: health === "unknown" ? "1.5px solid #A1A1AA" : undefined }} />
-              {HEALTH_LABELS[health]}
-            </span>
+            <span className="label">Verbindung</span>
+            <HealthStatus source={source} canEdit={canEdit} />
             <span className="label">Synchronisiert</span>
             <span style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
               <span style={{ whiteSpace: "nowrap" }}>{formatRelative(source.lastSyncAt)}</span>
@@ -263,26 +259,6 @@ export function SourcePopup(props: SourcePopupProps) {
         </Alert>
       )}
 
-      {full && problems.length > 0 && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          {problems.map((check) => (
-            <div key={check.id} style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
-              <span className="dt-dot large" style={{ background: HEALTH_COLORS[check.status], marginTop: 5 }} />
-              <span>
-                <b style={{ fontWeight: 500 }}>{check.label}:</b> <span style={{ color: "var(--dt-text-2)" }}>{check.message}</span>
-                {check.id === "permissions" && source.permissionsUrl && canEdit && (
-                  <>
-                    {" "}
-                    <a href={source.permissionsUrl} target="_blank" rel="noreferrer" style={{ color: "var(--dt-accent)", whiteSpace: "nowrap" }}>
-                      Rechte bei GitHub anpassen <IconExternalLink size={11} style={{ verticalAlign: -1 }} />
-                    </a>
-                  </>
-                )}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
       {full && source.lastSyncError && (
         <Text size="sm" c="red">
           Letzte Synchronisierung fehlgeschlagen: {source.lastSyncError}
@@ -303,7 +279,7 @@ export function SourcePopup(props: SourcePopupProps) {
         )}
         <div className="dt-table-head">
           <span>Bereich</span>
-          {(person || areaMode) && <ToggleHeads />}
+          {(person || areaMode) && <ToggleHeads trailing={!person && areaMode} />}
         </div>
         {rows.length === 0 && (
           <Text size="sm" c="dimmed" py="sm">
@@ -428,6 +404,54 @@ export function SourcePopup(props: SourcePopupProps) {
 
 const AREA_TOGGLE_REASON = "Bereich";
 
+/**
+ * Ampel der Quelle mit Info-Symbol. Beim Überfahren zeigt eine Karte alle Prüfungen, auffällige zuerst, mit Text.
+ * Eine HoverCard statt eines Tooltips, damit der Link „Rechte bei GitHub anpassen“ anklickbar bleibt.
+ */
+function HealthStatus({ source, canEdit }: { source: CitySource; canEdit: boolean }) {
+  const health = source.health;
+  const rank = { red: 0, yellow: 1, green: 2 } as const;
+  const checks = [...(source.healthChecks ?? [])].sort((a, b) => rank[a.status] - rank[b.status]);
+  return (
+    <HoverCard width={300} position="bottom-start" withArrow shadow="md" openDelay={100} closeDelay={150}>
+      <HoverCard.Target>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 6, alignSelf: "center", cursor: "default" }}>
+          <span className="dt-dot large" style={{ background: health === "unknown" ? "#FFFFFF" : HEALTH_COLORS[health], border: health === "unknown" ? "1.5px solid #A1A1AA" : undefined }} />
+          {HEALTH_LABELS[health]}
+          <IconInfoCircle size={14} style={{ color: "var(--dt-faint)" }} />
+        </span>
+      </HoverCard.Target>
+      <HoverCard.Dropdown p="sm">
+        {checks.length === 0 ? (
+          <Text size="sm" c="dimmed">
+            Noch nicht geprüft. Die Prüfung läuft bei jeder Synchronisierung.
+          </Text>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {checks.map((check) => (
+              <div key={check.id} style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13 }}>
+                <span className="dt-dot large" style={{ background: HEALTH_COLORS[check.status], marginTop: 5, flexShrink: 0 }} />
+                <span>
+                  <b style={{ fontWeight: 500 }}>{check.label}</b>
+                  {check.message && <span style={{ color: "var(--dt-text-2)" }}>: {check.message}</span>}
+                  {check.id === "permissions" && check.status !== "green" && source.permissionsUrl && canEdit && (
+                    <>
+                      {" "}
+                      <a href={source.permissionsUrl} target="_blank" rel="noreferrer" style={{ color: "var(--dt-accent)", whiteSpace: "nowrap" }}>
+                        Rechte bei GitHub anpassen <IconExternalLink size={11} style={{ verticalAlign: -1 }} />
+                      </a>
+                    </>
+                  )}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </HoverCard.Dropdown>
+    </HoverCard>
+  );
+}
+
 /** Schalter 👁 ✏️ ⚡ der Admin-Ebene für einen Bereich, mit Zurück-Pfeil und Aufklappen der Aktionen. */
 function AreaToggles({
   object,
@@ -453,8 +477,8 @@ function AreaToggles({
   return (
     <span className="dt-toggles" style={{ gap: 4 }}>
       {canEdit && area.own ? (
-        <Tooltip label={object.parentId ? "Zurück auf den Ordner darüber" : "Zurück auf die Einstellung der Quelle"} withArrow>
-          <button type="button" className="dt-reset" aria-label={`${object.name}: ${object.parentId ? "wie der Ordner darüber" : "wie die Quelle"}`} disabled={busy} onClick={() => onSet("inherit")}>
+        <Tooltip label={object.parentId ? "Zurück auf den Ordner darüber" : "Zurück auf „Global“ der Quelle"} withArrow>
+          <button type="button" className="dt-reset" aria-label={`${object.name}: ${object.parentId ? "wie der Ordner darüber" : "wie Global"}`} disabled={busy} onClick={() => onSet("inherit")}>
             <IconArrowBackUp size={14} />
           </button>
         </Tooltip>
@@ -534,7 +558,7 @@ function AreaActions({
       })}
       {!area.own && (
         <Text size="xs" c="dimmed">
-          {area.inheritedFrom === "source" ? "Gilt wie die Einstellung der Quelle." : "Übernommen vom Ordner darüber."} Eine Änderung gilt ab hier für alles darunter.
+          {area.inheritedFrom === "source" ? "Gilt wie „Global“ der Quelle." : "Übernommen vom Ordner darüber."} Eine Änderung gilt ab hier für alles darunter.
         </Text>
       )}
     </div>

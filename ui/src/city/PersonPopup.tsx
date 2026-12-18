@@ -142,7 +142,7 @@ export function PersonPopup(props: PersonPopupProps) {
       <>
         <div className="dt-grid-row head">
           <span>Quelle</span>
-          <span>Verbindung</span>
+          <span>Zugang</span>
           <span>Lesen</span>
           <span>Schreiben</span>
           <span>Ausführen</span>

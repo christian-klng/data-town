@@ -147,9 +147,15 @@ export function RightToggle({
 }
 
 /** Kopfzeile über den Schaltern. */
-export function ToggleHeads() {
+/**
+ * Kopf über den Schaltern 👁 ✏️ ⚡. Gleicher Aufbau wie eine Zeile (Platz für den Zurück-Pfeil, Abstand 4 px,
+ * je 28 px), damit die Symbole genau über den Schaltern stehen. `trailing`: Zeilen haben rechts noch den Pfeil zum
+ * Aufklappen.
+ */
+export function ToggleHeads({ trailing = false }: { trailing?: boolean }) {
   return (
-    <span className="dt-toggles" aria-hidden="true">
+    <span className="dt-toggles" style={{ gap: 4 }} aria-hidden="true">
+      <span style={{ width: 20 }} />
       {(["read", "draft", "execute"] as const).map((level) => (
         <Tooltip key={level} label={TOGGLE_LABELS[level]} withArrow openDelay={300}>
           <span style={{ width: 28, display: "inline-flex", justifyContent: "center" }}>
@@ -157,6 +163,7 @@ export function ToggleHeads() {
           </span>
         </Tooltip>
       ))}
+      {trailing && <span style={{ width: 20 }} />}
     </span>
   );
 }

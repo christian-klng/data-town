@@ -151,13 +151,13 @@ export function ReportPage() {
         </Table>
       </Section>
 
-      <Section n={2} title="Quellen" hint="Einstellung der Quelle (was die KI dort höchstens darf), Ampel der Gesundheitsprüfung und Not-Aus.">
+      <Section n={2} title="Quellen" hint="Global: was die KI in der Quelle höchstens darf. Dazu die Ampel der Verbindung und der Not-Aus.">
         <Table verticalSpacing={4} fz="sm">
           <Table.Thead>
             <Table.Tr>
               <Table.Th>Quelle</Table.Th>
               <Table.Th>Art</Table.Th>
-              <Table.Th>Einstellung</Table.Th>
+              <Table.Th>Global</Table.Th>
               <Table.Th>Ampel</Table.Th>
               <Table.Th>Not-Aus</Table.Th>
             </Table.Tr>
