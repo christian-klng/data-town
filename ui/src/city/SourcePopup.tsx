@@ -183,10 +183,10 @@ export function SourcePopup(props: SourcePopupProps) {
       )}
 
       <div className="dt-props">
-        <span className="label">Zugang</span>
-        <span className="dt-ellipsis">{source.connection}</span>
         <span className="label">Global</span>
         <GlobalToggles source={source} canEdit={canEdit} busy={props.busy} onSet={props.onSetAccess} />
+        <span className="label">Zugang</span>
+        <span className="dt-ellipsis">{source.connection}</span>
         <span className="label">Ansicht</span>
         <span>{person ? `Rechte von ${person.name}` : full ? "Global" : "Eigene Rechte"}</span>
         {full && (
@@ -442,15 +442,14 @@ function HealthStatus({ source, canEdit }: { source: CitySource; canEdit: boolea
 /** Schalter 👁 ✏️ ⚡ der Admin-Ebene für einen Bereich, mit Zurück-Pfeil und Aufklappen der Aktionen. */
 /**
  * „Global“ der Quelle als dieselben drei Schalter wie bei den Bereichen: Der angeklickte Schalter wird die Stufe,
- * „Lesen“ ist das Mindeste. Gleicher Aufbau wie eine Bereichszeile, damit die Schalter genau übereinander stehen.
+ * „Lesen“ ist das Mindeste.
  */
 function GlobalToggles({ source, canEdit, busy, onSet }: { source: CitySource; canEdit: boolean; busy: boolean; onSet: (level: ActionLevel) => void }) {
   const rank = LEVEL_RANK[source.accessLevel];
   const max = source.maxAccessLevel ?? "execute";
   const state = (target: ActionLevel): ToggleState => (rank >= LEVEL_RANK[target] ? "on" : LEVEL_RANK[target] <= LEVEL_RANK[max] ? "off" : "na");
   return (
-    <span className="dt-toggles" style={{ gap: 4, justifyContent: "flex-end" }} title={ACCESS_LABELS[source.accessLevel]}>
-      <span style={{ width: 20 }} />
+    <span className="dt-toggles" style={{ gap: 4 }} title={ACCESS_LABELS[source.accessLevel]}>
       {(["read", "draft", "execute"] as const).map((target) => (
         <RightToggle
           key={target}
@@ -465,7 +464,6 @@ function GlobalToggles({ source, canEdit, busy, onSet }: { source: CitySource; c
           }}
         />
       ))}
-      <span style={{ width: 20 }} />
     </span>
   );
 }
