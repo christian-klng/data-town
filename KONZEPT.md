@@ -1,6 +1,6 @@
 # data-town – Konzept
 
-Stand: 18.12.2026 · Status: Überarbeitung des Rechtemodells bestätigt und in M3a umgesetzt (siehe 8, „Überarbeitung“); Nextcloud bearbeiten bestätigt und in M4b umgesetzt (siehe 8, „Nextcloud bearbeiten“); sonst Konzept vollständig, alle Grundsatzentscheidungen und die Einzelfragen zu M3, M4, M5, M6, M7 und zur MCP-Spezifikation 2026-07-28 bestätigt; Anonymisierung zurückgestellt
+Stand: 18.12.2026 · Status: Überarbeitung des Rechtemodells bestätigt und in M3a umgesetzt (siehe 8, „Überarbeitung“); Nextcloud bearbeiten bestätigt und in M4b umgesetzt (siehe 8, „Nextcloud bearbeiten“); Dateien über kurzlebige Adressen bestätigt am 18.12.2026, für M4c; sonst Konzept vollständig, alle Grundsatzentscheidungen und die Einzelfragen zu M3, M4, M5, M6, M7 und zur MCP-Spezifikation 2026-07-28 bestätigt; Anonymisierung zurückgestellt
 
 ## 1. Zweck und Abgrenzung
 
@@ -212,7 +212,7 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
   - **Objekte** (geändert am 16.12.2026): alle Ordner, die das Konto sieht, also eigene und mit ihm geteilte (auch Gruppenordner), mit Unterordnern als Baum, bis 3 Ebenen tief. Sie kommen als ⬜ und sind gesperrt, bis ein Admin sie einstuft. Die Feinsteuerung liegt damit in data-town, nicht in den Freigaben der Nextcloud.
   - **Schreiben** (geändert am 17.12.2026): ✏️ legt eine neue Datei in einem Ordner mit ✏️ an, nie überschreibend: Bei gleichem Namen bekommt die Datei „(2)“. Der Ordner muss in der Nextcloud Anlegen erlauben, sonst ist ✏️ dort „nicht möglich“. Eine frühere KI-Ablage ist ein normaler Ordner, data-town legt sie nicht mehr an.
   - **Aktionen:** 👁 Ordner auflisten, Dateien suchen, Datei lesen. ✏️ Datei anlegen. Dazu die Aktionen aus „Nextcloud bearbeiten“ (unten); die Quelle geht damit bis ⚡, mit zweiter Person.
-- **Nextcloud bearbeiten** (bestätigt am 18.12.2026, umgesetzt in M4b; Office-Dateien und Freigabelinks in M4c, Einzelfragen offen):
+- **Nextcloud bearbeiten** (bestätigt am 18.12.2026, umgesetzt in M4b; Dateien über kurzlebige Adressen und Freigabelinks in M4c):
   - **Aktionen und Stufen** (bestätigt am 18.12.2026, ersetzt die Einteilung vom 17.12.2026, nach der Überschreiben ⚡ war):
 
     | Aktion | Stufe | Bedingung |
@@ -224,12 +224,13 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
     | Datei oder Ordner verschieben | ⚡ | kann ändern, wer die Daten sieht |
     | Datei oder Ordner löschen | ⚡ | nur in den Papierkorb der Nextcloud, nie endgültig |
     | Freigabelink erstellen | ⚡ | Einzelheiten offen |
-    | Office-Dateien (Word, Excel, PowerPoint) | 👁 / ✏️ | als Text lesen, neu anlegen, bearbeiten; Einzelheiten offen |
+    | Datei herunterladen (Kopie über kurzlebige Adresse) | 👁 | für alle Dateien, auch Office, PDF, Bilder |
+    | Datei hochladen (über kurzlebige Adresse) | ✏️ | ersetzt nur mit Versionskennung oder legt neu an, nie überschreibend |
 
   - Begründung für ✏️ beim Bearbeiten: Die Versionen der Nextcloud machen jede Änderung rückgängig. Verschieben, Löschen und Freigabelinks bleiben ⚡ mit zweiter Person wie bei GitHub. „Global“ bietet für Nextcloud dann auch „Lesen + Entwürfe + Ausführen“.
   - Geteilte Ordner, die jemand anderes mit dem Konto geteilt hat, werden nie verschoben oder gelöscht (die Nextcloud würde nur die Freigabe entfernen). Nichts wird in einen 🔴-Ordner oder aus ihm heraus verschoben.
   - Zusätzlich zu den Rechten in data-town gilt, was die Nextcloud pro Datei und Ordner erlaubt (Ändern, Löschen, Umbenennen, Verschieben, Anlegen).
-  - Umsetzung in zwei Schritten: erst Bearbeiten und Ordner, dann Office-Dateien und Freigabelinks.
+  - Umsetzung in zwei Schritten: erst Bearbeiten und Ordner, dann Herunterladen, Hochladen und Freigabelinks.
   - **Schutz vor fremden Änderungen** (bestätigt am 18.12.2026):
     - „Datei lesen“ liefert eine Versionskennung mit (ETag). Beim Bearbeiten gibt die KI sie zurück. Hat sich die Datei inzwischen geändert, lehnt data-town ab: „inzwischen geändert, bitte neu lesen“ (WebDAV `If-Match`).
     - Ist die Datei in der Nextcloud gesperrt (z.B. gerade in Nextcloud Office geöffnet), lehnt data-town ebenfalls ab.
@@ -253,6 +254,12 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
     - Keine Fußzeile beim Bearbeiten. Die Fußzeile bleibt bei neu angelegten md- und txt-Dateien.
     - Umbenennen, Verschieben und Löschen zeigt die Aktivität der Nextcloud unter dem Konto von data-town, für wen, steht im Log.
     - Verlässlich ist das Log: jede Änderung mit Person, MCP, Pfad und Art, ohne Inhalt.
+  - **Dateien über kurzlebige Adressen** (bestätigt am 18.12.2026):
+    - data-town wandelt keine Dateien um. Es regelt nur Zugriff und Sichtbarkeit. Die KI zieht sich eine Kopie, bearbeitet sie selbst (z.B. in ihrer Sandbox) und lädt sie wieder hoch. Das gilt für Office-Dateien wie für alle anderen.
+    - Die KI holt sich die Adresse über den MCP. Download-Adresse: eine Datei, 5 Minuten, einmal einlösbar. Upload-Adresse: eine Datei oder ein Ziel-Ordner, 15 Minuten, einmal einlösbar.
+    - Hochladen ersetzt eine Datei nur mit der Versionskennung vom Lesen oder legt eine neue an, nie überschreibend. Die Versionen der Nextcloud machen es rückgängig.
+    - Beim Einlösen prüft data-town die Rechte erneut. Ist der MCP gesperrt oder der Not-Aus aktiv, gilt die Adresse nicht mehr.
+    - Erstellen und Einlösen stehen im Log, mit Person, MCP, Datei, Größe und Prüfsumme.
 
 **MCP-Ebene** (bestätigt am 13.12.2026):
 - Ein MCP darf weniger als die Person, nie mehr. Er schränkt auf zwei Arten ein:
