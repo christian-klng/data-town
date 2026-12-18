@@ -3,6 +3,7 @@ import { z } from "zod";
 import { reportAccessError } from "../access/credentials.js";
 import { appendAudit } from "../audit/audit.js";
 import { userLabel, type User } from "../auth/users.js";
+import { LOGO_PNG_BASE64 } from "./logo.js";
 import {
   AccessError,
   type SourceInfo,
@@ -79,7 +80,11 @@ export async function buildMcpServer(deps: SourceDeps & { version: string }, cal
   // Werkzeuge immer ankündigen: Auch ohne ein einziges erlaubtes Werkzeug (z.B. Quelle gestoppt) antwortet
   // tools/list mit einer leeren Liste statt mit einem Fehler.
   const server = new McpServer(
-    { name: "data-town", version: deps.version },
+    {
+      name: "data-town",
+      version: deps.version,
+      icons: [{ src: `data:image/png;base64,${LOGO_PNG_BASE64}`, mimeType: "image/png", sizes: ["96x96"] }],
+    },
     {
       instructions: INSTRUCTIONS,
       capabilities: { tools: { listChanged: false } },

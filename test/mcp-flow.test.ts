@@ -441,7 +441,7 @@ describe("Erster Durchstich: GitHub über MCP", () => {
         { "mcp-protocol-version": "2025-11-25" },
       );
       expect(reply.status).toBe(200);
-      expect(reply.body.result).toMatchObject({ protocolVersion: "2025-11-25", serverInfo: { name: "data-town" } });
+      expect(reply.body.result).toMatchObject({ protocolVersion: "2025-11-25", serverInfo: { name: "data-town", icons: [{ mimeType: "image/png", sizes: ["96x96"] }] } });
       expect(reply.body.result!.resultType).toBeUndefined();
     });
 
