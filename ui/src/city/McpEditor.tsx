@@ -13,7 +13,7 @@ import {
   type McpTemplate,
   type WorkingHours,
 } from "../api";
-import { LEVEL_RANK, LevelIcon, nextLevel, RightToggle, ToggleHeads, type ToggleState } from "./parts";
+import { InfoLabel, LEVEL_RANK, LevelIcon, nextLevel, RightToggle, ToggleHeads, type ToggleState } from "./parts";
 import { treeRows } from "./tree";
 
 /**
@@ -91,8 +91,7 @@ export function McpEditor({
       <Stack gap="sm">
         {withName && <TextInput label="Name" placeholder="z.B. Claude Desktop" value={name} onChange={(event) => setName(event.currentTarget.value)} required autoFocus />}
         <Select
-          label="Vorlage"
-          description="Welche Aktionen der MCP nutzt. Er darf nie mehr als die Person."
+          label={<InfoLabel info="Welche Aktionen der MCP nutzt. Er darf nie mehr als die Person.">Vorlage</InfoLabel>}
           data={(Object.entries(city.templates) as [McpTemplate, string][]).map(([value, label]) => ({ value, label }))}
           value={template}
           onChange={(value) => value && setTemplate(value as McpTemplate)}
@@ -167,10 +166,7 @@ export function McpEditor({
         {withRules && (
           <>
             <Text size="sm" fw={500} mt={4}>
-              Sperrregeln für diesen MCP
-            </Text>
-            <Text size="xs" c="dimmed" mt={-8}>
-              Leer lassen für die globalen Werte. Pro MCP nur strenger als global.
+              <InfoLabel info="Leer lassen für die globalen Werte. Pro MCP nur strenger als global.">Sperrregeln für diesen MCP</InfoLabel>
             </Text>
             <Group grow>
               <NumberInput
@@ -197,8 +193,13 @@ export function McpEditor({
             />
             {hours && <HoursInput value={hours} onChange={setHours} />}
             <TagsInput
-              label="Nur aus diesen Netzen erreichbar"
-              description={`Feste Adressen oder Netze, z.B. 203.0.113.7 oder 203.0.113.0/24. Leer = von überall. Läuft das KI-Werkzeug in der Cloud, zählt die Adresse des Anbieters. Ihre Adresse gerade: ${city.viewer.address}`}
+              label={
+                <InfoLabel
+                  info={`Feste Adressen oder Netze, z.B. 203.0.113.7 oder 203.0.113.0/24. Leer = von überall. Läuft das KI-Werkzeug in der Cloud, zählt die Adresse des Anbieters. Ihre Adresse gerade: ${city.viewer.address}`}
+                >
+                  Nur aus diesen Netzen erreichbar
+                </InfoLabel>
+              }
               placeholder={networks.length ? undefined : "von überall"}
               splitChars={[",", ";", " "]}
               maxTags={50}
@@ -207,10 +208,9 @@ export function McpEditor({
               onChange={(values) => setNetworks([...new Set(values.flatMap((value) => value.split(/[\s,;]+/)).filter(Boolean))])}
             />
             <Text size="sm" fw={500} mt={4}>
-              Alarme für diesen MCP
-            </Text>
-            <Text size="xs" c="dimmed" mt={-8}>
-              Abweichungen von den Alarmregeln, z.B. für einen MCP, der regelmäßig viel exportiert. Dürfen auch lockerer sein.
+              <InfoLabel info="Abweichungen von den Alarmregeln, z.B. für einen MCP, der regelmäßig viel exportiert. Dürfen auch lockerer sein.">
+                Alarme für diesen MCP
+              </InfoLabel>
             </Text>
             <AlarmOverrideInput
               label="Ungewöhnlich viele Abfragen"
@@ -287,7 +287,7 @@ function McpAreas({
   if (sources.length === 0) {
     return (
       <Text size="xs" c="dimmed">
-        Die Person hat in diesen Quellen noch keine Rechte. Ein MCP darf nie mehr als die Person.
+        Die Person hat in diesen Quellen noch keine Rechte.
       </Text>
     );
   }

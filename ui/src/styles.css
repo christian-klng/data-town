@@ -831,6 +831,26 @@ button {
   color: var(--dt-accent);
 }
 
+.dt-info-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.dt-info {
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dt-faint);
+  cursor: help;
+}
+
+.dt-info:hover,
+.dt-info:focus-visible {
+  color: var(--dt-accent);
+}
+
 .dt-accounts {
   display: flex;
   flex-direction: column;

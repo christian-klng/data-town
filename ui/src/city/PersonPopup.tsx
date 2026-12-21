@@ -6,7 +6,7 @@ import { EndStopModal, StartStopModal } from "../components/StopDialogs";
 import { sourceIcon, type Access } from "./CityMap";
 import { EffectiveRightsModal } from "./EffectiveRightsModal";
 import { McpEditor, type McpEditorValue } from "./McpEditor";
-import { AccessBar, effectiveState, type ToggleState } from "./parts";
+import { AccessBar, effectiveState, InfoLabel, type ToggleState } from "./parts";
 import { describeHours } from "./rules";
 import { navigate } from "../router";
 
@@ -211,8 +211,9 @@ function McpsTab(props: PersonPopupProps) {
     <div>
       {person.mcps.length === 0 && !creating && (
         <Text size="sm" c="dimmed" px={20} py="md">
-          {own ? "Für Sie ist noch kein MCP eingerichtet." : "Noch kein MCP eingerichtet."} Ein MCP ist der Zugang, über den ein KI-Werkzeug wie Claude oder ChatGPT
-          die freigegebenen Daten nutzen darf.
+          <InfoLabel info="Ein MCP ist der Zugang, über den ein KI-Werkzeug wie Claude oder ChatGPT die freigegebenen Daten nutzen darf.">
+            {own ? "Für Sie ist noch kein MCP eingerichtet." : "Noch kein MCP eingerichtet."}
+          </InfoLabel>
         </Text>
       )}
       {person.mcps.map((mcp) => {
