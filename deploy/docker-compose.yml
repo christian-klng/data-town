@@ -75,7 +75,7 @@ services:
         condition: service_healthy
 
   postgres:
-    # Mit pgvector von Anfang an, damit für den späteren Index (M9) keine Umstellung nötig ist.
+    # pgvector wird nicht genutzt. Das Image bleibt, damit laufende Instanzen nichts umstellen müssen.
     image: pgvector/pgvector:pg18
     restart: unless-stopped
     environment:

@@ -8,7 +8,7 @@ data-town steuert zentral, **was KI über MCP aus den Datenquellen des Unternehm
 
 Nicht Teil der App:
 - **Logins der Mitarbeiter direkt in die Dienste** (WordPress, Nextcloud, GitHub …). Die bleiben Sache des Kunden und seiner Dienste.
-- **Kopien der Inhalte.** Die Quelle bleibt die maßgebliche Stelle. Standardmäßig speichert die App nur die Struktur und ruft Inhalte bei jeder Anfrage live ab. Später ist ein freiwilliger Index pro Objekt möglich (siehe 13).
+- **Kopien der Inhalte.** Die Quelle bleibt die maßgebliche Stelle. Die App speichert nur Konten, Zugänge, Regeln, die Struktur, für die Regeln gelten, und das Protokoll mit Kennungen (siehe 10). Inhalte ruft sie bei jeder Anfrage live ab und speichert sie nie, auch nicht als Index oder Zwischenspeicher (bestätigt am 21.12.2026). Je weniger Data Town speichert, desto kleiner ist der Schaden bei einem Ausfall oder Angriff.
 
 **Jeder Kunde erhält eine eigene Instanz** mit eigener Datenbank, eigenem Tresor und eigenem Login (siehe 12).
 
@@ -67,8 +67,7 @@ Mitarbeiter ──Login (Passwort + 2. Faktor)──▶ eigenes Konto in data-to
 2. eine Gesundheitsprüfung,
 3. einen Aktionskatalog, in dem jede Aktion einer Stufe 👁 ✏️ ⚡ zugeordnet ist,
 4. die Struktur für Synchronisierung und Einstufung,
-5. Inhalte immer im **einheitlichen Dokument-Format**: Text plus Metadaten (Quelle, Objekt, Einstufung, ID),
-6. optional die Fähigkeit **„Änderungen seit …“**, also was sich seit einem Zeitpunkt geändert hat. Das braucht später der Index.
+5. Inhalte immer im **einheitlichen Dokument-Format**: Text plus Metadaten (Quelle, Objekt, Einstufung, ID).
 
 **Zugangs-Modul:** Ein eigenes kleines Modul speichert die Zugangsdaten verschlüsselt, erneuert sie bei Bedarf und meldet Fehler an die Gesundheitsprüfung. **OAuth** erledigt es selbst, ohne externen Helfer (bestätigt am 18.12.2026): Anmeldung mit Code und PKCE, Tokens im Tresor, Erneuerung vor Ablauf. Erneuert wird pro Quelle nacheinander, weil manche Anbieter ein Refresh-Token nur einmal annehmen. Scheitert die Erneuerung, wird die Quelle 🔴 mit „Neu verbinden“.
 
@@ -711,16 +710,9 @@ Leitlinie: so wenige Bausteine wie möglich, denn jeder Baustein muss in jeder K
 
 Die Alarmregeln wertet der Worker danach asynchron aus.
 
-**Daten, Index und Anonymisierung (Ausbau nach v1, Architektur vorbereitet):**
-- **Live ist der Standard.** Ohne ausdrückliche Freigabe wird nichts kopiert.
-- **Anonymisierung live:** Ein zusätzlicher Schritt in der Pipeline ersetzt Namen, E-Mail-Adressen usw., bevor das Ergebnis an die KI geht. Er kommt nach dem Filtern. Geschaltet wird pro Quelle (siehe 10, „Anonymisierung“), feinere Optionen wie „🟡 nur anonymisiert lesen“ klärt der separate Entwurf der Oberfläche. Werkzeug z.B. Microsoft Presidio (Open Source, kann Deutsch).
-- **Freiwilliger Index pro Objekt:**
-  - Der Admin schaltet „Indexieren“ pro Ordner oder Repo ein. Bei 🔴 geht das nie, bei 🟡 nur anonymisiert, und zwar *vor* dem Speichern.
-  - Der Index ist ein Zwischenspeicher: Er lässt sich jederzeit aus der Quelle neu aufbauen, übernimmt Löschungen der Quelle und hat eine eigene Löschfrist.
-  - Suchergebnisse werden nach den effektiven Rechten gefiltert und geloggt. Details holt der MCP live aus der Quelle.
-  - Technik: Volltextsuche in PostgreSQL und Vektoren mit **pgvector**, also kein neuer Baustein.
-- **Vektoren sind Daten:** Aus ihnen lässt sich Text teilweise zurückgewinnen, sie erben deshalb die Einstufung ihres Objekts.
-- **Embedding-Modell:** Ein externer Anbieter braucht einen AVV, ein lokales Modell braucht mehr Rechenleistung. Das wird bei M9 entschieden.
+**Daten und Anonymisierung:**
+- **Immer live.** Inhalte werden nie kopiert (siehe 1). Gesucht wird in der Quelle selbst. Der früher geplante freiwillige Index (Volltext und Vektoren) ist gestrichen (21.12.2026).
+- **Anonymisierung live (Ausbau nach v1):** Ein zusätzlicher Schritt in der Pipeline ersetzt Namen, E-Mail-Adressen usw., bevor das Ergebnis an die KI geht. Er kommt nach dem Filtern. Geschaltet wird pro Quelle (siehe 10, „Anonymisierung“), feinere Optionen wie „🟡 nur anonymisiert lesen“ klärt der separate Entwurf der Oberfläche. Werkzeug z.B. Microsoft Presidio (Open Source, kann Deutsch).
 
 **Netzwerk bei betreuten Instanzen:**
 - Dein Server hat eine feste ausgehende IP, die Kunden in ihrer Firewall freischalten.
@@ -729,7 +721,7 @@ Die Alarmregeln wertet der Worker danach asynchron aus.
 
 **Deploy-Paket** (`deploy/docker-compose.yml`):
 - `web` und `worker`: dasselbe Image,
-- `postgres` als Image mit pgvector (von Anfang an, damit später keine Umstellung nötig ist).
+- `postgres` als Image mit pgvector. Die Erweiterung wird nicht genutzt, das Image bleibt, damit laufende Instanzen nichts umstellen müssen.
 
 TLS, Domain und tägliche Datenbank-Backups übernimmt Coolify.
 
@@ -797,7 +789,6 @@ Grundlage ist das UI-Konzept „Datenstadt“ (Konzept 6). Datenquellen erschein
 - eigene Regeln
 - Anbindung externer Ticketsysteme
 - Anonymisierung live, pro Quelle schaltbar (Richtung bestätigt, siehe 10)
-- freiwilliger Index pro Objekt mit Volltext- und semantischer Suche
 
 ## 16. Offene Punkte
 

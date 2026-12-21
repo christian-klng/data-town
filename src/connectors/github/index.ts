@@ -3,7 +3,6 @@ import {
   AccessError,
   attributionFooter,
   UserFacingError,
-  type Change,
   type Connector,
   type ConnectorContext,
   type ConnectorDocument,
@@ -891,20 +890,5 @@ export const githubConnector: Connector = {
       }
     }
     return objects;
-  },
-
-  /** Issues und Pull Requests, die sich seit dem Zeitpunkt geändert haben. Commits folgen mit dem Index (M9). */
-  async changesSince(ctx, object, since) {
-    const { fullName } = repoOf(object);
-    const issues = await new GitHubApi(ctx).paginate<GhIssue>(`/repos/${fullName}/issues`, auth(object), {
-      query: { state: "all", since: since.toISOString(), sort: "updated", direction: "asc" },
-    });
-    return issues.map(
-      (issue): Change => ({
-        id: `${issue.pull_request ? "pr" : "issue"}#${issue.number}`,
-        kind: new Date(issue.created_at) >= since ? "created" : "updated",
-        at: issue.updated_at,
-      }),
-    );
   },
 };

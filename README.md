@@ -14,7 +14,7 @@ Stand: **M1 (Login und Grundgerüst)**. Eigene Konten mit Einladungslink, Passwo
 src/
   main.ts          Einstieg: startet die Rolle "web", "worker" oder "operator"
   config.ts        Konfiguration aus Umgebungsvariablen (geprüft)
-  health.ts        Gesundheitsprüfung (Datenbank, Worker, pgvector)
+  health.ts        Gesundheitsprüfung (Datenbank, Worker)
   db/              Datenbankzugang und Migrations-Runner
   crypto/          Tresor (AES-256-GCM) und Zufallswerte
   audit/           Log: nur erweiterbar, mit Prüfkette

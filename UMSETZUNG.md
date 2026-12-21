@@ -517,15 +517,9 @@ Anlass: Die KI soll bestehende Dateien in der Nextcloud ändern und Ordner pfleg
 
 Kann vorgezogen werden, z.B. wenn es ein Pilotkunde oder sein Betriebsrat wünscht.
 
-### M9 – Index und Suche (L)
+### M9 – Index und Suche: gestrichen
 
-- „Indexieren“ pro Objekt einschalten, nie bei 🔴, bei 🟡 nur anonymisiert
-- Aktualisierung über „Änderungen seit …“, Übernahme von Löschungen, eigene Löschfrist, Neuaufbau jederzeit
-- Volltextsuche in PostgreSQL, Vektoren mit pgvector
-- Entscheidung über das Embedding-Modell: externer Anbieter (AVV) oder lokales Modell (Rechenleistung)
-- Suche als MCP-Aktion, gefiltert nach effektiven Rechten und geloggt
-
-**Testbar, wenn:** eine semantische Suche über mehrere Quellen nur freigegebene Treffer liefert und ein in der Quelle gelöschtes Dokument auch aus dem Index verschwindet.
+Gestrichen am 21.12.2026: Data Town speichert keine Inhalte (KONZEPT.md, Abschnitt 1). „Änderungen seit …“ und die pgvector-Angabe in `/health` sind entfernt, das Datenbank-Image bleibt.
 
 ### M10 – OAuth-Quellen: Notion, Miro, MS Teams (L)
 

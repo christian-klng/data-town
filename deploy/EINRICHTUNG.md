@@ -78,7 +78,7 @@ Was Data Town darf, ist bei der Quelle selbst schon auf das Nötigste beschränk
 6. Prüfen: `https://data-town.firma.de/health` im Browser öffnen. Erwartet wird etwa:
 
    ```json
-   {"status":"ok","version":"0.7.0","database":{"ok":true,"schemaVersion":10},"worker":{"ok":true,"lastSeen":"…"},"pgvector":true}
+   {"status":"ok","version":"0.7.0","database":{"ok":true,"schemaVersion":10},"worker":{"ok":true,"lastSeen":"…"}}
    ```
 
    `degraded` heißt: Die App läuft, der Hintergrundprozess `worker` fehlt noch. Nach einer Minute erneut prüfen.

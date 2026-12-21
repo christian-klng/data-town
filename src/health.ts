@@ -9,8 +9,6 @@ export interface Health {
   version: string;
   database: { ok: boolean; schemaVersion: number | null };
   worker: { ok: boolean; lastSeen: string | null };
-  /** Ist pgvector im Datenbank-Image vorhanden? Vorbereitung für den späteren Index (M9). */
-  pgvector: boolean;
 }
 
 export async function checkHealth(
@@ -26,8 +24,6 @@ export async function checkHealth(
       select max(last_seen) as last_seen,
              bool_or(last_seen > now() - make_interval(secs => ${toleranceSeconds})) as alive
       from worker_heartbeat`;
-    const [vector] = await sql<{ available: boolean }[]>`
-      select exists (select 1 from pg_available_extensions where name = 'vector') as available`;
 
     const workerOk = worker?.alive === true;
     return {
@@ -35,7 +31,6 @@ export async function checkHealth(
       version: config.APP_VERSION,
       database: { ok: true, schemaVersion },
       worker: { ok: workerOk, lastSeen: worker?.last_seen?.toISOString() ?? null },
-      pgvector: vector?.available === true,
     };
   } catch (error) {
     // Details nur ins Log, nicht in die öffentliche Antwort.
@@ -45,7 +40,6 @@ export async function checkHealth(
       version: config.APP_VERSION,
       database: { ok: false, schemaVersion: null },
       worker: { ok: false, lastSeen: null },
-      pgvector: false,
     };
   }
 }

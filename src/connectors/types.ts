@@ -10,8 +10,7 @@ import type { Logger } from "../logger.js";
  * 2. eine Gesundheitsprüfung,
  * 3. einen Aktionskatalog mit Stufen 👁 ✏️ ⚡ und den Werkzeugen, die der KI angeboten werden,
  * 4. die Struktur (Objekte) für Synchronisierung und Einstufung,
- * 5. Inhalte im einheitlichen Dokument-Format,
- * 6. optional „Änderungen seit …“.
+ * 5. Inhalte im einheitlichen Dokument-Format.
  *
  * Rechte, Einstufung, Filtern und Log sind NICHT Sache des Connectors, das erledigt die Pipeline in src/mcp.
  */
@@ -305,13 +304,6 @@ export interface ToolDefinition {
  */
 export type ToolTarget = { object: SourceObject; extra?: Record<string, SourceObject> } | { objects: SourceObject[] };
 
-/** Änderung für „Änderungen seit …“ (Grundlage für den späteren Index). */
-export interface Change {
-  id: string;
-  kind: "created" | "updated" | "deleted";
-  at: string;
-}
-
 export interface Connector {
   kind: SourceKind;
   label: string;
@@ -324,8 +316,6 @@ export interface Connector {
    * dessen App-Passwort fehlt).
    */
   listObjects?(ctx: ConnectorContext): Promise<DiscoveredObject[] | { objects: DiscoveredObject[]; keepUnder: string[] }>;
-  /** Optional: Was hat sich in einem Objekt seit einem Zeitpunkt geändert? */
-  changesSince?(ctx: ConnectorContext, object: SourceObject, since: Date): Promise<Change[]>;
   /** Warum ein freigegebenes Objekt kein Schreibziel ist (z.B. „archiviert“), sonst null. */
   writeTargetProblem?(object: Pick<SourceObject, "metadata" | "kind">): string | null;
   /** Herunter- und Hochladen über kurzlebige Adressen. */

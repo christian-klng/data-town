@@ -3,15 +3,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { listAudit, verifyAuditChain } from "../src/audit/audit.js";
 import { hashPassword } from "../src/auth/passwords.js";
 import { createSession } from "../src/auth/sessions.js";
-import { githubConnector } from "../src/connectors/github/index.js";
 import { createVault } from "../src/crypto/vault.js";
 import { migrate } from "../src/db/migrate.js";
-import { connectorContext, sourceInfo } from "../src/sources/sources.js";
 import { protocolInfo } from "../src/web/routes/mcp.js";
 import { buildServer } from "../src/web/server.js";
 import { MemoryProvider, TEST_ERA, testClient, transport as mcpTransport } from "./mcp-client.js";
 import { fetchVia, startFakeGitHub, TEST_APP_ID, TEST_PRIVATE_KEY, type FakeGitHub } from "./fake-github.js";
-import { resetDatabase, silentLogger, TEST_MASTER_KEY, testDb, testDeps } from "./helpers.js";
+import { resetDatabase, TEST_MASTER_KEY, testDb, testDeps } from "./helpers.js";
 
 /**
  * Erster Durchstich (M2), Ende-zu-Ende über echtes HTTP:
@@ -585,30 +583,6 @@ describe("Erster Durchstich: GitHub über MCP", () => {
     expect(source.missingCount).toBe(1);
     const synced = (await listAudit(sql, { category: "admin" })).find((entry) => entry.action === "source.synced");
     expect(synced?.details).toMatchObject({ missing: ["acme/neu"], health: { from: "green", to: "red" } });
-  });
-
-  it("liefert „Änderungen seit …“ für ein Repo", async () => {
-    const source = (await sourceInfo(sql, sourceId))!;
-    const [object] = await sql<{ id: string }[]>`select id from source_objects where name = 'acme/website'`;
-    const ctx = connectorContext({ sql, vault: deps.vault, logger: silentLogger, fetch: deps.fetch }, source);
-    const changes = await githubConnector.changesSince!(
-      ctx,
-      {
-        id: object!.id,
-        sourceId,
-        externalId: "11",
-        kind: "repo",
-        name: "acme/website",
-        metadata: { installationId: 1 },
-        classification: "internal",
-        missingSince: null,
-      },
-      new Date("2026-12-05T00:00:00Z"),
-    );
-    expect(changes).toEqual([
-      { id: "issue#1", kind: "updated", at: "2026-12-10T10:00:00Z" },
-      { id: "pr#2", kind: "updated", at: "2026-12-10T10:00:00Z" },
-    ]);
   });
 
   it("richtet eine GitHub App über das Manifest ein", async () => {

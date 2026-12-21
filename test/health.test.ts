@@ -28,7 +28,6 @@ describe("GET /health", () => {
       version: "1.2.3-test",
       database: { ok: true, schemaVersion: 14 },
       worker: { ok: false, lastSeen: null },
-      pgvector: true,
     });
   });
 
