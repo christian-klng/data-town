@@ -52,7 +52,7 @@ import { actionCellFor, cellFor, effectiveRights, readableObjects, type AllowedT
  * 5. Schreiblimit prüfen, Menge (`limit`) begrenzen,
  * 6. Connector mit dem Zugang aus dem Tresor ausführen, nur für freigegebene Objekte,
  * 7. 🔴 und nicht freigegebene Objekte aus dem Ergebnis entfernen, auf die erlaubte Menge kürzen,
- * 8. Log-Eintrag schreiben (ohne Inhalte),
+ * 8. Log-Eintrag schreiben (nur Kennungen: keine Inhalte, Suchbegriffe, Pfade und Dateinamen),
  * 9. Antwort an den KI-Client.
  */
 
@@ -164,6 +164,8 @@ async function runTool(
 
   // 4. Objekt prüfen, bevor die Quelle überhaupt gefragt wird. Weitere Objekte (z.B. Zielordner) ebenso.
   const extras: Record<string, SourceObject> = {};
+  /** Zielordner beim Verschieben, fürs Log. */
+  let destination: { destination: string; destinationId: string } | undefined;
   for (const extra of tool.alsoRequires ?? []) {
     const value = args[extra.param];
     if (value === undefined || value === null || value === "") continue;
@@ -173,8 +175,7 @@ async function runTool(
     if (!object || !cell || !cell.allowed) {
       const visible = object && cellFor(rights, object.id, "read")?.allowed;
       await log("blocked", {
-        object: name,
-        ...(object ? { objectId: object.id, classification: object.classification } : {}),
+        ...(object ? objectDetails({ object }) : {}),
         reason: !visible ? "object_unknown" : "level_not_granted",
         param: extra.param,
         results: 0,
@@ -187,6 +188,7 @@ async function runTool(
       );
     }
     extras[extra.param] = object;
+    if (extra.level !== "read") destination = { destination: object.name, destinationId: object.id };
   }
   let targets: { object: SourceObject; extra?: Record<string, SourceObject> } | { objects: SourceObject[] };
   if (tool.objectParam) {
@@ -196,8 +198,7 @@ async function runTool(
     if (!object || !read || (!read.allowed && read.blockedBy !== "not_aus")) {
       const released = object && !object.missingSince && RELEASABLE.includes(object.classification);
       await log("blocked", {
-        object: name,
-        ...(object ? { objectId: object.id, classification: object.classification } : {}),
+        ...(object ? objectDetails({ object }) : {}),
         reason: !object
           ? "object_unknown"
           : !released
@@ -256,6 +257,7 @@ async function runTool(
   }
 
   let documents: Document[] = [];
+  const refs: string[] = [];
   let currentSource: string | null = null;
   try {
     for (const [sourceId, objects] of groups) {
@@ -271,6 +273,7 @@ async function runTool(
       };
       const raw = await tool.run(ctx, args, "object" in targets ? { object: objects[0]!, extra: targets.extra } : { objects });
       documents.push(...toDocuments(source.name, source.kind, objects, raw));
+      refs.push(...raw.flatMap((document) => document.logRef ?? []));
     }
   } catch (error) {
     const userFacing = error instanceof UserFacingError;
@@ -280,8 +283,8 @@ async function runTool(
     if (!userFacing) deps.logger.error({ err: error, tool: tool.name }, "Werkzeug fehlgeschlagen");
     await log("error", {
       ...objectDetails(targets),
+      // Nur der Grund: Meldungen der Quelle können Pfade und Namen enthalten.
       reason: userFacing ? "source_message" : error instanceof AccessError ? "access_error" : "source_error",
-      message: errorMessage(error).slice(0, 300),
       results: 0,
     });
     return errorResult(
@@ -297,12 +300,13 @@ async function runTool(
   const truncated = action.level === "read" && (inner !== undefined || documents.length > rules.maxRecords);
   if (truncated) documents = documents.slice(0, rules.maxRecords);
 
-  // 8. Log: bei Schreibvorgängen Ziel und Kennung (z.B. issue#12), nie Inhalte.
+  // 8. Log: Objekt und Kennung in der Quelle (z.B. issue#12, fileid:4711), nie Inhalte, Pfade oder Dateinamen.
   await log("allowed", {
     ...objectDetails(targets),
+    ...destination,
+    ...(refs.length ? { refs } : {}),
     results: documents.length,
     ...(truncated ? { truncated: true, total } : {}),
-    ...(action.level !== "read" ? { written: documents.map((document) => document.metadata.id) } : {}),
   });
   if (documents.length === 0) return { content: [{ type: "text", text: "Keine Ergebnisse." }] };
   const content: CallToolResult["content"] = documents.map((document) => ({ type: "text", text: renderDocument(document) }));
@@ -401,21 +405,15 @@ function errorResult(text: string): CallToolResult {
   return { isError: true, content: [{ type: "text", text }] };
 }
 
-/** Parameter, die Inhalte tragen (Text eines Issues, Dateien, Commit-Nachricht): im Log nur ihre Länge. */
-const CONTENT_PARAMS = new Set(["title", "body", "message", "files", "content", "subject", "to", "cc", "text", "old_text", "new_text"]);
+/** Parameter mit fester Auswahl, deren Wert im Log stehen darf. */
+const CHOICE_PARAMS = new Set(["state", "method"]);
 
-/** Parameter fürs Log: kurz, ohne Inhalte und ohne verschachtelte Werte. */
+/**
+ * Parameter fürs Log: nur Zahlen (z.B. Nummer eines Issues, UID einer Mail), Ja/Nein und feste Auswahlwerte. Freier
+ * Text fällt weg, denn er kann Suchbegriffe, Pfade, Dateinamen und Inhalte enthalten (KONZEPT.md, Abschnitt 10).
+ */
 function loggableParams(args: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(
-    Object.entries(args).map(([key, value]) => {
-      if (CONTENT_PARAMS.has(key)) {
-        const size = typeof value === "string" ? `${value.length} Zeichen` : Array.isArray(value) ? `${value.length} Einträge` : null;
-        return [key, size ? `(Inhalt, ${size})` : null];
-      }
-      return [
-        key,
-        typeof value === "string" ? value.slice(0, 200) : typeof value === "number" || typeof value === "boolean" ? value : null,
-      ];
-    }),
+    Object.entries(args).filter(([key, value]) => typeof value === "number" || typeof value === "boolean" || CHOICE_PARAMS.has(key)),
   );
 }

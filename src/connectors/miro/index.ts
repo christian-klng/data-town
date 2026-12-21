@@ -123,6 +123,7 @@ const tools: ToolDefinition[] = [
       return [
         {
           id: `board:${meta.id}`,
+          logRef: `board:${meta.id}`,
           title: object.name,
           url: meta.viewLink ?? undefined,
           objectExternalId: object.externalId,

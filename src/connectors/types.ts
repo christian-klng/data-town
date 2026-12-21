@@ -202,9 +202,9 @@ export interface TransferRequest {
 
 export interface FileTransfer {
   /** Herunterladen: Inhalt, Typ und Name der Datei. */
-  download(ctx: ConnectorContext, transfer: TransferRequest, maxBytes: number): Promise<{ bytes: Uint8Array; contentType: string; name: string; path: string }>;
-  /** Hochladen: gespeicherter Pfad und Text für die Antwort. */
-  upload(ctx: ConnectorContext, transfer: TransferRequest, bytes: Uint8Array, contentType: string): Promise<{ path: string; message: string }>;
+  download(ctx: ConnectorContext, transfer: TransferRequest, maxBytes: number): Promise<{ bytes: Uint8Array; contentType: string; name: string; logRef?: string }>;
+  /** Hochladen: gespeicherter Pfad und Text für die Antwort. `logRef` wie bei ConnectorDocument. */
+  upload(ctx: ConnectorContext, transfer: TransferRequest, bytes: Uint8Array, contentType: string): Promise<{ path: string; message: string; logRef?: string }>;
 }
 
 /** Aktionen, die laut Gesundheitsprüfung in der ganzen Quelle nicht möglich sind, mit Grund. */
@@ -236,6 +236,11 @@ export interface ConnectorDocument {
   id: string;
   title: string;
   text: string;
+  /**
+   * Kennung fürs Log, z.B. "fileid:4711" oder "issue#12": Damit lässt sich in der Quelle nachsehen, worum es ging. Nie
+   * Pfade, Dateinamen oder andere Texte aus der Quelle. Listen und Suchen melden keine.
+   */
+  logRef?: string;
   url?: string;
   updatedAt?: string;
   /** Gehört das Dokument zu einem anderen Objekt als dem angefragten (z.B. bei Listen), dessen externe Kennung. */

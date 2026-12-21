@@ -410,6 +410,13 @@ describe("M4: Mail mit Master-User", () => {
   it("schreibt alles ins Log, ohne Inhalte, und die Kette ist unversehrt", async () => {
     const log = JSON.stringify(await listAudit(sql, {}));
     for (const secret of ["Hallo Max", "Vertraulich", "Nur für Mia", "master-geheim", "Beratung;120"]) expect(log).not.toContain(secret);
+    const calls = await listAudit(sql, { category: "mcp", limit: 200 });
+    // Suche nach dem Absender „max“: im Log nur Ordner und Anzahl, nicht der Suchbegriff.
+    const searches = calls.filter((entry) => entry.details.tool === "mail_search");
+    expect(searches.length).toBeGreaterThan(0);
+    for (const search of searches) for (const key of Object.keys(search.details.params as object)) expect(["limit", "unread", "flagged"]).toContain(key);
+    const moved = calls.find((entry) => entry.details.tool === "mail_move" && entry.details.outcome === "allowed");
+    expect(moved?.details).toMatchObject({ object: "ben@firma.test/INBOX", refs: ["uid:2"], destination: "ben@firma.test/Projekte" });
     expect((await verifyAuditChain(sql)).ok).toBe(true);
   });
 });
@@ -540,6 +547,13 @@ describe("M4: Nextcloud", () => {
     const found = text(await client.callTool({ name: "nextcloud_search", arguments: { query: "Angebot" } }));
     expect(found).toContain("Angebot 2026.md");
     expect(found).not.toContain("Gehalt");
+
+    // Im Log weder Suchbegriff noch Dateiname, aber die Kennung der gelesenen Datei.
+    const calls = (await listAudit(sql, { category: "mcp", limit: 200 })).filter((entry) => String(entry.details.tool).startsWith("nextcloud_"));
+    expect(calls.find((entry) => entry.details.tool === "nextcloud_search")?.details.params).toEqual({ limit: 30 });
+    expect(JSON.stringify(calls)).not.toMatch(/Angebot 2026|Logo|Gehalt|Handbuch/);
+    const fileId = cloud.state.files.get("Vertrieb/Angebote/Angebot 2026.md")!.fileId;
+    expect(calls.some((entry) => JSON.stringify(entry.details.refs) === JSON.stringify([`fileid:${fileId}`]))).toBe(true);
   });
 
   it("legt neue Dateien nur in Ordnern mit ✏️ an und überschreibt nie", async () => {

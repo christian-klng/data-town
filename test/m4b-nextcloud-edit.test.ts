@@ -167,11 +167,11 @@ describe("M4b: Nextcloud bearbeiten", () => {
     // Keine Fußzeile beim Bearbeiten.
     expect(content("Projekte/Plan.md")).not.toContain("Über Data Town");
 
-    // Im Log stehen Pfad und Version, nie der Text.
+    // Im Log stehen Bereich und Kennung der Datei, nie Text oder Dateiname.
     const [entry] = await sql<{ details: Record<string, unknown> }[]>`
       select details from audit_log where action = 'mcp.tool_call' and details->>'tool' = 'nextcloud_edit_file' order by id desc limit 1`;
-    expect(entry!.details).toMatchObject({ outcome: "allowed", params: { path: "Projekte/Plan.md", old_text: "(Inhalt, 5 Zeichen)" } });
-    expect(JSON.stringify(entry)).not.toContain("geprüft");
+    expect(entry!.details).toMatchObject({ outcome: "allowed", object: "Projekte", refs: [`fileid:${file.fileId}`], params: {} });
+    expect(JSON.stringify(entry)).not.toMatch(/geprüft|Plan\.md/);
   });
 
   it("lehnt ab, wenn die Datei inzwischen geändert wurde, gesperrt ist oder die Stelle nicht eindeutig ist", async () => {
@@ -330,5 +330,17 @@ describe("M4b: Nextcloud bearbeiten", () => {
     expect(to.isError).toBe(true);
     expect(text(to)).toContain("✏️");
     expect((await verifyAuditChain(sql)).ok).toBe(true);
+  });
+
+  it("nennt im Log keine Dateinamen, Pfade oder Meldungen der Quelle, nur Bereiche und Kennungen", async () => {
+    const calls = await sql<{ details: Record<string, unknown> }[]>`
+      select details from audit_log where action = 'mcp.tool_call' and details->>'tool' like 'nextcloud_%'`;
+    const log = JSON.stringify(calls);
+    expect(log).not.toMatch(/\.(md|txt|docx|png)\b/);
+    expect(calls.every(({ details }) => !("message" in details) && !("written" in details))).toBe(true);
+    const moved = calls.find(({ details }) => details.tool === "nextcloud_move" && details.outcome === "allowed");
+    expect(moved?.details).toMatchObject({ refs: [expect.stringMatching(/^fileid:\d+$/)], destination: expect.any(String), destinationId: expect.any(String) });
+    const created = calls.find(({ details }) => details.tool === "nextcloud_create_folder" && details.outcome === "allowed");
+    expect(created?.details.refs).toEqual([expect.stringMatching(/^fileid:\d+$/)]);
   });
 });

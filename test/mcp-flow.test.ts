@@ -473,8 +473,13 @@ describe("Erster Durchstich: GitHub über MCP", () => {
     expect(calls).toHaveLength(9); // davon einer von Hand im Protokoll-Test
     const blocked = calls.find((entry) => entry.details.object === "acme/gehaelter");
     expect(blocked?.details).toMatchObject({ outcome: "blocked", reason: "object_not_released", classification: "blocked" });
-    const unknown = calls.find((entry) => entry.details.object === "acme/gibtsnicht");
-    expect(unknown?.details).toMatchObject({ outcome: "blocked", reason: "object_unknown" });
+    const unknown = calls.find((entry) => entry.details.reason === "object_unknown");
+    expect(unknown?.details).toMatchObject({ outcome: "blocked" });
+    // Der gefragte Name steht nicht im Log.
+    expect(JSON.stringify(entries)).not.toContain("gibtsnicht");
+    // Gelesene Datei: SHA statt Pfad.
+    expect(calls.find((entry) => entry.details.tool === "github_read_file" && entry.details.outcome === "allowed")?.details.refs).toEqual([`blob:${"f".repeat(40)}`]);
+    expect(JSON.stringify(calls)).not.toContain("README");
     const read = calls.find((entry) => entry.details.tool === "github_get_issue");
     expect(read?.details).toMatchObject({
       outcome: "allowed",
@@ -482,7 +487,8 @@ describe("Erster Durchstich: GitHub über MCP", () => {
       client: "Test-KI",
       action: "issues.read",
       object: "acme/website",
-      params: { repo: "ACME/Website", number: 1 },
+      params: { number: 1 },
+      refs: ["issue#1"],
       results: 1,
     });
     expect(JSON.stringify(entries)).not.toContain("Erledige ich morgen");

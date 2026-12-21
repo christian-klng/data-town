@@ -468,6 +468,7 @@ const readTools: ToolDefinition[] = [
         return [
           {
             id: `mail:${object.name}#${message.uid}`,
+            logRef: `uid:${message.uid}`,
             title: mail.subject || "(ohne Betreff)",
             updatedAt: mail.date ?? undefined,
             text: truncate(
@@ -516,7 +517,7 @@ const readTools: ToolDefinition[] = [
         const text = isTextLike(attachment.mimeType, attachment.filename)
           ? `${head}\n\n${truncate(new TextDecoder("utf-8").decode(bytes))}`
           : `${head}\n\nDieses Format liefert data-town nicht als Text.`;
-        return [{ id: `attachment:${object.name}#${message.uid}/${index + 1}`, title: name, text }];
+        return [{ id: `attachment:${object.name}#${message.uid}/${index + 1}`, logRef: `uid:${message.uid}`, title: name, text }];
       });
     },
   },
@@ -585,6 +586,7 @@ const writeTools: ToolDefinition[] = [
         return [
           {
             id: `draft:${draftsName}${uid ? `#${uid}` : ""}`,
+            ...(uid ? { logRef: `draft:${uid}` } : {}),
             title: subject || "(ohne Betreff)",
             text: `Entwurf gespeichert in ${draftsName}${uid ? ` (UID ${uid})` : ""}. Er wurde nicht gesendet.${to.length ? ` Empfänger: ${to.length}.` : " Noch ohne Empfänger."}`,
           },
@@ -617,7 +619,7 @@ const writeTools: ToolDefinition[] = [
         if (input.flagged !== undefined) (input.flagged ? add : remove).push("\\Flagged");
         if (add.length) await client.messageFlagsAdd(uids, add, { uid: true });
         if (remove.length) await client.messageFlagsRemove(uids, remove, { uid: true });
-        return [{ id: `flags:${object.name}#${uids}`, title: "Markiert", text: `${(input.uids as number[]).length} Mail(s) in ${object.name} markiert.` }];
+        return [{ id: `flags:${object.name}#${uids}`, logRef: `uid:${uids}`, title: "Markiert", text: `${(input.uids as number[]).length} Mail(s) in ${object.name} markiert.` }];
       });
     },
   },
@@ -642,7 +644,7 @@ const writeTools: ToolDefinition[] = [
         await openFolder(client, from.path, object.name, false);
         const moved = await client.messageMove(uids, to.path, { uid: true });
         const count = moved && typeof moved === "object" && moved.uidMap ? moved.uidMap.size : (input.uids as number[]).length;
-        return [{ id: `move:${object.name}#${uids}->${destination.name}`, title: "Verschoben", text: `${count} Mail(s) nach ${destination.name} verschoben.` }];
+        return [{ id: `move:${object.name}#${uids}->${destination.name}`, logRef: `uid:${uids}`, title: "Verschoben", text: `${count} Mail(s) nach ${destination.name} verschoben.` }];
       });
     },
   },
@@ -663,7 +665,7 @@ const writeTools: ToolDefinition[] = [
         if (trash === path) throw new UserFacingError("Die Mails liegen schon im Papierkorb. Endgültig löschen kann data-town nicht.");
         await openFolder(client, path, object.name, false);
         await client.messageMove(uids, trash, { uid: true });
-        return [{ id: `trash:${object.name}#${uids}`, title: "In den Papierkorb", text: `${(input.uids as number[]).length} Mail(s) in den Papierkorb verschoben.` }];
+        return [{ id: `trash:${object.name}#${uids}`, logRef: `uid:${uids}`, title: "In den Papierkorb", text: `${(input.uids as number[]).length} Mail(s) in den Papierkorb verschoben.` }];
       });
     },
   },

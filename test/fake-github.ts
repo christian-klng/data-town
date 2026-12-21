@@ -185,13 +185,14 @@ export async function startFakeGitHub(): Promise<FakeGitHub> {
   ]);
   app.get("/repos/acme/website/pulls", async () => [pull]);
   app.get("/repos/acme/website/contents/", async () => [
-    { type: "file", name: "README.md", path: "README.md", size: 20, html_url: null },
-    { type: "dir", name: "src", path: "src", size: 0, html_url: null },
+    { type: "file", name: "README.md", path: "README.md", sha: "f".repeat(40), size: 20, html_url: null },
+    { type: "dir", name: "src", path: "src", sha: "9".repeat(40), size: 0, html_url: null },
   ]);
   app.get("/repos/acme/website/contents/README.md", async () => ({
     type: "file",
     name: "README.md",
     path: "README.md",
+    sha: "f".repeat(40),
     size: 20,
     encoding: "base64",
     content: Buffer.from("# Website\nHallo Welt\n").toString("base64"),

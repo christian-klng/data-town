@@ -91,6 +91,8 @@ interface GhContent {
   type: "file" | "dir" | "symlink" | "submodule";
   name: string;
   path: string;
+  /** SHA des Inhalts (Git-Blob). */
+  sha: string;
   size: number;
   encoding?: string;
   content?: string;
@@ -249,7 +251,7 @@ const tools: ToolDefinition[] = [
         text = "(Datei zu groß für die Anzeige)";
       }
       const ref = (input.ref as string | undefined) ?? meta.defaultBranch;
-      return [{ id: `file:${path}@${ref}`, title: path, url: data.html_url ?? undefined, text }];
+      return [{ id: `file:${path}@${ref}`, logRef: `blob:${data.sha}`, title: path, url: data.html_url ?? undefined, text }];
     },
   },
   {
@@ -302,6 +304,7 @@ const tools: ToolDefinition[] = [
       return [
         {
           id: `issue#${issue.number}`,
+          logRef: `issue#${issue.number}`,
           title: issue.title,
           url: issue.html_url,
           updatedAt: issue.updated_at,
@@ -360,6 +363,7 @@ const tools: ToolDefinition[] = [
       return [
         {
           id: `pr#${pull.number}`,
+          logRef: `pr#${pull.number}`,
           title: pull.title,
           url: pull.html_url,
           updatedAt: pull.updated_at,
@@ -499,6 +503,7 @@ async function pushFiles(
   return [
     {
       id: `commit:${commit.slice(0, 12)}@${branch}`,
+      logRef: `commit:${commit.slice(0, 12)}`,
       title: `Commit auf ${branch}`,
       url: `https://github.com/${fullName}/commit/${commit}`,
       text: `Commit ${commit.slice(0, 12)} auf ${branch} gepusht.\nDateien: ${files.join(", ")}`,
@@ -522,7 +527,7 @@ const writeTools: ToolDefinition[] = [
         method: "POST",
         body: { title: String(input.title), body: withFooter(ctx, String(input.body ?? "")) },
       });
-      return [{ id: `issue#${data.number}`, title: data.title, url: data.html_url, text: `Issue #${data.number} angelegt: ${data.title}` }];
+      return [{ id: `issue#${data.number}`, logRef: `issue#${data.number}`, title: data.title, url: data.html_url, text: `Issue #${data.number} angelegt: ${data.title}` }];
     },
   },
   {
@@ -542,7 +547,7 @@ const writeTools: ToolDefinition[] = [
         body: { body: withFooter(ctx, String(input.body)) },
       });
       return [
-        { id: `comment:${data.id}`, title: `Kommentar an #${number}`, url: data.html_url, text: `Kommentar ${data.id} an #${number} geschrieben.` },
+        { id: `comment:${data.id}`, logRef: `comment:${data.id}`, title: `Kommentar an #${number}`, url: data.html_url, text: `Kommentar ${data.id} an #${number} geschrieben.` },
       ];
     },
   },
@@ -612,6 +617,7 @@ const writeTools: ToolDefinition[] = [
       return [
         {
           id: `pr#${pull.number}`,
+          logRef: `pr#${pull.number}`,
           title: pull.title,
           url: pull.html_url,
           text: `${draft ? "Entwurfs-PR" : "Pull Request (Entwürfe gibt es in diesem Repo nicht)"} #${pull.number} angelegt: ${branch} → ${meta.defaultBranch}.`,
@@ -667,6 +673,7 @@ const writeTools: ToolDefinition[] = [
       return [
         {
           id: `${kind}#${data.number}`,
+          logRef: `${kind}#${data.number}`,
           title: data.title,
           url: data.html_url,
           text: `#${data.number} geändert (${Object.keys(change).join(", ")}). Status: ${data.state === "open" ? "offen" : "geschlossen"}.`,
@@ -698,7 +705,7 @@ const writeTools: ToolDefinition[] = [
         },
       );
       if (!data.merged) throw new UserFacingError(`Nicht gemergt: ${data.message}`);
-      return [{ id: `pr#${number}`, title: `Pull Request #${number}`, text: `Pull Request #${number} gemergt (${data.sha.slice(0, 12)}).` }];
+      return [{ id: `pr#${number}`, logRef: `pr#${number}`, title: `Pull Request #${number}`, text: `Pull Request #${number} gemergt (${data.sha.slice(0, 12)}).` }];
     },
   },
   {
@@ -729,7 +736,7 @@ const writeTools: ToolDefinition[] = [
         auth: writeAuth(object, CONTENT_WRITE),
         method: "DELETE",
       });
-      return [{ id: `branch:${branch}`, title: branch, text: `Branch ${branch} gelöscht.` }];
+      return [{ id: `branch:${branch}`, logRef: `branch:${branch}`, title: branch, text: `Branch ${branch} gelöscht.` }];
     },
   },
   {
@@ -747,7 +754,7 @@ const writeTools: ToolDefinition[] = [
         auth: writeAuth(object, ISSUE_WRITE),
         method: "DELETE",
       });
-      return [{ id: `comment:${id}`, title: `Kommentar ${id}`, text: `Kommentar ${id} gelöscht.` }];
+      return [{ id: `comment:${id}`, logRef: `comment:${id}`, title: `Kommentar ${id}`, text: `Kommentar ${id} gelöscht.` }];
     },
   },
 ];

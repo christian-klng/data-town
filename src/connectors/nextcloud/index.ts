@@ -54,6 +54,14 @@ const canCreate = (permissions: string) => /C/.test(permissions);
 /** Erlaubt die Nextcloud diese Änderung? Ohne Angabe (leere Rechte) entscheidet die Nextcloud beim Schreiben selbst. */
 const nextcloudAllows = (entry: DavEntry, letter: string) => entry.permissions === "" || entry.permissions.includes(letter);
 
+/** Kennung fürs Log. In der Nextcloud öffnet https://‹adresse›/f/‹Nummer› den Eintrag. */
+const logRef = (entry: Pick<DavEntry, "fileId"> | null) => (entry?.fileId ? { logRef: `fileid:${entry.fileId}` } : {});
+
+/** Kennung eines gerade angelegten Eintrags. Er ist schon gespeichert, ein Fehler hier darf den Vorgang nicht scheitern lassen. */
+async function createdRef(dav: NextcloudDav, path: string): Promise<{ logRef?: string }> {
+  return logRef(await dav.stat(path).catch(() => null));
+}
+
 function objectPath(object: SourceObject): string {
   return (object.metadata as FolderMeta).path ?? object.name;
 }
@@ -269,6 +277,7 @@ const readTools: ToolDefinition[] = [
       return [
         {
           id: `dir:${path}`,
+          ...logRef(self),
           title: path,
           objectExternalId: object.externalId,
           text: shown.length ? shown.map(entryLine).join("\n") : "(leer)",
@@ -325,13 +334,14 @@ const readTools: ToolDefinition[] = [
       const type = entry.contentType ?? "application/octet-stream";
       const head = `${entry.path} · ${type} · ${size(entry.size)}${entry.modified ? ` · geändert ${new Date(entry.modified).toISOString().slice(0, 10)}` : ""}`;
       if (!isTextLike(type, entry.name)) {
-        return [{ id: `file:${entry.path}`, title: entry.name, objectExternalId: object.externalId, text: `${head}\n\nDieses Format liefert data-town nicht als Text. Eine Kopie gibt es über nextcloud_download_link.` }];
+        return [{ id: `file:${entry.path}`, ...logRef(entry), title: entry.name, objectExternalId: object.externalId, text: `${head}\n\nDieses Format liefert data-town nicht als Text. Eine Kopie gibt es über nextcloud_download_link.` }];
       }
       const { bytes, etag } = await dav.read(path, MAX_READ_BYTES);
       const version = etag ?? entry.etag;
       return [
         {
           id: `file:${entry.path}`,
+          ...logRef(entry),
           title: entry.name,
           objectExternalId: object.externalId,
           updatedAt: entry.modified ?? undefined,
@@ -390,7 +400,7 @@ const writeTools: ToolDefinition[] = [
         const fileName = attempt === 1 ? name : `${stem} (${attempt}).${extension}`;
         const path = `${folder}/${fileName}`;
         if (await dav.create(path, bytes, TEXT_TYPES[extension] ?? "text/plain; charset=utf-8")) {
-          return [{ id: `file:${path}`, title: fileName, text: `Gespeichert in ${path} (${size(bytes.byteLength)}).` }];
+          return [{ id: `file:${path}`, ...(await createdRef(dav, path)), title: fileName, text: `Gespeichert in ${path} (${size(bytes.byteLength)}).` }];
         }
       }
       throw new UserFacingError("Zu viele Dateien mit diesem Namen. Bitte einen anderen Namen wählen.");
@@ -495,7 +505,7 @@ const editTools: ToolDefinition[] = [
       if (count === 0) throw new UserFacingError("Der alte Text kommt in der Datei nicht vor. Bitte genau so angeben, wie er in der Datei steht.");
       if (count > 1) throw new UserFacingError(`Der alte Text kommt ${count}-mal vor. Bitte mehr umgebenden Text angeben, damit die Stelle eindeutig ist.`);
       const next = text.replace(old, () => String(input.new_text));
-      return [{ id: `file:${entry.path}`, title: entry.name, objectExternalId: object.externalId, text: await saveText(ctx, dav, entry, etag, next) }];
+      return [{ id: `file:${entry.path}`, ...logRef(entry), title: entry.name, objectExternalId: object.externalId, text: await saveText(ctx, dav, entry, etag, next) }];
     },
   },
   {
@@ -518,7 +528,7 @@ const editTools: ToolDefinition[] = [
       if (text.length > MAX_TEXT) {
         throw new UserFacingError(`${entry.path} ist zu lang, um sie ganz zu ersetzen (beim Lesen gekürzt). Bitte mit nextcloud_edit_file einzelne Textstellen ändern.`);
       }
-      return [{ id: `file:${entry.path}`, title: entry.name, objectExternalId: object.externalId, text: await saveText(ctx, dav, entry, etag, String(input.content)) }];
+      return [{ id: `file:${entry.path}`, ...logRef(entry), title: entry.name, objectExternalId: object.externalId, text: await saveText(ctx, dav, entry, etag, String(input.content)) }];
     },
   },
   {
@@ -534,7 +544,7 @@ const editTools: ToolDefinition[] = [
       const dav = new NextcloudDav(ctx);
       const entry = await visibleEntry(ctx, dav, input.path);
       if (entry.isDir) throw new UserFacingError(`${entry.path} ist ein Ordner. Dafür nextcloud_rename_folder verwenden.`);
-      return [{ id: `file:${entry.path}`, title: entry.name, objectExternalId: object.externalId, text: await rename(ctx, dav, entry, String(input.new_name)) }];
+      return [{ id: `file:${entry.path}`, ...logRef(entry), title: entry.name, objectExternalId: object.externalId, text: await rename(ctx, dav, entry, String(input.new_name)) }];
     },
   },
   {
@@ -556,7 +566,7 @@ const editTools: ToolDefinition[] = [
       if (!nextcloudAllows(parent, "K")) throw new UserFacingError(`In ${parent.path} darf das Nextcloud-Konto keine Ordner anlegen.`);
       const path = `${parent.path}/${String(input.name).trim()}`;
       if (!(await dav.mkcol(path))) throw new UserFacingError(`${path} gibt es schon.`);
-      return [{ id: `dir:${path}`, title: String(input.name).trim(), objectExternalId: object.externalId, text: `Ordner angelegt: ${path}/` }];
+      return [{ id: `dir:${path}`, ...(await createdRef(dav, path)), title: String(input.name).trim(), objectExternalId: object.externalId, text: `Ordner angelegt: ${path}/` }];
     },
   },
   {
@@ -572,7 +582,7 @@ const editTools: ToolDefinition[] = [
       const dav = new NextcloudDav(ctx);
       const entry = await visibleEntry(ctx, dav, input.path);
       if (!entry.isDir) throw new UserFacingError(`${entry.path} ist eine Datei. Dafür nextcloud_rename_file verwenden.`);
-      return [{ id: `dir:${entry.path}`, title: entry.name, objectExternalId: object.externalId, text: await rename(ctx, dav, entry, String(input.new_name)) }];
+      return [{ id: `dir:${entry.path}`, ...logRef(entry), title: entry.name, objectExternalId: object.externalId, text: await rename(ctx, dav, entry, String(input.new_name)) }];
     },
   },
 ];
@@ -626,7 +636,7 @@ const executeTools: ToolDefinition[] = [
       const to = `${folder.path}/${entry.name}`;
       await dav.move(entry.path, to);
       if (entry.isDir) await ctx.structureChanged?.({ kind: "move", from: entry.path, to });
-      return [{ id: `${entry.isDir ? "dir" : "file"}:${to}`, title: entry.name, objectExternalId: object.externalId, text: `Verschoben: ${entry.path} → ${to}` }];
+      return [{ id: `${entry.isDir ? "dir" : "file"}:${to}`, ...logRef(entry), title: entry.name, objectExternalId: object.externalId, text: `Verschoben: ${entry.path} → ${to}` }];
     },
   },
   {
@@ -649,6 +659,7 @@ const executeTools: ToolDefinition[] = [
       return [
         {
           id: `${entry.isDir ? "dir" : "file"}:${entry.path}`,
+          ...logRef(entry),
           title: entry.name,
           objectExternalId: object.externalId,
           text: `In den Papierkorb der Nextcloud verschoben: ${entry.path}${entry.isDir ? "/" : ""}`,
@@ -716,6 +727,7 @@ const transferTools: ToolDefinition[] = [
       return [
         {
           id: `file:${entry.path}`,
+          ...logRef(entry),
           title: entry.name,
           objectExternalId: object.externalId,
           text: [
@@ -775,6 +787,7 @@ const transferTools: ToolDefinition[] = [
       return [
         {
           id: `upload:${entry.path}`,
+          ...logRef(entry),
           title: entry.name,
           objectExternalId: object.externalId,
           text: [
@@ -793,14 +806,14 @@ const transfer: FileTransfer = {
     const dav = new NextcloudDav(ctx);
     const entry = await visibleFile(ctx, dav, request.path);
     const { bytes, contentType } = await dav.read(entry.path, maxBytes);
-    return { bytes, contentType: contentType ?? entry.contentType ?? "application/octet-stream", name: entry.name, path: entry.path };
+    return { bytes, contentType: contentType ?? entry.contentType ?? "application/octet-stream", name: entry.name, ...logRef(entry) };
   },
   async upload(ctx, request, bytes, contentType) {
     const dav = new NextcloudDav(ctx);
     if (request.version) {
       const entry = await replaceableFile(ctx, dav, request.path, request.version);
       const type = contentType === "application/octet-stream" && entry.contentType ? entry.contentType : contentType;
-      return { path: entry.path, message: await saveBytes(ctx, dav, entry, request.version, bytes, type) };
+      return { path: entry.path, message: await saveBytes(ctx, dav, entry, request.version, bytes, type), ...logRef(entry) };
     }
     const folder = await creatableFolder(ctx, dav, request.path);
     const name = String(request.fileName ?? "").trim();
@@ -809,7 +822,9 @@ const transfer: FileTransfer = {
     const extension = dot > 0 ? name.slice(dot) : "";
     for (let attempt = 1; attempt <= 50; attempt += 1) {
       const path = `${folder.path}/${attempt === 1 ? name : `${stem} (${attempt})${extension}`}`;
-      if (await dav.create(path, bytes, contentType)) return { path, message: `Gespeichert in ${path} (${size(bytes.byteLength)}).` };
+      if (await dav.create(path, bytes, contentType)) {
+        return { path, message: `Gespeichert in ${path} (${size(bytes.byteLength)}).`, ...(await createdRef(dav, path)) };
+      }
     }
     throw new UserFacingError("Zu viele Dateien mit diesem Namen. Bitte einen anderen Namen wählen.");
   },

@@ -152,8 +152,8 @@ describe("M3: ✏️ und ⚡ bei GitHub, Vorlagen, Not-Aus, Sperrregeln", () => 
       level: "draft",
       action: "issues.create",
       object: "acme/website",
-      written: ["issue#10"],
-      params: { repo: "acme/website", body: "(Inhalt, 21 Zeichen)" },
+      refs: ["issue#10"],
+      params: {},
     });
     expect(JSON.stringify(entry)).not.toContain("Wilkommen");
   });

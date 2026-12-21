@@ -254,18 +254,18 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
     - Nie lockerer: Das Ziel ist gleich oder strenger eingestuft, in der Reihenfolge 🟢 → ⚪ → 🟡. ⬜ und 🔴 sind nie Ziel.
     - Ein verschobener Ordner behält seine bisherige Einstufung als eigene. Rechte direkt auf dem Ordner bleiben, geerbte kommen danach vom neuen Ort.
     - Löschen braucht ⚡ auf dem Ordner, in dem die Datei liegt, bei einem Ordner ⚡ auf ihm selbst.
-    - Im Log steht jede Änderung mit altem und neuem Pfad, Person und MCP, ohne Inhalt.
+    - Im Log steht jede Änderung mit Bereich, Kennung der Datei (beim Verschieben auch Zielordner), Person und MCP, ohne Inhalt und Dateiname (siehe 10, „Nur Kennungen“).
   - **Kennzeichnung** (bestätigt am 18.12.2026):
     - Beim Bearbeiten bekommt die neue Version in der Nextcloud ein Label, z.B. „Data Town für ‹Person› · MCP ‹Name›“ (Versionen-Seitenleiste, ab Nextcloud 26; ältere Versionen nur im Log).
     - Keine Fußzeile beim Bearbeiten. Die Fußzeile bleibt bei neu angelegten md- und txt-Dateien.
     - Umbenennen, Verschieben und Löschen zeigt die Aktivität der Nextcloud unter dem Konto von data-town, für wen, steht im Log.
-    - Verlässlich ist das Log: jede Änderung mit Person, MCP, Pfad und Art, ohne Inhalt.
+    - Verlässlich ist das Log: jede Änderung mit Person, MCP, Kennung und Art, ohne Inhalt.
   - **Dateien über kurzlebige Adressen** (bestätigt am 18.12.2026):
     - data-town wandelt keine Dateien um. Es regelt nur Zugriff und Sichtbarkeit. Die KI zieht sich eine Kopie, bearbeitet sie selbst (z.B. in ihrer Sandbox) und lädt sie wieder hoch. Das gilt für Office-Dateien wie für alle anderen.
     - Die KI holt sich die Adresse über den MCP. Download-Adresse: eine Datei, 5 Minuten, einmal einlösbar. Upload-Adresse: eine Datei oder ein Ziel-Ordner, 15 Minuten, einmal einlösbar.
     - Hochladen ersetzt eine Datei nur mit der Versionskennung vom Lesen oder legt eine neue an, nie überschreibend. Die Versionen der Nextcloud machen es rückgängig.
     - Beim Einlösen prüft data-town die Rechte erneut. Ist der MCP gesperrt oder der Not-Aus aktiv, gilt die Adresse nicht mehr.
-    - Erstellen und Einlösen stehen im Log, mit Person, MCP, Datei, Größe und Prüfsumme.
+    - Erstellen und Einlösen stehen im Log, mit Person, MCP, Kennung der Datei, Größe und Prüfsumme.
     - Umsetzung (M4c): „Datei herunterladen“ ist eine eigene 👁-Aktion. Hochladen gehört zu den vorhandenen Aktionen „Datei anlegen“ (neue Datei) und „Datei bearbeiten“ (ersetzen, also nur mit Versionen), damit gelten deren Schalter im Bereich und in der Vorlage. Höchstgröße 50 MB.
 
 **MCP-Ebene** (bestätigt am 13.12.2026):
@@ -319,7 +319,7 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
   - ✏️ legt eine neue Datei in diesem Ordner an, nie überschreibend: Bei gleichem Namen bekommt die Datei „(2)“.
   - ⚡ Überschreiben, Löschen (in den Papierkorb der Nextcloud) und Verschieben, standardmäßig gesperrt und mit zweiter Person wie bei GitHub. Kommt in einem späteren Schritt. (Geändert am 18.12.2026: Bearbeiten ist ✏️, siehe „Nextcloud bearbeiten“.)
   - Die KI-Ablage ist kein Sonderobjekt mehr, sondern ein normaler Ordner. Den Unterordner pro Person gibt es nicht mehr.
-  - In der Nextcloud erscheint das Konto von Data Town. Für wen geschrieben wurde, steht im Log (Ordner, Dateiname, Person, MCP), ohne Inhalt.
+  - In der Nextcloud erscheint das Konto von Data Town. Für wen geschrieben wurde, steht im Log (Ordner, Kennung der Datei, Person, MCP), ohne Inhalt.
   - Mail bleibt wie bisher: Entwürfe nur im Entwürfe-Ordner des Postfachs, Markieren und Verschieben in Ordnern mit ✏️.
 - **MCP grenzt auch pro Bereich ein** (bestätigt am 17.12.2026):
   - Zusätzlich zu Quellen und Aktionen hat ein MCP eine Auswahl der Bereiche, mit demselben Baum und denselben Schaltern 👁 ✏️ ⚡ wie die Person. Standard: alles, was die Person darf.
@@ -476,12 +476,20 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
 
 **Was protokolliert wird:**
 - Logins in die App und Verbindungen der MCPs
-- jeder MCP-Aufruf: wer, welcher MCP, welche Aktion, welches Objekt, Parameter, Anzahl Ergebnisse, erlaubt oder von welcher Regel blockiert
+- jeder MCP-Aufruf: wer, welcher MCP, welche Aktion, welches Objekt, Kennung in der Quelle, Anzahl Ergebnisse, erlaubt oder von welcher Regel blockiert
 - Schreibvorgänge: Ziel und Kennung des Entwurfs
 - Änderungen durch Admins: Rechte, Regeln, Einstufungen, Quellen
 - Ein- und Ausschalten der Anonymisierung einer Quelle (sobald es sie gibt, siehe unten)
 
-**Was nicht protokolliert wird:** die Inhalte der Ergebnisse.
+**Was nicht protokolliert wird:** die Inhalte der Ergebnisse, Suchbegriffe, Dateipfade, Dateinamen und Meldungen der Quelle.
+
+**Nur Kennungen** (bestätigt am 21.12.2026): Je weniger Data Town speichert, desto kleiner ist der Schaden bei einem Ausfall oder Angriff.
+- Im Log stehen der eingestufte Bereich (z.B. der Ordner, für den Rechte gelten) und die Kennung, unter der die Quelle den Eintrag führt: Datei-ID der Nextcloud, UID einer Mail, Nummer eines Issues, SHA einer Datei bei GitHub, ID einer Seite oder eines Boards.
+- Über die Kennung lässt sich in der Quelle nachsehen, worum es ging, solange es den Eintrag dort noch gibt und man dort Zugriff hat.
+- Von den Parametern bleiben nur Zahlen, Ja/Nein und feste Auswahlwerte. Freier Text fällt immer weg.
+- Bei Listen und Suchen stehen nur Bereich bzw. Zahl der durchsuchten Bereiche und Anzahl der Ergebnisse im Log.
+- Fragt die KI nach etwas Unbekanntem, steht nur „Objekt unbekannt“ im Log, nicht der gefragte Name.
+- Ältere Einträge lassen sich nicht ändern, sie verschwinden mit der Löschfrist.
 
 **Wie protokolliert wird:**
 - Das Log ist **nur erweiterbar**, Einträge lassen sich nachträglich nicht ändern.
@@ -529,7 +537,7 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
 - **Inhalt:** alles, was die Person betrifft:
   - eigene Anmeldungen, auch fehlgeschlagene, und Sperren nach Fehlversuchen,
   - Verbindungen und Trennungen ihrer MCPs mit Namen des Clients,
-  - jeder MCP-Aufruf vollständig: Werkzeug, Objekt, Parameter, Anzahl Ergebnisse, erlaubt oder blockiert mit Grund, gekürzt,
+  - jeder MCP-Aufruf: Werkzeug, Objekt, Kennung, Anzahl Ergebnisse, erlaubt oder blockiert mit Grund, gekürzt,
   - Admin-Änderungen, die sie betreffen: Rechte, Rolle, MCP angelegt, freigegeben, gesperrt, wieder eingeschaltet, Vorlage, Kontozuordnung, Konto zurückgesetzt,
   - Alarme und automatische Sperren zu ihren MCPs, Not-Aus für sie persönlich und global.
 - **Wer gehandelt hat:** Bei Admin-Änderungen steht der Name des Admins, es ist eine dienstliche Handlung.
@@ -698,7 +706,7 @@ Leitlinie: so wenige Bausteine wie möglich, denn jeder Baustein muss in jeder K
 5. Schreiblimit prüfen, Menge (`limit`) begrenzen.
 6. Connector mit dem Zugang aus dem Tresor ausführen.
 7. 🔴-Objekte und nicht freigegebene Objekte aus dem Ergebnis entfernen, auf die erlaubte Menge kürzen.
-8. Log-Eintrag schreiben.
+8. Log-Eintrag schreiben (nur Kennungen, siehe 10).
 9. Antwort an den KI-Client.
 
 Die Alarmregeln wertet der Worker danach asynchron aus.

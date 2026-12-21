@@ -51,7 +51,7 @@ export function entryToCsvFields(entry: AuditEntry, timezone: string): string[] 
     actionLabel(entry.action),
     object,
     outcomeText(entry),
-    // MCP-Aufrufe vollständig: mit Parametern und Anzahl der Ergebnisse (nie Inhalte).
+    // MCP-Aufrufe: mit Kennungen, Zahlen aus den Parametern und Anzahl der Ergebnisse (nie Inhalte oder Suchbegriffe).
     [
       describeAudit(entry),
       d.params && typeof d.params === "object" && Object.keys(d.params).length ? `Parameter ${JSON.stringify(d.params)}` : "",

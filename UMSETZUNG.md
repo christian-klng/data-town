@@ -545,6 +545,18 @@ Gmail braucht nichts Neues: Mail-Quelle mit `imap.gmail.com`, Zugang C und Googl
 
 **Testbar, wenn:** ein MCP über Data Town eine freigegebene Notion-Seite liest, eine gesperrte Unterseite weder in der Suche noch beim Lesen erscheint und ein widerrufener Zugang die Quelle auf 🔴 „Neu verbinden“ setzt.
 
+### M11 – Protokoll nur mit Kennungen (S)
+
+Grundlage: KONZEPT.md, Abschnitt 10, „Nur Kennungen“ (bestätigt am 21.12.2026).
+
+**Stand 21.12.2026: umgesetzt und lokal getestet, noch nicht veröffentlicht.**
+
+- Connectoren melden pro Ergebnis eine Kennung (`logRef`), das Log speichert sie als `refs`. Parameter nur noch als Zahl, Ja/Nein oder feste Auswahl, keine Pfade, Suchbegriffe, Dateinamen und Meldungen der Quelle.
+- Gilt auch für „Datei übertragen“, die Anzeige im Protokoll und beide Exporte. Alarme und Schreiblimit zählen unverändert.
+- Keine Migration: Ältere Einträge bleiben bis zur Löschfrist, wie sie sind.
+
+**Testbar, wenn:** nach Suchen, Lesen, Verschieben und Übertragen von Dateien weder Suchbegriff noch Dateiname im Protokoll stehen, aber die Kennung der Datei.
+
 ## Parallel: Pilotkunde und Betriebsrat
 
 Eine Betriebsvereinbarung dauert erfahrungsgemäß Wochen bis Monate. Deshalb:

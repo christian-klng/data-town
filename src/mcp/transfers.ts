@@ -18,7 +18,7 @@ import { pipelineContext, resolveObject } from "./server.js";
  * Dateien über kurzlebige Adressen (KONZEPT.md, Abschnitt 8, „Dateien über kurzlebige Adressen“): Ein Werkzeug stellt
  * die Adresse aus, die KI lädt damit herunter oder hoch. Jede Adresse gilt kurz und nur einmal. Beim Einlösen prüft
  * data-town Verbindung, MCP, Person, Not-Aus, Arbeitszeit und die Aktion auf dem Pfad erneut. Erstellen steht als
- * Werkzeug-Aufruf im Log, Einlösen als eigener Eintrag mit Größe und Prüfsumme, nie mit Inhalt.
+ * Werkzeug-Aufruf im Log, Einlösen als eigener Eintrag mit Ordner, Kennung der Datei, Größe und Prüfsumme, nie mit Inhalt oder Dateiname.
  */
 
 export const TRANSFER_MINUTES = { download: 5, upload: 15 } as const;
@@ -91,7 +91,6 @@ export async function redeemTransfer(
     client: grant?.clientName ?? null,
     direction: row.kind,
     action: row.action_id,
-    path: row.file_name ? `${row.path}/${row.file_name}` : row.path,
   };
   const log = async (outcome: "allowed" | "blocked" | "error", extra: Record<string, unknown>) => {
     await appendAudit(deps.sql, {
@@ -123,7 +122,7 @@ export async function redeemTransfer(
   const action = connector.actions.find((candidate) => candidate.id === row.action_id);
   const object = await resolveObject(deps, rights, source.kind, "path", row.path);
   const cell = action && object && object.sourceId === source.id ? actionCellFor(rights, object.id, action) : null;
-  if (object && object.sourceId === source.id) Object.assign(details, { objectId: object.id, classification: object.classification });
+  if (object && object.sourceId === source.id) Object.assign(details, { object: object.name, objectId: object.id, classification: object.classification });
   if (!connector.transfer || !cell?.allowed) {
     await log("blocked", { reason: cell?.blockedBy === "not_aus" ? "emergency_stop" : "not_allowed", blockedBy: cell?.blockedBy ?? null });
     throw new TransferError(403, cell?.blockedBy === "not_aus" ? STOP_MESSAGE : "Dafür fehlt inzwischen das Recht.");
@@ -139,21 +138,20 @@ export async function redeemTransfer(
   try {
     if (row.kind === "download") {
       const file = await connector.transfer.download(ctx, request, MAX_TRANSFER_BYTES);
-      await log("allowed", { path: file.path, bytes: file.bytes.byteLength, sha256: sha256(file.bytes) });
-      return { kind: "download", ...file };
+      await log("allowed", { ...(file.logRef ? { refs: [file.logRef] } : {}), bytes: file.bytes.byteLength, sha256: sha256(file.bytes) });
+      return { kind: "download", bytes: file.bytes, contentType: file.contentType, name: file.name };
     }
     const bytes = body?.bytes ?? new Uint8Array();
     if (bytes.byteLength === 0) throw new UserFacingError("Die hochgeladene Datei ist leer.");
     const saved = await connector.transfer.upload(ctx, request, bytes, body?.contentType ?? "application/octet-stream");
-    await log("allowed", { path: saved.path, bytes: bytes.byteLength, sha256: sha256(bytes) });
-    return { kind: "upload", ...saved };
+    await log("allowed", { ...(saved.logRef ? { refs: [saved.logRef] } : {}), bytes: bytes.byteLength, sha256: sha256(bytes) });
+    return { kind: "upload", path: saved.path, message: saved.message };
   } catch (error) {
     const userFacing = error instanceof UserFacingError;
     if (error instanceof AccessError) await reportAccessError(deps.sql, source.id, error.message);
     if (!userFacing) deps.logger.error({ err: error }, "Übertragung fehlgeschlagen");
     await log("error", {
       reason: userFacing ? "source_message" : error instanceof AccessError ? "access_error" : "source_error",
-      message: errorMessage(error).slice(0, 300),
       ...(body ? { bytes: body.bytes.byteLength } : {}),
     });
     throw new TransferError(

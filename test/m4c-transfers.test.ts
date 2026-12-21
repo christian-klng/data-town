@@ -121,7 +121,8 @@ describe("M4c: Dateien über kurzlebige Adressen", () => {
 
     const entry = await lastTransfer();
     expect(entry.actor_label).toContain("Ben");
-    expect(entry.details).toMatchObject({ outcome: "allowed", direction: "download", path: "Projekte/Angebot.docx", bytes: DOCX.length, mcp: "Claude Sandbox" });
+    expect(entry.details).toMatchObject({ outcome: "allowed", direction: "download", object: "Projekte", refs: [`fileid:${cloud.state.files.get("Projekte/Angebot.docx")!.fileId}`], bytes: DOCX.length, mcp: "Claude Sandbox" });
+    expect(JSON.stringify(entry.details)).not.toContain("Angebot");
     expect(entry.details.sha256).toMatch(/^[0-9a-f]{64}$/);
     // Die Adresse selbst steht nirgends im Log.
     const token = url.split("/").pop()!;
@@ -191,5 +192,9 @@ describe("M4c: Dateien über kurzlebige Adressen", () => {
     await sql`update file_transfers set expires_at = now() - interval '1 second' where used_at is null`;
     expect((await fetch(urlOf(link))).status).toBe(404);
     expect((await verifyAuditChain(sql)).ok).toBe(true);
+    // Im ganzen Log steht kein Dateiname, auch nicht nach Uploads und Fehlern.
+    const [named] = await sql<{ count: number }[]>`
+      select count(*)::int as count from audit_log where category = 'mcp' and details::text ~ '\\.(docx|pptx|txt)'`;
+    expect(named!.count).toBe(0);
   });
 });

@@ -215,7 +215,7 @@ export function describeAudit(entry: AuditTextEntry): string {
       return `${String(d.source ?? "")}: ${who}${String(d.login ?? "")}${from}${how}`;
     }
     case "mcp.tool_call": {
-      const target = typeof d.object === "string" ? ` · ${d.object}` : "";
+      const target = `${typeof d.object === "string" ? ` · ${d.object}` : ""}${refsText(d.refs)}${typeof d.destination === "string" ? ` → ${d.destination}` : ""}`;
       const reason = REASONS_MCP[String(d.reason)] ?? String(d.reason ?? "");
       const outcome = d.outcome === "allowed" ? "erlaubt" : d.outcome === "blocked" ? `abgelehnt: ${reason}` : `Fehler: ${reason}`;
       return `${String(d.mcp ?? "")} · ${String(d.client ?? "")}: ${String(d.tool ?? "")}${target} (${outcome})`;
@@ -225,7 +225,8 @@ export function describeAudit(entry: AuditTextEntry): string {
       const outcome = d.outcome === "allowed" ? "erlaubt" : d.outcome === "blocked" ? `abgelehnt: ${reason}` : `Fehler: ${reason}`;
       const what = d.direction === "upload" ? "hochgeladen" : "heruntergeladen";
       const bytes = typeof d.bytes === "number" ? `, ${Math.ceil(d.bytes / 1024)} KB` : "";
-      return `${String(d.mcp ?? "")} · ${String(d.client ?? "")}: ${String(d.path ?? "")} ${what}${bytes} (${outcome})`;
+      // Ältere Einträge nennen noch den Pfad, neue nur Ordner und Kennung der Datei.
+      return `${String(d.mcp ?? "")} · ${String(d.client ?? "")}: ${String(d.path ?? d.object ?? "Datei")}${refsText(d.refs)} ${what}${bytes} (${outcome})`;
     }
     case "source.access_changed":
     case "source.access_requested":
@@ -300,6 +301,11 @@ export function describeAudit(entry: AuditTextEntry): string {
   if (typeof d.source === "string") return d.source;
   if (typeof d.user === "string") return d.user;
   return Object.keys(d).length ? JSON.stringify(d) : "";
+}
+
+/** Kennungen in der Quelle, z.B. „ [fileid:4711]“. */
+function refsText(refs: unknown): string {
+  return Array.isArray(refs) && refs.length ? ` [${refs.join(", ")}]` : "";
 }
 
 /** Kurzer Text für den Vorgang, unbekannte Kennungen roh. */

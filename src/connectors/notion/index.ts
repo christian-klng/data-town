@@ -294,6 +294,7 @@ async function databaseRows(ctx: ConnectorContext, object: SourceObject, limit: 
     : "Keine Einträge.";
   return {
     id: `database:${meta.id}`,
+    logRef: `database:${meta.id}`,
     title: object.name,
     url: meta.url ?? undefined,
     objectExternalId: object.externalId,
@@ -379,6 +380,7 @@ const tools: ToolDefinition[] = [
       return [
         {
           id: `page:${meta.id}`,
+          logRef: `page:${meta.id}`,
           title: object.name,
           url: page.url,
           updatedAt: page.last_edited_time,
@@ -414,6 +416,7 @@ const tools: ToolDefinition[] = [
       return [
         {
           id: `entry:${page.id}`,
+          logRef: `entry:${page.id}`,
           title: pageTitle(page) || "Ohne Titel",
           url: page.url,
           updatedAt: page.last_edited_time,
