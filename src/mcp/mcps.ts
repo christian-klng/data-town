@@ -55,6 +55,8 @@ export interface McpRules {
   maxRecords: number | null;
   maxWritesPerHour: number | null;
   workingHours: WorkingHours | null;
+  /** Nur aus diesen Adressen oder Netzen erreichbar, leer = von überall. Eine globale Einstellung gibt es nicht. */
+  allowedNetworks: string[];
 }
 
 export interface Mcp extends McpScope, McpRules {
@@ -100,6 +102,7 @@ interface McpRow {
   max_records: number | null;
   max_writes_per_hour: number | null;
   working_hours: WorkingHours | null;
+  allowed_networks: string[];
   approved_at: Date | null;
   approved_by_label: string | null;
   approved_without_second_person: boolean;
@@ -130,6 +133,7 @@ function toMcp(row: McpRow): Mcp {
     maxRecords: row.max_records,
     maxWritesPerHour: row.max_writes_per_hour,
     workingHours: row.working_hours,
+    allowedNetworks: row.allowed_networks,
     approvedAt: row.approved_at?.toISOString() ?? null,
     approvedByLabel: row.approved_by_label,
     approvedWithoutSecondPerson: row.approved_without_second_person,
@@ -148,7 +152,7 @@ const MCP_SELECT = (sql: AnySql) => sql`
     m.custom_actions, m.source_ids::text[] as source_ids, m.object_levels, m.status, m.created_at, m.created_by, m.pending_change,
     m.pending_change_by, (select coalesce(p.display_name, p.email) from users p where p.id = m.pending_change_by)
       as pending_change_by_label,
-    m.max_records, m.max_writes_per_hour, m.working_hours, m.approved_at, coalesce(a.display_name, a.email) as approved_by_label,
+    m.max_records, m.max_writes_per_hour, m.working_hours, m.allowed_networks, m.approved_at, coalesce(a.display_name, a.email) as approved_by_label,
     m.approved_without_second_person, m.alarm_overrides, m.auto_disabled_rule, m.auto_disabled_at,
     (select count(*)::int from oauth_grants g where g.mcp_id = m.id and g.revoked_at is null) as connections,
     (select max(g.last_used_at) from oauth_grants g where g.mcp_id = m.id) as last_used_at
@@ -270,6 +274,7 @@ export async function setAlarmOverrides(tx: AnySql, id: string, overrides: Alarm
 export async function setMcpRules(tx: AnySql, id: string, rules: McpRules): Promise<void> {
   await tx`
     update mcps set max_records = ${rules.maxRecords}, max_writes_per_hour = ${rules.maxWritesPerHour},
-      working_hours = ${rules.workingHours ? tx.json(rules.workingHours as unknown as import("postgres").JSONValue) : null}
+      working_hours = ${rules.workingHours ? tx.json(rules.workingHours as unknown as import("postgres").JSONValue) : null},
+      allowed_networks = ${rules.allowedNetworks}::text[]
     where id = ${id}`;
 }

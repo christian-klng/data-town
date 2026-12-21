@@ -61,6 +61,7 @@ export const ACTION_LABELS: Record<string, string> = {
   "mcp.token_reuse": "Token doppelt benutzt, Verbindung gesperrt",
   "mcp.tool_call": "Werkzeug-Aufruf",
   "mcp.file_transfer": "Datei übertragen",
+  "mcp.network_blocked": "Aufruf aus fremdem Netz abgelehnt",
   "account.linked": "Postfach zugeordnet",
   "account.removed": "Zuordnung entfernt",
   "account.shared_added": "Gemeinsames Postfach angelegt",
@@ -136,6 +137,7 @@ const REASONS_MCP: Record<string, string> = {
   emergency_stop: "Not-Aus",
   outside_working_hours: "außerhalb der Arbeitszeit",
   write_limit: "Schreiblimit erreicht",
+  network_not_allowed: "nicht aus einem freigegebenen Netz",
   connection_inactive: "Verbindung oder MCP nicht mehr aktiv",
   not_allowed: "Recht fehlt inzwischen",
 };
@@ -247,6 +249,7 @@ export function describeAudit(entry: AuditTextEntry): string {
     }
     case "mcp.connected":
     case "mcp.disconnected":
+    case "mcp.network_blocked":
       return `${String(d.mcp ?? "")}${d.client ? ` · ${String(d.client)}` : ""}`;
     case "alarm.triggered":
       return `${String(d.ruleLabel ?? "")} · ${String(d.subject ?? "")}: ${String(d.measured ?? "")} → ${alarmActions(d.actions)}`;

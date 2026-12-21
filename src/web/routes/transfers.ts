@@ -28,7 +28,7 @@ export function registerTransferRoutes(app: FastifyInstance, deps: AppDeps): voi
   app.get<{ Params: { token: string } }>(route, async (request, reply) => {
     if (!TOKEN.test(request.params.token)) return reply.code(404).send({ error: "not_found" });
     try {
-      const result = await redeemTransfer(deps, request.params.token, "download");
+      const result = await redeemTransfer(deps, request.params.token, "download", request.ip);
       if (result.kind !== "download") throw new Error("unerwartet");
       return reply
         .header("content-type", result.contentType)
@@ -49,7 +49,7 @@ export function registerTransferRoutes(app: FastifyInstance, deps: AppDeps): voi
       if (!TOKEN.test(request.params.token)) return reply.code(404).send({ error: "not_found" });
       const contentType = (request.headers["content-type"] ?? "application/octet-stream").split(";")[0]!.trim() || "application/octet-stream";
       try {
-        const result = await redeemTransfer(deps, request.params.token, "upload", {
+        const result = await redeemTransfer(deps, request.params.token, "upload", request.ip, {
           bytes: new Uint8Array(request.body ?? Buffer.alloc(0)),
           contentType,
         });

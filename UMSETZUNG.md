@@ -552,6 +552,18 @@ Grundlage: KONZEPT.md, Abschnitt 10, „Nur Kennungen“ (bestätigt am 21.12.20
 
 **Testbar, wenn:** nach Suchen, Lesen, Verschieben und Übertragen von Dateien weder Suchbegriff noch Dateiname im Protokoll stehen, aber die Kennung der Datei.
 
+### M12 – MCP nur aus bestimmten Netzen (S)
+
+Grundlage: KONZEPT.md, Abschnitt 9, „Nur aus bestimmten Netzen“ (bestätigt am 21.12.2026).
+
+**Stand 21.12.2026: umgesetzt und lokal getestet, noch nicht veröffentlicht.**
+
+- Migration 0015: `mcps.allowed_networks`. Prüfung in `src/safety/networks.ts`, am MCP-Endpunkt und beim Einlösen von Datei-Adressen.
+- Feld „Nur aus diesen Netzen erreichbar“ unter „Zugriff ändern“ des MCP, sichtbar auch in „Rechte ansehen“ und im Prüfbericht.
+- `X-Forwarded-*` gilt nur noch vom direkten Gegenüber (vorher von jeder Stelle), eine vom Client gefälschte Adresse zählt nicht.
+
+**Testbar, wenn:** ein MCP mit eingetragenem Firmennetz aus dem Büro antwortet und aus einem anderen Netz mit Grund ablehnt.
+
 ## Parallel: Pilotkunde und Betriebsrat
 
 Eine Betriebsvereinbarung dauert erfahrungsgemäß Wochen bis Monate. Deshalb:

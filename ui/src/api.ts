@@ -339,6 +339,8 @@ export interface Mcp {
   maxRecords: number | null;
   maxWritesPerHour: number | null;
   workingHours: WorkingHours | null;
+  /** Nur aus diesen Adressen oder Netzen erreichbar, leer = von überall. */
+  allowedNetworks: string[];
   status: McpStatus;
   createdAt: string;
   approvedAt: string | null;
@@ -379,7 +381,8 @@ export interface Grant {
 }
 
 export interface City {
-  viewer: { id: string; role: Role };
+  /** address: eigene Adresse, wie Data Town sie sieht (Hilfe beim Eintragen von Netzen). */
+  viewer: { id: string; role: Role; address: string };
   canEdit: boolean;
   sources: CitySource[];
   residents: Resident[];
@@ -436,7 +439,7 @@ export interface EffectiveRights {
   hiddenPersonalFolders: number;
   objects: { objectId: string; object: string; source: string; classification: Classification; read: EffectiveCell; draft: EffectiveCell; execute: EffectiveCell }[];
   tools: { name: string; title: string; level: ActionLevel; levelLabel: string; action: string; source: string }[];
-  rules: { maxRecords: number; maxWritesPerHour: number; workingHours: string[]; timezone: string };
+  rules: { maxRecords: number; maxWritesPerHour: number; workingHours: string[]; timezone: string; allowedNetworks: string[] };
   alarms: { rule: AlarmRuleId; label: string; enabled: boolean; override: string | null }[];
 }
 

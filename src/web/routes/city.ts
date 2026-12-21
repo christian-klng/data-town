@@ -10,6 +10,7 @@ import { countOpenTasks } from "../../alarms/tasks.js";
 import { areaCapabilities, loadAreaLimits } from "../../mcp/limits.js";
 import { actionKey } from "../../mcp/permissions.js";
 import { activeStops } from "../../safety/emergency.js";
+import { plainAddress } from "../../safety/networks.js";
 import { listConnections } from "../../oauth/oauth.js";
 import { listObjects, listSources, type Source } from "../../sources/sources.js";
 import { baseUrl, currentSession, type AppDeps } from "../context.js";
@@ -220,7 +221,7 @@ export function registerCityRoutes(app: FastifyInstance, deps: AppDeps): void {
     });
 
     return reply.send({
-      viewer: { id: viewer.id, role: viewer.role },
+      viewer: { id: viewer.id, role: viewer.role, address: plainAddress(request.ip) },
       canEdit: viewer.role === "admin",
       sources: sourceViews,
       residents,

@@ -7,6 +7,7 @@ import { randomToken, sha256Hex } from "../crypto/tokens.js";
 import type { AnySql } from "../auth/users.js";
 import { usableGrant } from "../oauth/oauth.js";
 import { activeStops, STOP_MESSAGE } from "../safety/emergency.js";
+import { networkAllowed, networkMessage } from "../safety/networks.js";
 import { checkWorkingHours, effectiveRules, getRuleSettings } from "../safety/rules.js";
 import { reportAccessError } from "../access/credentials.js";
 import { errorMessage, sourceInfo, type SourceDeps } from "../sources/sources.js";
@@ -17,7 +18,7 @@ import { pipelineContext, resolveObject } from "./server.js";
 /**
  * Dateien über kurzlebige Adressen (KONZEPT.md, Abschnitt 8, „Dateien über kurzlebige Adressen“): Ein Werkzeug stellt
  * die Adresse aus, die KI lädt damit herunter oder hoch. Jede Adresse gilt kurz und nur einmal. Beim Einlösen prüft
- * data-town Verbindung, MCP, Person, Not-Aus, Arbeitszeit und die Aktion auf dem Pfad erneut. Erstellen steht als
+ * data-town Verbindung, MCP, Person, Netz, Not-Aus, Arbeitszeit und die Aktion auf dem Pfad erneut. Erstellen steht als
  * Werkzeug-Aufruf im Log, Einlösen als eigener Eintrag mit Ordner, Kennung der Datei, Größe und Prüfsumme, nie mit Inhalt oder Dateiname.
  */
 
@@ -75,6 +76,7 @@ export async function redeemTransfer(
   deps: SourceDeps,
   token: string,
   kind: "download" | "upload",
+  clientAddress: string,
   body?: { bytes: Uint8Array; contentType: string },
 ): Promise<TransferResult> {
   const [row] = await deps.sql<TransferRow[]>`
@@ -111,6 +113,10 @@ export async function redeemTransfer(
   if (!grant || !mcp || !user || !source) {
     await log("blocked", { reason: "connection_inactive" });
     throw new TransferError(403, "Die Verbindung, der MCP oder die Person ist nicht mehr aktiv.");
+  }
+  if (!networkAllowed(mcp.allowedNetworks, clientAddress)) {
+    await log("blocked", { reason: "network_not_allowed" });
+    throw new TransferError(403, networkMessage(clientAddress));
   }
   const [stops, settings] = await Promise.all([activeStops(deps.sql), getRuleSettings(deps.sql)]);
   const rights = await effectiveRights(deps.sql, { userId: user.id, scope: mcp, stops });

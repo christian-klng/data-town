@@ -120,6 +120,7 @@ export async function buildReport(sql: AnySql, version: string): Promise<Report>
     if (mcp.maxRecords !== null) parts.push(`höchstens ${mcp.maxRecords} Datensätze pro Abfrage`);
     if (mcp.maxWritesPerHour !== null) parts.push(`höchstens ${mcp.maxWritesPerHour} Schreibvorgänge pro Stunde`);
     if (mcp.workingHours) parts.push(`Arbeitszeit ${describeHours(mcp.workingHours)}`);
+    if (mcp.allowedNetworks.length) parts.push(`nur aus ${mcp.allowedNetworks.join(", ")}`);
     for (const [rule, override] of Object.entries(mcp.alarmOverrides)) {
       if (override) parts.push(`${ALARM_RULE_LABELS[rule as AlarmRuleId]}: ${describeOverride(rule as AlarmRuleId, override)}`);
     }

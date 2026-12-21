@@ -1,4 +1,4 @@
-import { Button, Checkbox, Chip, Group, NumberInput, Radio, Select, Stack, Text, TextInput, Tooltip } from "@mantine/core";
+import { Button, Checkbox, Chip, Group, NumberInput, Radio, Select, Stack, TagsInput, Text, TextInput, Tooltip } from "@mantine/core";
 import { IconArrowBackUp } from "@tabler/icons-react";
 import { useMemo, useState } from "react";
 import {
@@ -13,7 +13,7 @@ import {
   type McpTemplate,
   type WorkingHours,
 } from "../api";
-import { LEVEL_RANK, LevelIcon, nextLevel, RightToggle, ToggleHeads, type ToggleState } from "./parts";
+import { InfoLabel, LEVEL_RANK, LevelIcon, nextLevel, RightToggle, ToggleHeads, type ToggleState } from "./parts";
 import { treeRows } from "./tree";
 
 /**
@@ -26,6 +26,7 @@ export interface McpRulesInput {
   maxRecords: number | null;
   maxWritesPerHour: number | null;
   workingHours: WorkingHours | null;
+  allowedNetworks: string[];
 }
 
 export interface McpEditorValue {
@@ -51,7 +52,7 @@ export function McpEditor({
   onCancel,
 }: {
   initial: McpEditorValue;
-  city: Pick<City, "templates" | "catalog" | "sources" | "grants">;
+  city: Pick<City, "viewer" | "templates" | "catalog" | "sources" | "grants">;
   /** Person, der der MCP gehört: Bereiche zeigen nur ihre Rechte. */
   personId: string;
   withName: boolean;
@@ -70,6 +71,7 @@ export function McpEditor({
   const [maxRecords, setMaxRecords] = useState<number | null>(initial.rules.maxRecords);
   const [maxWrites, setMaxWrites] = useState<number | null>(initial.rules.maxWritesPerHour);
   const [hours, setHours] = useState<WorkingHours | null>(initial.rules.workingHours);
+  const [networks, setNetworks] = useState<string[]>(initial.rules.allowedNetworks);
   const [alarms, setAlarms] = useState<AlarmOverrides>(initial.alarms);
 
   const toggleAction = (key: string, on: boolean) => setActions((current) => (on ? [...current, key] : current.filter((entry) => entry !== key)));
@@ -81,7 +83,7 @@ export function McpEditor({
         onSubmit({
           name,
           scope: { template, customActions: template === "custom" ? actions : [], sourceIds, objectLevels: limitAreas ? objectLevels : {} },
-          rules: { maxRecords, maxWritesPerHour: maxWrites, workingHours: hours },
+          rules: { maxRecords, maxWritesPerHour: maxWrites, workingHours: hours, allowedNetworks: networks },
           alarms,
         });
       }}
@@ -89,8 +91,7 @@ export function McpEditor({
       <Stack gap="sm">
         {withName && <TextInput label="Name" placeholder="z.B. Claude Desktop" value={name} onChange={(event) => setName(event.currentTarget.value)} required autoFocus />}
         <Select
-          label="Vorlage"
-          description="Welche Aktionen der MCP nutzt. Er darf nie mehr als die Person."
+          label={<InfoLabel info="Welche Aktionen der MCP nutzt. Er darf nie mehr als die Person.">Vorlage</InfoLabel>}
           data={(Object.entries(city.templates) as [McpTemplate, string][]).map(([value, label]) => ({ value, label }))}
           value={template}
           onChange={(value) => value && setTemplate(value as McpTemplate)}
@@ -165,10 +166,7 @@ export function McpEditor({
         {withRules && (
           <>
             <Text size="sm" fw={500} mt={4}>
-              Sperrregeln für diesen MCP
-            </Text>
-            <Text size="xs" c="dimmed" mt={-8}>
-              Leer lassen für die globalen Werte. Pro MCP nur strenger als global.
+              <InfoLabel info="Leer lassen für die globalen Werte. Pro MCP nur strenger als global.">Sperrregeln für diesen MCP</InfoLabel>
             </Text>
             <Group grow>
               <NumberInput
@@ -194,11 +192,25 @@ export function McpEditor({
               onChange={(event) => setHours(event.currentTarget.checked ? { days: [1, 2, 3, 4, 5], start: "07:00", end: "19:00" } : null)}
             />
             {hours && <HoursInput value={hours} onChange={setHours} />}
+            <TagsInput
+              label={
+                <InfoLabel
+                  info={`Feste Adressen oder Netze, z.B. 203.0.113.7 oder 203.0.113.0/24. Leer = von überall. Läuft das KI-Werkzeug in der Cloud, zählt die Adresse des Anbieters. Ihre Adresse gerade: ${city.viewer.address}`}
+                >
+                  Nur aus diesen Netzen erreichbar
+                </InfoLabel>
+              }
+              placeholder={networks.length ? undefined : "von überall"}
+              splitChars={[",", ";", " "]}
+              maxTags={50}
+              value={networks}
+              // Auch eine eingefügte Liste trennen, die erst beim Verlassen des Feldes ankommt.
+              onChange={(values) => setNetworks([...new Set(values.flatMap((value) => value.split(/[\s,;]+/)).filter(Boolean))])}
+            />
             <Text size="sm" fw={500} mt={4}>
-              Alarme für diesen MCP
-            </Text>
-            <Text size="xs" c="dimmed" mt={-8}>
-              Abweichungen von den Alarmregeln, z.B. für einen MCP, der regelmäßig viel exportiert. Dürfen auch lockerer sein.
+              <InfoLabel info="Abweichungen von den Alarmregeln, z.B. für einen MCP, der regelmäßig viel exportiert. Dürfen auch lockerer sein.">
+                Alarme für diesen MCP
+              </InfoLabel>
             </Text>
             <AlarmOverrideInput
               label="Ungewöhnlich viele Abfragen"
@@ -275,7 +287,7 @@ function McpAreas({
   if (sources.length === 0) {
     return (
       <Text size="xs" c="dimmed">
-        Die Person hat in diesen Quellen noch keine Rechte. Ein MCP darf nie mehr als die Person.
+        Die Person hat in diesen Quellen noch keine Rechte.
       </Text>
     );
   }

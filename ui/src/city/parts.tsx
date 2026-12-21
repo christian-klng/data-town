@@ -1,5 +1,5 @@
 import { Menu, Tooltip } from "@mantine/core";
-import { IconArrowBackUp, IconBolt, IconCheck, IconEye, IconPencil } from "@tabler/icons-react";
+import { IconArrowBackUp, IconBolt, IconCheck, IconEye, IconInfoCircle, IconPencil } from "@tabler/icons-react";
 import { CLASSIFICATION_HINTS, CLASSIFICATION_LABELS, CLASSIFICATIONS, type ActionLevel, type Classification, type CityObject } from "../api";
 
 /** Kleine Bausteine der Stadt-Oberfläche: Einstufungspunkte, Rechte-Schalter, Anteilsbalken. */
@@ -143,6 +143,20 @@ export function RightToggle({
         {state === "on" ? <IconCheck size={14} stroke={2.4} /> : <LevelIcon level={level} />}
       </button>
     </Tooltip>
+  );
+}
+
+/** Beschriftung mit Info-Symbol: Die Erklärung steht im Tooltip (Überfahren, Tastatur, Antippen) statt unter dem Feld. */
+export function InfoLabel({ children, info }: { children: React.ReactNode; info: string }) {
+  return (
+    <span className="dt-info-label">
+      {children}
+      <Tooltip label={info} withArrow multiline w={280} events={{ hover: true, focus: true, touch: true }}>
+        <button type="button" className="dt-info" aria-label="Erklärung">
+          <IconInfoCircle size={14} />
+        </button>
+      </Tooltip>
+    </span>
   );
 }
 

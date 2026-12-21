@@ -32,6 +32,7 @@ import {
   templateHasExecute,
   type ScopeContext,
 } from "../../mcp/permissions.js";
+import { MAX_NETWORKS, normalizeNetwork } from "../../safety/networks.js";
 import { describeHours, effectiveRules, getRuleSettings } from "../../safety/rules.js";
 import { describeOverride, getAlarmRules, MCP_RULES, ruleForMcp, type AlarmOverrides } from "../../alarms/rules.js";
 import { listConnections, revokeGrant } from "../../oauth/oauth.js";
@@ -106,10 +107,24 @@ export const workingHoursSchema = z
   })
   .refine((value) => value.start < value.end, "Das Ende muss nach dem Beginn liegen.");
 
+const networksSchema = z
+  .array(
+    z.string().transform((value, context) => {
+      const network = normalizeNetwork(value);
+      if (network) return network;
+      context.addIssue({ code: "custom", message: `„${value.slice(0, 60)}“ ist keine gültige Adresse und kein gültiges Netz, z.B. 203.0.113.7 oder 203.0.113.0/24.` });
+      return z.NEVER;
+    }),
+  )
+  .max(MAX_NETWORKS, `Höchstens ${MAX_NETWORKS} Netze pro MCP.`)
+  .transform((networks) => [...new Set(networks)]);
+
 const rulesSchema = z.object({
   maxRecords: z.number().int().min(1).max(1000).nullable(),
   maxWritesPerHour: z.number().int().min(0).max(10000).nullable(),
   workingHours: workingHoursSchema.nullable(),
+  /** Fehlt die Angabe, bleibt die bisherige: Eine alte Oberfläche im Browser hebt so keine Beschränkung auf. */
+  allowedNetworks: networksSchema.optional(),
 });
 
 const createSchema = z.object({
@@ -409,7 +424,7 @@ export function registerMcpAdminRoutes(app: FastifyInstance, deps: AppDeps): voi
       }
       if (parsed.data.rules) {
         const settings = await getRuleSettings(tx);
-        const rules: McpRules = parsed.data.rules;
+        const rules: McpRules = { ...parsed.data.rules, allowedNetworks: parsed.data.rules.allowedNetworks ?? mcp.allowedNetworks };
         // Pro MCP nur strenger als global.
         if (rules.maxRecords !== null && rules.maxRecords > settings.maxRecords) {
           throw new HttpError(400, `Pro MCP nur strenger als global: höchstens ${settings.maxRecords} Datensätze.`);
@@ -427,7 +442,12 @@ export function registerMcpAdminRoutes(app: FastifyInstance, deps: AppDeps): voi
           details: {
             mcp: mcp.name,
             user: mcp.userLabel,
-            from: { maxRecords: mcp.maxRecords, maxWritesPerHour: mcp.maxWritesPerHour, workingHours: mcp.workingHours },
+            from: {
+              maxRecords: mcp.maxRecords,
+              maxWritesPerHour: mcp.maxWritesPerHour,
+              workingHours: mcp.workingHours,
+              allowedNetworks: mcp.allowedNetworks,
+            },
             to: rules,
           },
         });
@@ -566,6 +586,7 @@ export function registerMcpAdminRoutes(app: FastifyInstance, deps: AppDeps): voi
         maxWritesPerHour: rules.maxWritesPerHour,
         workingHours: rules.windows.map((window) => `${describeHours(window.hours)} (${window.label})`),
         timezone: rules.timezone,
+        allowedNetworks: mcp.allowedNetworks,
       },
       // Alarmregeln für diesen MCP, mit Abweichung (KONZEPT.md, Abschnitt 9).
       alarms: alarmRules
