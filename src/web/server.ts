@@ -33,8 +33,9 @@ export const defaultUiDir = fileURLToPath(new URL("../../dist/ui", import.meta.u
 const CLIENT_API_PREFIXES = ["/mcp/", "/.well-known/", "/oauth/register", "/oauth/token", "/oauth/revoke", "/dateien/"];
 
 export function buildServer(deps: AppDeps, options: { uiDir?: string } = {}) {
-  // Hinter Coolify (Traefik) kommen Protokoll und Host über X-Forwarded-*.
-  const app = Fastify({ loggerInstance: deps.logger as FastifyBaseLogger, trustProxy: true });
+  // Hinter Coolify (Traefik) kommen Protokoll, Host und Client-Adresse über X-Forwarded-*. Vertraut wird nur dem
+  // direkten Gegenüber: Es zählt die Adresse, die der Proxy selbst gesehen hat, nicht was der Client davor einträgt.
+  const app = Fastify({ loggerInstance: deps.logger as FastifyBaseLogger, trustProxy: (_address, hop) => hop === 0 });
 
   void app.register(fastifyCookie);
 

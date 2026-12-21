@@ -44,7 +44,7 @@ import { actionCellFor, cellFor, effectiveRights, readableObjects, type AllowedT
 
 /**
  * MCP-Server für genau einen MCP und eine Anfrage. Ablauf eines Werkzeug-Aufrufs (KONZEPT.md, Abschnitt 13):
- * 1. Token prüfen (vorher, in der Route),
+ * 1. Netz und Token prüfen (vorher, in der Route),
  * 2. Not-Aus prüfen (frisch aus der Datenbank),
  * 3. Arbeitszeit prüfen,
  * 4. effektive Rechte (Quelle ∩ Bereich ∩ Person ∩ MCP): Es werden nur erlaubte Werkzeuge angeboten; Objekte nur,

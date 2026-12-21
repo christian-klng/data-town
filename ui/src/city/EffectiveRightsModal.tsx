@@ -106,7 +106,8 @@ export function EffectiveRightsModal({ mcpId, onClose }: { mcpId: string | null;
           </div>
           <Text size="xs" c="dimmed">
             Regeln: höchstens {data.rules.maxRecords} Datensätze pro Abfrage, höchstens {data.rules.maxWritesPerHour} Schreibvorgänge pro Stunde
-            {data.rules.workingHours.length > 0 ? `, Arbeitszeit ${data.rules.workingHours.join(" und ")}` : ", keine Arbeitszeit"} ({data.rules.timezone}).
+            {data.rules.workingHours.length > 0 ? `, Arbeitszeit ${data.rules.workingHours.join(" und ")}` : ", keine Arbeitszeit"} ({data.rules.timezone})
+            {data.rules.allowedNetworks.length > 0 ? `, nur erreichbar aus ${data.rules.allowedNetworks.join(", ")}` : ""}.
           </Text>
           {data.alarms.length > 0 && (
             <Text size="xs" c="dimmed">

@@ -1,10 +1,12 @@
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import { createMcpHandler, type AuthInfo } from "@modelcontextprotocol/server";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { getUser } from "../../auth/users.js";
+import { appendAudit } from "../../audit/audit.js";
+import { getUser, userLabel } from "../../auth/users.js";
 import { getMcp } from "../../mcp/mcps.js";
 import { buildMcpServer, type McpCall } from "../../mcp/server.js";
 import { authenticateAccessToken } from "../../oauth/oauth.js";
+import { networkAllowed, networkMessage } from "../../safety/networks.js";
 import { baseUrl, type AppDeps } from "../context.js";
 
 /**
@@ -92,11 +94,30 @@ export function registerMcpRoutes(app: FastifyInstance, deps: AppDeps): void {
 
   app.post<{ Params: { id: string }; Body: unknown }>("/mcp/:id", async (request, reply) => {
     const id = request.params.id.toLowerCase();
-    if (!UUID.test(id) || !(await getMcp(deps.sql, id))) return reply.code(404).send({ error: "not_found" });
+    const target = UUID.test(id) ? await getMcp(deps.sql, id) : null;
+    if (!target) return reply.code(404).send({ error: "not_found" });
 
     const header = request.headers.authorization ?? "";
     const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
     const grant = token ? await authenticateAccessToken(deps.sql, token, id) : null;
+
+    // Netz zuerst, auch ohne gültiges Token. Ins Protokoll kommt nur, was ein gültiges Token hatte, sonst könnte
+    // jeder das Protokoll füllen.
+    if (!networkAllowed(target.allowedNetworks, request.ip)) {
+      if (grant) {
+        const owner = await getUser(deps.sql, grant.userId);
+        await appendAudit(deps.sql, {
+          category: "mcp",
+          action: "mcp.network_blocked",
+          actorUserId: grant.userId,
+          actorLabel: owner ? userLabel(owner) : "System",
+          targetType: "mcp",
+          targetId: id,
+          details: { mcp: target.name, client: grant.clientName, outcome: "blocked", reason: "network_not_allowed" },
+        });
+      }
+      return reply.code(403).send({ error: "network_not_allowed", message: networkMessage(request.ip) });
+    }
     if (!grant) return unauthorized(request, reply, deps, id, Boolean(token));
 
     const [mcp, user] = await Promise.all([getMcp(deps.sql, id), getUser(deps.sql, grant.userId)]);

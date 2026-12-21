@@ -173,7 +173,8 @@ export function CityPage({ me }: { me: Me }) {
         const rulesChanged =
           value.rules.maxRecords !== mcp.maxRecords ||
           value.rules.maxWritesPerHour !== mcp.maxWritesPerHour ||
-          JSON.stringify(value.rules.workingHours) !== JSON.stringify(mcp.workingHours);
+          JSON.stringify(value.rules.workingHours) !== JSON.stringify(mcp.workingHours) ||
+          JSON.stringify(value.rules.allowedNetworks) !== JSON.stringify(mcp.allowedNetworks);
         const alarmsChanged = JSON.stringify(value.alarms) !== JSON.stringify(mcp.alarmOverrides);
         if (!scopeChanged && !rulesChanged && !alarmsChanged) return;
         const { mcp: updated } = await api.patch<{ mcp: Mcp }>(`/api/admin/mcps/${mcp.id}`, {

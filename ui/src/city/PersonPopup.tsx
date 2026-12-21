@@ -17,7 +17,7 @@ export interface PersonPopupProps {
   access: Map<string, Access>;
   selectedSourceId: string | null;
   viewer: { id: string; role: Role };
-  city: Pick<City, "templates" | "catalog" | "sources" | "grants">;
+  city: Pick<City, "viewer" | "templates" | "catalog" | "sources" | "grants">;
   tab: "sources" | "mcps";
   busy: boolean;
   /** Ein Quellen-Popup ist rechts offen: Platz lassen. */
@@ -192,6 +192,7 @@ function rulesSummary(mcp: Mcp): string | null {
   if (mcp.maxRecords !== null) parts.push(`höchstens ${mcp.maxRecords} Datensätze`);
   if (mcp.maxWritesPerHour !== null) parts.push(`höchstens ${mcp.maxWritesPerHour} Schreibvorgänge pro Stunde`);
   if (mcp.workingHours) parts.push(describeHours(mcp.workingHours));
+  if (mcp.allowedNetworks.length) parts.push(`nur aus ${mcp.allowedNetworks.join(", ")}`);
   return parts.length ? parts.join(", ") : null;
 }
 
@@ -224,7 +225,7 @@ function McpsTab(props: PersonPopupProps) {
                 initial={{
                   name: mcp.name,
                   scope: { template: mcp.template, customActions: mcp.customActions, sourceIds: mcp.sourceIds, objectLevels: mcp.objectLevels },
-                  rules: { maxRecords: mcp.maxRecords, maxWritesPerHour: mcp.maxWritesPerHour, workingHours: mcp.workingHours },
+                  rules: { maxRecords: mcp.maxRecords, maxWritesPerHour: mcp.maxWritesPerHour, workingHours: mcp.workingHours, allowedNetworks: mcp.allowedNetworks },
                   alarms: mcp.alarmOverrides,
                 }}
                 city={city}
@@ -372,7 +373,7 @@ function McpsTab(props: PersonPopupProps) {
           <div className="dt-mcp">
             <Text fw={600}>Neuer MCP</Text>
             <McpEditor
-              initial={{ name: "", scope: { template: "read_only", customActions: [], sourceIds: null, objectLevels: {} }, rules: { maxRecords: null, maxWritesPerHour: null, workingHours: null }, alarms: {} }}
+              initial={{ name: "", scope: { template: "read_only", customActions: [], sourceIds: null, objectLevels: {} }, rules: { maxRecords: null, maxWritesPerHour: null, workingHours: null, allowedNetworks: [] }, alarms: {} }}
               city={city}
               personId={person.id}
               withName

@@ -351,6 +351,7 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
 | Höchstens X Datensätze pro Abfrage | Sperre (vor der Abfrage) | kürzen |
 | Höchstens X Schreibvorgänge pro Stunde | Sperre | blockieren |
 | Zugriff nur zu Arbeitszeiten | Sperre | blockieren |
+| Nur aus bestimmten Netzen (pro MCP) | Sperre | blockieren |
 | Ungewöhnlich viele Abfragen | Alarm (danach/regelmäßig) | E-Mail an Admin |
 | Viele Abfragen auf 🟡 Daten | Alarm | E-Mail + Aufgabe |
 | Mehrere fehlgeschlagene Logins | Alarm | E-Mail, MCP deaktivieren |
@@ -367,6 +368,13 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
 - **Zugriff nur zu Arbeitszeiten:**
   - Wochentage und Uhrzeit (z.B. Mo–Fr 07:00–19:00) in der Zeitzone der Instanz, Standard Europe/Berlin.
   - Außerhalb sind alle Aufrufe gesperrt, auch das Lesen. Feiertage kommen später.
+- **Nur aus bestimmten Netzen** (bestätigt am 21.12.2026):
+  - Pro MCP trägt der Admin feste Adressen oder Netze ein (IPv4 und IPv6, z.B. `203.0.113.0/24`). Leer heißt von überall, das ist der Standard. Eine globale Einstellung gibt es nicht.
+  - Aus anderen Netzen ist der ganze MCP gesperrt, auch die Werkzeugliste und das Einlösen von Datei-Adressen. Der Client erfährt den Grund und die gesehene Adresse.
+  - Im Log stehen abgelehnte Aufrufe mit gültigem Token, ohne die Adresse.
+  - Es zählt die Adresse, von der das KI-Werkzeug aufruft: bei lokalen Werkzeugen der Anschluss des Nutzers, bei Cloud-Werkzeugen der Anbieter. Sinnvoll ist die Regel also mit fester Firmen-IP oder VPN und lokalen Werkzeugen.
+  - Vertraut wird nur dem direkt vorgeschalteten Proxy (Traefik). Steht davor noch ein Proxy oder CDN, sieht Data Town dessen Adresse.
+  - Die Regel ist eine zweite Hürde und ersetzt die Anmeldung nicht: Wer im selben Netz sitzt, hat dieselbe Adresse.
 - **Ebenen:** Die globalen Werte gelten für alle. Pro MCP gibt es eine Abweichung, aber nur strenger (kleinere Grenzen, engere Zeiten). Es gilt der strengste Wert. Eine Stufe pro Mitarbeiter kommt bei Bedarf mit den Alarmregeln (M5).
 - **Einstellen:** auf der Seite „Regeln“ (siehe 14), die Abweichung pro MCP in seiner Zeile im Personen-Popup. Jede Änderung steht im Log. Eine zweite Person braucht es nicht, weil Prüfer jede Änderung sehen.
 - **Der KI wird der Grund genannt,** z.B. „außerhalb der Arbeitszeit“. Anders als bei gesperrten Objekten, deren Existenz verborgen bleibt, würde sie es sonst immer wieder versuchen.
@@ -698,7 +706,7 @@ Leitlinie: so wenige Bausteine wie möglich, denn jeder Baustein muss in jeder K
 - neue Connectors kommen per Update.
 
 **Ablauf einer MCP-Anfrage:**
-1. Token prüfen.
+1. Netz und Token prüfen.
 2. Not-Aus prüfen.
 3. Arbeitszeit prüfen.
 4. Effektive Rechte laden (global ∩ Mitarbeiter ∩ MCP). Sie werden zwischengespeichert und bei jeder Änderung verworfen.
