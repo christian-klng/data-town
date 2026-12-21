@@ -543,7 +543,7 @@ Gmail braucht nichts Neues: Mail-Quelle mit `imap.gmail.com`, Zugang C und Googl
 
 Grundlage: KONZEPT.md, Abschnitt 10, „Nur Kennungen“ (bestätigt am 21.12.2026).
 
-**Stand 21.12.2026: umgesetzt und lokal getestet, noch nicht veröffentlicht.**
+**Stand 21.12.2026: umgesetzt, lokal getestet (232 Tests) und als 0.8.1 veröffentlicht. Der Test in Produktion steht noch aus.**
 
 - Connectoren melden pro Ergebnis eine Kennung (`logRef`), das Log speichert sie als `refs`. Parameter nur noch als Zahl, Ja/Nein oder feste Auswahl, keine Pfade, Suchbegriffe, Dateinamen und Meldungen der Quelle.
 - Gilt auch für „Datei übertragen“, die Anzeige im Protokoll und beide Exporte. Alarme und Schreiblimit zählen unverändert.
@@ -556,7 +556,7 @@ Grundlage: KONZEPT.md, Abschnitt 10, „Nur Kennungen“ (bestätigt am 21.12.20
 
 Grundlage: KONZEPT.md, Abschnitt 9, „Nur aus bestimmten Netzen“ (bestätigt am 21.12.2026).
 
-**Stand 21.12.2026: umgesetzt und lokal getestet, noch nicht veröffentlicht.**
+**Stand 21.12.2026: umgesetzt, lokal getestet (232 Tests) und als 0.8.1 veröffentlicht. Der Test in Produktion steht noch aus.**
 
 - Migration 0015: `mcps.allowed_networks`. Prüfung in `src/safety/networks.ts`, am MCP-Endpunkt und beim Einlösen von Datei-Adressen.
 - Feld „Nur aus diesen Netzen erreichbar“ unter „Zugriff ändern“ des MCP, sichtbar auch in „Rechte ansehen“ und im Prüfbericht.
