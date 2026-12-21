@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isLoopbackHost } from "./safety/https.js";
 
 const configSchema = z.object({
   DATABASE_URL: z.string().min(1, "DATABASE_URL fehlt"),
@@ -13,9 +14,10 @@ const configSchema = z.object({
   DATA_TOWN_MASTER_KEY: z
     .string({ error: "DATA_TOWN_MASTER_KEY fehlt" })
     .min(32, "DATA_TOWN_MASTER_KEY muss mindestens 32 Zeichen lang sein"),
-  /** Öffentliche Adresse der Instanz, z.B. https://data-town.firma.de. Ohne Angabe aus der Anfrage abgeleitet. */
+  /** Öffentliche Adresse der Instanz, z.B. https://data-town.firma.de. Ohne Angabe aus der Anfrage abgeleitet. http nur für localhost. */
   PUBLIC_URL: z
     .url()
+    .refine(isHttpsOrLocal, "PUBLIC_URL muss mit https:// beginnen (http:// nur für localhost)")
     .optional()
     .or(z.literal("").transform(() => undefined))
     .transform((value) => value?.replace(/\/+$/, "")),
@@ -35,6 +37,13 @@ const configSchema = z.object({
   /** Betreute Instanz: Updates spielt der Betreiber ein. */
   DATA_TOWN_MANAGED: emptyAsDefault(z.stringbool().default(false)),
 });
+
+/** Läuft auch bei Werten, die schon als Adresse durchgefallen sind (z.B. leer). */
+function isHttpsOrLocal(value: string): boolean {
+  if (!URL.canParse(value)) return false;
+  const url = new URL(value);
+  return url.protocol === "https:" || (url.protocol === "http:" && isLoopbackHost(url.hostname));
+}
 
 /** Leere Umgebungsvariablen (z.B. „${VAR:-}“ in der Deploy-Vorlage) zählen wie nicht gesetzt. */
 function emptyAsDefault<T extends z.ZodType>(schema: T) {

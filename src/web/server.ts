@@ -4,6 +4,7 @@ import fastifyCookie from "@fastify/cookie";
 import fastifyStatic from "@fastify/static";
 import Fastify, { type FastifyBaseLogger } from "fastify";
 import { checkHealth } from "../health.js";
+import { requireHttps } from "../safety/https.js";
 import { baseUrl, type AppDeps } from "./context.js";
 import { registerAccountRoutes } from "./routes/account.js";
 import { registerAdminRoutes } from "./routes/admin.js";
@@ -36,6 +37,8 @@ export function buildServer(deps: AppDeps, options: { uiDir?: string } = {}) {
   // Hinter Coolify (Traefik) kommen Protokoll, Host und Client-Adresse über X-Forwarded-*. Vertraut wird nur dem
   // direkten Gegenüber: Es zählt die Adresse, die der Proxy selbst gesehen hat, nicht was der Client davor einträgt.
   const app = Fastify({ loggerInstance: deps.logger as FastifyBaseLogger, trustProxy: (_address, hop) => hop === 0 });
+
+  requireHttps(app);
 
   void app.register(fastifyCookie);
 

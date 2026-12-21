@@ -27,6 +27,15 @@ describe("loadConfig", () => {
     expect(loadConfig({ ...base, PUBLIC_URL: "" }).PUBLIC_URL).toBeUndefined();
   });
 
+  it("verlangt für die öffentliche Adresse https, außer auf dem eigenen Rechner", () => {
+    for (const url of ["http://dt.firma.de", "http://192.168.1.10:3000", "http://localhost.firma.de", "ftp://localhost"]) {
+      expect(() => loadConfig({ ...base, PUBLIC_URL: url }), url).toThrow(/https:\/\//);
+    }
+    for (const url of ["http://localhost:3000", "http://127.0.0.1:3000", "http://[::1]:3000"]) {
+      expect(loadConfig({ ...base, PUBLIC_URL: url }).PUBLIC_URL).toBe(url);
+    }
+  });
+
   it("nennt fehlende Pflichtwerte", () => {
     expect(() => loadConfig({})).toThrow(/DATABASE_URL/);
     expect(() => loadConfig({ DATABASE_URL: "postgres://x" })).toThrow(/DATA_TOWN_MASTER_KEY/);

@@ -100,7 +100,7 @@ Alle Zugangsdaten in `dev/` sind reine Testwerte für die lokale Umgebung.
 | `LOG_LEVEL` | nein | `info` | `fatal` … `trace`, `silent` |
 | `WORKER_HEARTBEAT_SECONDS` | nein | `30` | Takt des Worker-Lebenszeichens |
 | `DATA_TOWN_MASTER_KEY` | ja | – | Hauptschlüssel des Tresors, mindestens 32 Zeichen. **Nie ändern, gesondert sichern.** |
-| `PUBLIC_URL` | nein | aus der Anfrage | öffentliche Adresse, z.B. `https://data-town.firma.de` |
+| `PUBLIC_URL` | nein | aus der Anfrage | öffentliche Adresse, z.B. `https://data-town.firma.de`. `http://` startet nur mit localhost. |
 | `SESSION_HOURS` | nein | `12` | maximale Dauer einer Anmeldung (nach 2 Stunden ohne Aktivität endet sie früher) |
 | `BACKUP_DIR` | nein | im Image `/backups`, sonst keins | Verzeichnis für Backups vor Migrationen. Ohne Angabe (nur bei der Entwicklung) wird ohne Backup migriert. |
 | `PG_BIN_DIR` | nein | aus `PATH` | Verzeichnis mit `pg_dump` und `pg_restore` |
@@ -148,7 +148,7 @@ Die vollständige Anleitung für Kunden, mit Vorbereitungsliste, Backups, Rollba
    Datenbanknutzer, Passwort, Hauptschlüssel und Domain erzeugt Coolify selbst.
 3. Deployen. Das Image ist öffentlich, Zugangsdaten für die Registry sind nicht nötig.
    Gesundheit prüfen unter `https://<domain>/health`.
-   **Nur mit HTTPS betreiben:** Passwörter gehen über das Netz. In Coolify eine Domain mit `https://` eintragen.
+   **Nur mit HTTPS:** In Coolify eine Domain mit `https://` eintragen. Anfragen ohne HTTPS lehnt die App ab (403), außer auf localhost.
 4. **Hauptschlüssel sichern:** In Coolify unter Environment Variables den Wert von `SERVICE_PASSWORD_64_MASTERKEY` kopieren und getrennt von den Datenbank-Backups aufbewahren. Ohne ihn sind die gespeicherten Geheimnisse (z.B. die Schlüssel des zweiten Faktors) nach einer Wiederherstellung verloren.
 5. **Einrichten:** Im Log des Dienstes `web` steht `Einrichtungscode: XXXX-XXXX-XXXX`. Die Adresse der Instanz öffnen und dem Assistenten folgen:
    1. Code eingeben,

@@ -566,7 +566,7 @@ Die App ist das wertvollste System, weil sie alle Zugänge hält. Deshalb:
 - **Tresor verschlüsselt:** Der Schlüssel liegt nicht in derselben Datenbank.
 - **Zweiter Faktor:** für Admins Pflicht, für alle anderen freiwillig (siehe 4).
 - **Schutz vor Passwort-Raten:** Sperre nach Fehlversuchen. Jeder Code aus der Authenticator-App gilt nur einmal.
-- **HTTPS:** Weil Passwörter über das Netz gehen, laufen Kundeninstanzen nur mit HTTPS.
+- **HTTPS:** Weil Passwörter über das Netz gehen, laufen Kundeninstanzen nur mit HTTPS. Die App erzwingt das (bestätigt am 21.12.2026): Anfragen ohne HTTPS lehnt sie ab, auch in der Betreiber-Sicht. Ausgenommen ist nur localhost.
 - **Not-Aus:** global, pro Quelle, pro Mitarbeiter (bestätigt am 13.12.2026):
   - **Wirkung:**
     - Global: Alle MCPs sind gestoppt.

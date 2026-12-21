@@ -3,6 +3,7 @@ import Fastify, { type FastifyBaseLogger, type FastifyInstance } from "fastify";
 import { z } from "zod";
 import { createLogger, type Logger } from "../logger.js";
 import { fetchLatestRelease, isNewer } from "../ops/updates.js";
+import { requireHttps } from "../safety/https.js";
 
 /**
  * Betreiber-Sicht (KONZEPT.md, Abschnitt 12): ein Überblick über alle Instanzen, nur Gesundheit und Version.
@@ -169,6 +170,7 @@ export function buildOperator(options: {
   };
 
   const app = Fastify({ loggerInstance: options.logger as FastifyBaseLogger, trustProxy: true });
+  requireHttps(app);
   const expected = createHash("sha256").update(options.password).digest();
 
   // Eigene Gesundheitsprüfung für Coolify, ohne Passwort und ohne Inhalt.

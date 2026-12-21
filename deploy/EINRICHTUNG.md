@@ -241,6 +241,8 @@ Versionen vor 0.7.0 kennen `DATA_TOWN_RESTORE` noch nicht. Für sie geht es übe
 | `web` startet nicht: „Backup … fehlgeschlagen“ | Vor einem Update konnte kein Backup angelegt werden, z.B. weil die Platte voll ist. Die Datenbank ist unverändert. Platz schaffen, erneut ausrollen. Bis dahin läuft die alte Version weiter, wenn Sie `DATA_TOWN_VERSION` zurücksetzen. |
 | `web` startet nicht: „DATA_TOWN_MASTER_KEY fehlt“ | Die Variable `SERVICE_PASSWORD_64_MASTERKEY` wurde gelöscht. Den gesicherten Wert wieder eintragen (siehe 3). |
 | Quelle bleibt rot | Im Quellen-Popup unter „Zustand“ steht, welche Prüfung fehlschlägt: nicht erreichbar (Firewall, Adresse), Zugang ungültig (Passwort, App-Passwort widerrufen), mehr Rechte als vorgesehen (z.B. Nextcloud-Konto ist Admin). |
+| „Data Town ist nur über HTTPS erreichbar“ (403) | Beim Dienst `web` steht die Domain mit `http://`. In Coolify auf `https://` ändern und neu ausrollen. Steht ein weiterer Proxy oder ein CDN davor, muss auch dessen Verbindung zu Coolify über HTTPS laufen. |
+| `web` startet nicht: „PUBLIC_URL muss mit https:// beginnen“ | `PUBLIC_URL` auf die Adresse mit `https://` ändern oder leer lassen. |
 | Claude oder ChatGPT können sich nicht verbinden | Die Instanz muss per HTTPS erreichbar sein. `PUBLIC_URL` auf die Domain setzen. Der MCP muss aktiv und freigegeben sein. |
 | Keine Alarm-Mails | Unter **Regeln** → **Benachrichtigungen** den E-Mail-Versand prüfen und eine Test-Mail schicken. Der Server muss den SMTP-Server erreichen. |
 | Kein Hinweis „Update verfügbar“ | Er erscheint nur für Admins, höchstens einmal am Tag aktualisiert. `UPDATE_CHECK=false` schaltet ihn ab. Der Server muss `api.github.com` erreichen. |
