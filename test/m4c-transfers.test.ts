@@ -5,9 +5,10 @@ import { hashPassword } from "../src/auth/passwords.js";
 import { createSession } from "../src/auth/sessions.js";
 import { migrate } from "../src/db/migrate.js";
 import { buildServer } from "../src/web/server.js";
+import { startWorker } from "../src/worker/worker.js";
 import { NC_APP_PASSWORD, NC_USER, startFakeNextcloud, type FakeNextcloud } from "./fake-nextcloud.js";
 import { connectMcp } from "./mcp-client.js";
-import { resetDatabase, testDb, testDeps } from "./helpers.js";
+import { resetDatabase, silentLogger, testDb, testDeps } from "./helpers.js";
 
 /**
  * M4c „Dateien über kurzlebige Adressen“, Ende-zu-Ende über echtes HTTP und einen MCP-Client (KONZEPT.md, Abschnitt 8):
@@ -129,6 +130,8 @@ describe("M4c: Dateien über kurzlebige Adressen", () => {
     const [row] = await sql<{ count: number }[]>`select count(*)::int as count from audit_log where details::text like ${`%${token}%`}`;
     expect(row!.count).toBe(0);
 
+    // Eingelöst heißt gelöscht: Der Dateipfad bleibt nicht liegen.
+    expect(await sql`select path from file_transfers`).toHaveLength(0);
     expect((await fetch(url)).status).toBe(404);
   });
 
@@ -189,8 +192,18 @@ describe("M4c: Dateien über kurzlebige Adressen", () => {
 
   it("nimmt abgelaufene Adressen nicht mehr an", async () => {
     const link = await client.callTool({ name: "nextcloud_download_link", arguments: { path: "Projekte/Angebot.docx" } });
-    await sql`update file_transfers set expires_at = now() - interval '1 second' where used_at is null`;
+    await sql`update file_transfers set expires_at = now() - interval '1 second'`;
     expect((await fetch(urlOf(link))).status).toBe(404);
+    // Nicht eingelöste Adressen räumt der Worker beim nächsten Lebenszeichen weg, gültige bleiben.
+    const valid = await client.callTool({ name: "nextcloud_download_link", arguments: { path: "Projekte/Angebot.docx" } });
+    await sql`
+      insert into file_transfers (token_hash, kind, grant_id, source_id, action_id, path, expires_at)
+      select 'abgelaufen', kind, grant_id, source_id, action_id, 'Projekte/Alt.docx', now() - interval '1 second' from file_transfers limit 1`;
+    const deps = testDeps(sql);
+    const worker = await startWorker({ sql, config: deps.config, logger: silentLogger, vault: deps.vault });
+    await worker.stop();
+    expect((await sql<{ path: string }[]>`select path from file_transfers`).map((row) => row.path)).toEqual(["Projekte/Angebot.docx"]);
+    expect((await fetch(urlOf(valid))).status).toBe(200);
     expect((await verifyAuditChain(sql)).ok).toBe(true);
     // Im ganzen Log steht kein Dateiname, auch nicht nach Uploads und Fehlern.
     const [named] = await sql<{ count: number }[]>`

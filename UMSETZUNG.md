@@ -548,6 +548,7 @@ Grundlage: KONZEPT.md, Abschnitt 10, „Nur Kennungen“ (bestätigt am 21.12.20
 - Connectoren melden pro Ergebnis eine Kennung (`logRef`), das Log speichert sie als `refs`. Parameter nur noch als Zahl, Ja/Nein oder feste Auswahl, keine Pfade, Suchbegriffe, Dateinamen und Meldungen der Quelle.
 - Gilt auch für „Datei übertragen“, die Anzeige im Protokoll und beide Exporte. Alarme und Schreiblimit zählen unverändert.
 - Keine Migration: Ältere Einträge bleiben bis zur Löschfrist, wie sie sind.
+- Auch außerhalb des Protokolls weniger speichern: kurzlebige Adressen samt Dateipfad werden beim Einlösen gelöscht, sonst nach Ablauf im Worker; verschwundene Objekte gehen nach der Löschfrist; Repo-Beschreibungen werden nicht mehr gespeichert (vorhandene entfernt die nächste Synchronisierung).
 
 **Testbar, wenn:** nach Suchen, Lesen, Verschieben und Übertragen von Dateien weder Suchbegriff noch Dateiname im Protokoll stehen, aber die Kennung der Datei.
 

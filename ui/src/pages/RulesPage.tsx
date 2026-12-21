@@ -272,8 +272,8 @@ function RetentionSection({ me }: { me: Me }) {
       <Text size="sm" c="dimmed" mb="md">
         Einträge des Protokolls werden nach {retention.days} Tagen gelöscht, und zwar monatsweise: Ein Monat geht ganz, sobald sein letzter Tag länger als
         die Frist zurückliegt. Ein Eintrag bleibt also mindestens {retention.days} Tage und höchstens etwa einen Monat länger. Mit gelöscht werden Alarme,
-        erledigte Aufgaben und beendete Not-Aus-Einträge. Die Frist wird in der Betriebsvereinbarung festgelegt; eine Änderung schlägt ein Admin vor, ein
-        Prüfer stimmt zu.
+        erledigte Aufgaben, beendete Not-Aus-Einträge und Bereiche, die so lange aus ihrer Quelle verschwunden sind. Die Frist wird in der
+        Betriebsvereinbarung festgelegt; eine Änderung schlägt ein Admin vor, ein Prüfer stimmt zu.
       </Text>
       <Stack gap="sm" maw={560}>
         <Text size="sm">

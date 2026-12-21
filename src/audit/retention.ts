@@ -10,7 +10,8 @@ import { appendAuditTx, AUDIT_LOCK_ID, MONTH_DELETED_ACTION } from "./audit.js";
  *   einen Monat länger.
  * - Vor dem Entfernen schreibt der Job einen Vermerk mit Anzahl und dem Prüfwert, an den der erste verbliebene
  *   Eintrag anschließt. Entfernt wird über audit_log_drop_month(), die Frist und Vermerk selbst prüft.
- * - Mit gelöscht werden Alarme, erledigte Aufgaben und beendete Not-Aus-Einträge, die älter als die Frist sind.
+ * - Mit gelöscht werden Alarme, erledigte Aufgaben und beendete Not-Aus-Einträge, die älter als die Frist sind, und
+ *   Objekte, die seit mehr als der Frist aus ihrer Quelle verschwunden sind.
  */
 
 export const RETENTION_MIN_DAYS = 31;
@@ -100,6 +101,33 @@ export interface RetentionResult {
   deletedAlarms: number;
   deletedTasks: number;
   deletedStops: number;
+  deletedObjects: number;
+}
+
+/**
+ * Entfernt Objekte, die vor dem Stichtag aus ihrer Quelle verschwunden sind, mit Einstufung und Rechten darauf. Bis
+ * dahin bleiben sie, damit ein gesperrter Ordner gesperrt bleibt, wenn er wieder auftaucht. Unterobjekte gehen mit dem
+ * Elternobjekt (on delete cascade), deshalb bleibt es, solange eines darunter noch nicht fällig ist.
+ */
+async function deleteMissingObjects(sql: Sql, cutoff: Date): Promise<number> {
+  return sql.begin(async (tx) => {
+    const gone = await tx<{ id: string }[]>`
+      with recursive needed as (
+        select id, parent_id from source_objects where missing_since is null or missing_since >= ${cutoff}
+        union
+        select p.id, p.parent_id from source_objects p join needed n on p.id = n.parent_id
+      )
+      delete from source_objects where missing_since < ${cutoff} and id not in (select id from needed)
+      returning id`;
+    if (gone.length === 0) return 0;
+    // Die Bereiche eines MCP stehen als JSON am MCP, dort räumt die Datenbank nicht selbst auf.
+    const ids = gone.map((row) => row.id);
+    await tx`update mcps set object_levels = object_levels - ${ids}::text[] where object_levels ?| ${ids}::text[]`;
+    await tx`
+      update mcps set pending_change = jsonb_set(pending_change, '{objectLevels}', (pending_change -> 'objectLevels') - ${ids}::text[])
+      where pending_change -> 'objectLevels' ?| ${ids}::text[]`;
+    return ids.length;
+  });
 }
 
 /** Entfernt alle fälligen Monate (älteste zuerst) und die übrigen Daten älter als die Frist. */
@@ -110,7 +138,7 @@ export async function runRetention(deps: { sql: Sql; logger?: Logger; now?: Date
   const [setting] = await sql<{ days: number }[]>`select days from audit_retention`;
   const days = setting!.days;
   const cutoff = new Date(now.getTime() - days * 86_400_000);
-  const result: RetentionResult = { deletedMonths: [], deletedEntries: 0, deletedAlarms: 0, deletedTasks: 0, deletedStops: 0 };
+  const result: RetentionResult = { deletedMonths: [], deletedEntries: 0, deletedAlarms: 0, deletedTasks: 0, deletedStops: 0, deletedObjects: 0 };
 
   for (const partition of await listPartitions(sql)) {
     // Monate der Reihe nach: Der erste, der noch nicht fällig ist, beendet den Lauf.
@@ -144,6 +172,7 @@ export async function runRetention(deps: { sql: Sql; logger?: Logger; now?: Date
   result.deletedTasks = tasks.count;
   result.deletedAlarms = alarms.count;
   result.deletedStops = stops.count;
+  result.deletedObjects = await deleteMissingObjects(sql, cutoff);
   await sql`update audit_retention set last_run_at = ${now}`;
   return result;
 }

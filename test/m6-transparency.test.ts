@@ -232,6 +232,47 @@ describe("M6: Löschfrist", () => {
     expect(await runRetention({ sql })).toMatchObject({ deletedMonths: [] });
   });
 
+  it("löscht verschwundene Bereiche erst nach der Frist, mit Rechten und Grenzen darauf", async () => {
+    await resetDatabase(sql);
+    await migrate(sql);
+    await person("ben", "mitarbeiter", "Ben Mitarbeiter");
+    const [source] = await sql<{ id: string }[]>`insert into sources (kind, name, health_status) values ('nextcloud', 'Cloud', 'green') returning id`;
+    const ids: Record<string, string> = {};
+    const add = async (name: string, missingDays: number | null, parent?: string) => {
+      const [row] = await sql<{ id: string }[]>`
+        insert into source_objects (source_id, external_id, kind, name, classification, parent_id, missing_since)
+        values (${source!.id}, ${name}, 'folder', ${name}, 'blocked', ${parent ? ids[parent]! : null},
+          ${missingDays === null ? null : new Date(Date.now() - missingDays * 86_400_000)}) returning id`;
+      ids[name] = row!.id;
+    };
+    await add("da", null);
+    await add("kurz weg", 89);
+    await add("lange weg", 91);
+    await add("lange weg/unter", 91, "lange weg");
+    // Ein Unterordner, der noch gebraucht wird, hält seinen Elternordner.
+    await add("halter", 91);
+    await add("halter/da", null, "halter");
+    await add("halter/weg", 91, "halter");
+    for (const name of ["da", "lange weg"]) {
+      await sql`insert into user_object_grants (user_id, object_id) values (${people.ben!.id}, ${ids[name]!})`;
+      await sql`insert into area_limits (object_id, max_level) values (${ids[name]!}, 'read')`;
+    }
+    const levels = { [ids.da!]: "read", [ids["lange weg/unter"]!]: "none" };
+    const pending = { template: "read_only", customActions: [], sourceIds: null, objectLevels: levels };
+    await sql`
+      insert into mcps (user_id, name, template, status, object_levels, pending_change)
+      values (${people.ben!.id}, 'Claude', 'read_only', 'active', ${sql.json(levels)}, ${sql.json(pending)})`;
+
+    expect(await runRetention({ sql })).toMatchObject({ deletedObjects: 3 });
+    const left = await sql<{ name: string }[]>`select name from source_objects order by name`;
+    expect(left.map((row) => row.name).sort()).toEqual(["da", "halter", "halter/da", "kurz weg"]);
+    expect((await sql<{ object_id: string }[]>`select object_id from user_object_grants`).map((row) => row.object_id)).toEqual([ids.da]);
+    expect((await sql<{ object_id: string }[]>`select object_id from area_limits`).map((row) => row.object_id)).toEqual([ids.da]);
+    const [mcp] = await sql<{ object_levels: unknown; pending_change: unknown }[]>`select object_levels, pending_change from mcps`;
+    expect(mcp).toEqual({ object_levels: { [ids.da!]: "read" }, pending_change: { ...pending, objectLevels: { [ids.da!]: "read" } } });
+    expect(await runRetention({ sql })).toMatchObject({ deletedObjects: 0 });
+  });
+
   it("ein Monat, der ohne Vermerk fehlt, fällt als Lücke auf", async () => {
     await resetDatabase(sql);
     await migrate(sql);

@@ -6,6 +6,7 @@ import type { Sql } from "../db/client.js";
 import type { Logger } from "../logger.js";
 import { evaluateAlarms } from "../alarms/evaluate.js";
 import { processOutbox, purgeOutbox } from "../notify/outbox.js";
+import { purgeTransfers } from "../mcp/transfers.js";
 import { purgeExpiredOAuth } from "../oauth/oauth.js";
 import { checkForUpdate } from "../ops/updates.js";
 import { syncDueSources } from "../sources/sources.js";
@@ -56,6 +57,7 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
       await sql`delete from setup_sessions where expires_at < now()`;
       await sql`delete from github_manifest_states where expires_at < now()`;
       await purgeExpiredOAuth(sql);
+      await purgeTransfers(sql);
       await purgeOutbox(sql);
     } catch (error) {
       logger.error({ err: error }, "Lebenszeichen konnte nicht geschrieben werden");

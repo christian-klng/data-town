@@ -109,7 +109,8 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
 - **Was:** nur die Struktur. Ordner, Postfächer, Repos, später Tabellen und Kanäle.
 - **Wann:** stündlich, dazu ein Knopf „Jetzt synchronisieren“.
 - **Neue Objekte:** ⬜ nicht eingestuft, also gesperrt, und der Admin bekommt einen Hinweis.
-- **Verschwundene Objekte:** werden markiert, nicht gelöscht, damit alte Log-Einträge lesbar bleiben.
+- **Verschwundene Objekte:** werden markiert und nach der Löschfrist des Logs (siehe 10) gelöscht, mit Einstufung und Rechten (geändert am 21.12.2026). Taucht ein Objekt vorher wieder auf, gelten Einstufung und Rechte weiter, danach ist es neu.
+- **Keine Beschreibungen:** Freitext aus der Quelle, z.B. die Beschreibung eines Repos, wird nicht gespeichert.
 - **Gesundheitsprüfung** im selben Durchgang, mit Ampel 🟢🟡🔴 pro Quelle:
   - erreichbar?
   - Zugang gültig?
@@ -264,6 +265,7 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
     - Die KI holt sich die Adresse über den MCP. Download-Adresse: eine Datei, 5 Minuten, einmal einlösbar. Upload-Adresse: eine Datei oder ein Ziel-Ordner, 15 Minuten, einmal einlösbar.
     - Hochladen ersetzt eine Datei nur mit der Versionskennung vom Lesen oder legt eine neue an, nie überschreibend. Die Versionen der Nextcloud machen es rückgängig.
     - Beim Einlösen prüft data-town die Rechte erneut. Ist der MCP gesperrt oder der Not-Aus aktiv, gilt die Adresse nicht mehr.
+    - Dateipfad und Adresse werden beim Einlösen gelöscht, sonst kurz nach Ablauf durch den Worker.
     - Erstellen und Einlösen stehen im Log, mit Person, MCP, Kennung der Datei, Größe und Prüfsumme.
     - Umsetzung (M4c): „Datei herunterladen“ ist eine eigene 👁-Aktion. Hochladen gehört zu den vorhandenen Aktionen „Datei anlegen“ (neue Datei) und „Datei bearbeiten“ (ersetzen, also nur mit Versionen), damit gelten deren Schalter im Bereich und in der Vorlage. Höchstgröße 50 MB.
 
@@ -499,7 +501,7 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
 - **Bereich:** 31 bis 730 Tage (die Alarmregeln brauchen 14 Tage Verlauf).
 - **Ändern:** auf der Seite „Regeln“, Block „Löschfrist“. Ein Admin schlägt vor, ein Prüfer stimmt zu, in beide Richtungen. Bis dahin gilt der alte Wert. Ohne Prüfer wird die Änderung markiert und geloggt (wie bei Freigaben, siehe 3).
 - **Prüfkette bleibt prüfbar:** Vor dem Löschen schreibt der Job einen Vermerk ins Log (Monat, Anzahl Einträge, letzter Prüfwert). Die Prüfung beginnt beim ersten verbliebenen Eintrag und vergleicht dessen Vorgänger-Prüfwert mit dem Vermerk: „Prüfkette in Ordnung ab ‹Datum›, davor gelöscht nach Löschfrist“. Ein Monat, der ohne Vermerk fehlt, fällt als Lücke auf.
-- **Mit gelöscht** werden Alarme, erledigte Aufgaben und beendete Not-Aus-Einträge, die älter als die Frist sind. Offene Aufgaben und ein laufender Not-Aus bleiben. Der Postausgang bleibt bei 30 Tagen.
+- **Mit gelöscht** werden Alarme, erledigte Aufgaben und beendete Not-Aus-Einträge, die älter als die Frist sind, und Objekte, die so lange aus ihrer Quelle verschwunden sind. Offene Aufgaben und ein laufender Not-Aus bleiben. Der Postausgang bleibt bei 30 Tagen.
 - **Takt:** einmal täglich nachts im Worker. Er legt die Monatsabschnitte im Voraus an und löscht fällige Monate.
 - **Absicherung:** Ein Trigger verbietet Ändern und Löschen einzelner Einträge. Ganze Monate entfernt nur eine Datenbank-Funktion, die die Frist prüft und den Vermerk schreibt. Weil es bei Coolify nur einen Datenbank-Nutzer gibt, deckt jede andere Lücke die Prüfkette auf.
 - Ein Aussetzen der Löschung („Legal Hold“) gibt es in M6 nicht.

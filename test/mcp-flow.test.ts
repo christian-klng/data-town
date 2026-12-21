@@ -314,6 +314,9 @@ describe("Erster Durchstich: GitHub über MCP", () => {
     expect(repoText).toContain("⚪ Intern");
     expect(repoText).not.toContain("gehaelter");
     expect(repoText).not.toContain("acme/neu");
+    // Die Beschreibung bei GitHub ist Freitext aus der Quelle und wird nicht gespeichert.
+    const [described] = await sql<{ count: number }[]>`select count(*)::int as count from source_objects where metadata ? 'description'`;
+    expect(described!.count).toBe(0);
 
     const issues = await client.callTool({ name: "github_list_issues", arguments: { repo: "acme/website" } });
     const issueText = JSON.stringify(issues.content);

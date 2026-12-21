@@ -32,7 +32,6 @@ interface RepoMetadata {
   installationId: number;
   private: boolean;
   defaultBranch: string;
-  description: string | null;
   archived: boolean;
   htmlUrl: string;
   [key: string]: unknown;
@@ -43,7 +42,6 @@ interface GhRepo {
   full_name: string;
   private: boolean;
   default_branch: string;
-  description: string | null;
   archived: boolean;
   html_url: string;
   updated_at?: string;
@@ -172,12 +170,9 @@ const tools: ToolDefinition[] = [
           url: meta.htmlUrl,
           text: [
             object.name,
-            meta.description ? `Beschreibung: ${meta.description}` : null,
             `Standard-Branch: ${meta.defaultBranch}`,
             `Sichtbarkeit bei GitHub: ${meta.private ? "privat" : "öffentlich"}${meta.archived ? " · archiviert" : ""}`,
-          ]
-            .filter(Boolean)
-            .join("\n"),
+          ].join("\n"),
         };
       });
     },
@@ -882,7 +877,6 @@ export const githubConnector: Connector = {
           installationId: installation.id,
           private: repo.private,
           defaultBranch: repo.default_branch,
-          description: repo.description,
           archived: repo.archived,
           htmlUrl: repo.html_url,
         };

@@ -30,12 +30,17 @@ export async function createTransfer(
 ): Promise<{ url: string; expiresAt: Date }> {
   const token = randomToken();
   const expiresAt = new Date(Date.now() + TRANSFER_MINUTES[input.request.kind] * 60_000);
-  await sql`delete from file_transfers where expires_at < now() - interval '1 day'`;
+  await purgeTransfers(sql);
   await sql`
     insert into file_transfers (token_hash, kind, grant_id, source_id, action_id, path, file_name, version, expires_at)
     values (${sha256Hex(token)}, ${input.request.kind}, ${input.grantId}, ${input.sourceId}, ${input.actionId},
       ${input.request.path}, ${input.request.fileName ?? null}, ${input.request.version ?? null}, ${expiresAt})`;
   return { url: `${input.baseUrl}${TRANSFER_PATH}${token}`, expiresAt };
+}
+
+/** Abgelaufene Adressen samt Dateipfad entfernen. Läuft auch im Worker, eingelöste sind da schon gelöscht. */
+export async function purgeTransfers(sql: AnySql): Promise<void> {
+  await sql`delete from file_transfers where expires_at < now()`;
 }
 
 interface TransferRow {
@@ -63,7 +68,7 @@ export type TransferResult =
   | { kind: "upload"; path: string; message: string };
 
 /**
- * Löst eine Adresse ein. Das Token wird dabei verbraucht, auch wenn danach eine Prüfung scheitert.
+ * Löst eine Adresse ein. Sie wird dabei samt Dateipfad gelöscht, auch wenn danach eine Prüfung scheitert.
  * `body` nur beim Hochladen.
  */
 export async function redeemTransfer(
@@ -73,7 +78,7 @@ export async function redeemTransfer(
   body?: { bytes: Uint8Array; contentType: string },
 ): Promise<TransferResult> {
   const [row] = await deps.sql<TransferRow[]>`
-    update file_transfers set used_at = now()
+    delete from file_transfers
     where token_hash = ${sha256Hex(token)} and kind = ${kind} and used_at is null and expires_at > now()
     returning id, kind, grant_id, source_id, action_id, path, file_name, version`;
   if (!row) throw new TransferError(404, "Adresse ungültig, abgelaufen oder schon benutzt. Bitte über den MCP eine neue holen.");
