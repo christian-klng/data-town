@@ -731,35 +731,6 @@ button {
   height: 8px;
 }
 
-.dt-dot-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  cursor: pointer;
-}
-
-.dt-dot-button:hover {
-  background: #f4f4f5;
-}
-
-.dt-dot-button:disabled {
-  cursor: default;
-  background: transparent;
-}
-
-/* Geerbte Einstufung: Punkt mit gestricheltem Ring. */
-.dt-dot-inherited {
-  padding: 2px;
-  border: 1px dashed var(--dt-faint);
-  border-radius: 50%;
-}
-
 /* Baum: Einrückung für Ordner unter Postfach oder Ordner. */
 .dt-area-row.child .dt-area-name {
   padding-left: calc(var(--depth) * 16px);
@@ -806,6 +777,142 @@ button {
 
 .dt-suggest:disabled {
   cursor: default;
+}
+
+/* Seite „Einstufung“: Quellen als ausklappbare Gruppen, Stufen als Badges. */
+.dt-class-group {
+  border: 1px solid var(--dt-border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.dt-class-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-height: 40px;
+  padding: 5px 12px;
+  border-top: 1px solid var(--dt-divider);
+}
+
+.dt-class-row.head {
+  min-height: 48px;
+  border-top: 0;
+  background: #fafafb;
+}
+
+.dt-class-row:not(.head):hover {
+  background: var(--dt-app-bg);
+}
+
+.dt-class-row.context .dt-class-toggle {
+  color: var(--dt-muted);
+}
+
+.dt-class-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dt-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dt-class-row.head .dt-class-toggle {
+  flex: 1 1 260px;
+}
+
+.dt-class-toggle.leaf {
+  padding-left: 22px;
+  cursor: default;
+}
+
+.dt-class-toggle svg {
+  flex-shrink: 0;
+}
+
+.dt-class-name {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.dt-class-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.dt-class-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: var(--dt-active);
+  color: var(--dt-text-2);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+button.dt-class-badge {
+  cursor: pointer;
+}
+
+button.dt-class-badge:hover:not(:disabled) {
+  border-color: var(--dt-faint);
+}
+
+button.dt-class-badge:disabled {
+  cursor: default;
+}
+
+.dt-class-badge.option {
+  background: transparent;
+  color: var(--dt-muted);
+  font-weight: 400;
+}
+
+.dt-class-row.head .dt-class-badge.option {
+  border-color: var(--dt-border);
+  background: #fff;
+  color: var(--dt-text-2);
+}
+
+.dt-class-badge.public {
+  background: #e6f5ed;
+  color: #1f6b45;
+}
+
+.dt-class-badge.personal {
+  background: #fbf3d9;
+  color: #7a5b00;
+}
+
+.dt-class-badge.blocked {
+  background: #fdeaea;
+  color: #a32a2a;
+}
+
+.dt-class-badge.unclassified {
+  background: transparent;
+  color: var(--dt-muted);
+}
+
+.dt-class-badge.inherited {
+  border: 1px dashed var(--dt-faint);
+  background: transparent;
 }
 
 .dt-toggle.inherited[aria-pressed="true"] {

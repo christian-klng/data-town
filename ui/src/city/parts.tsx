@@ -1,5 +1,5 @@
-import { Menu, Tooltip } from "@mantine/core";
-import { IconArrowBackUp, IconBolt, IconCheck, IconEye, IconInfoCircle, IconPencil } from "@tabler/icons-react";
+import { Tooltip } from "@mantine/core";
+import { IconBolt, IconCheck, IconEye, IconInfoCircle, IconPencil, IconX } from "@tabler/icons-react";
 import { CLASSIFICATION_HINTS, CLASSIFICATION_LABELS, CLASSIFICATIONS, type ActionLevel, type Classification, type CityObject } from "../api";
 
 /** Kleine Bausteine der Stadt-Oberfläche: Einstufungspunkte, Rechte-Schalter, Anteilsbalken. */
@@ -25,73 +25,79 @@ export function ClassDot({ value, large }: { value: Classification; large?: bool
 }
 
 /**
- * Einstufungspunkt, den ein Admin anklicken kann, um die Stufe zu ändern.
- * Unterobjekte (Ordner) können zurück auf „geerbt“; eine geerbte Stufe zeigt der Punkt mit gestricheltem Ring.
+ * Einstufung als Badges: Solange nichts gewählt ist, stehen alle vier Stufen zur Wahl, danach nur noch die gewählte.
+ * Ein Klick auf eine eigene Stufe wählt sie ab (`onClear`). Bei einer geerbten Stufe und bei einer ganzen Quelle
+ * zeigt er nur wieder die Auswahl, geändert wird erst mit der neuen Wahl.
  */
-export function ClassPicker({
+export function ClassBadges({
+  name,
   value,
-  editable,
-  inheritable = false,
   inherited = false,
-  onChange,
+  editable,
+  busy,
+  choosing,
+  onChoose,
+  onPick,
+  onClear,
 }: {
-  value: Classification;
-  editable: boolean;
-  /** Hat ein Elternobjekt: „Vom Ordner darüber erben“ anbieten. */
-  inheritable?: boolean;
+  name: string;
+  /** "mixed": eine Quelle, deren Objekte verschiedene Stufen haben. */
+  value: Classification | "mixed";
   inherited?: boolean;
-  onChange: (value: Classification | "inherit") => void;
+  editable: boolean;
+  busy: boolean;
+  choosing: boolean;
+  onChoose: (choosing: boolean) => void;
+  onPick: (value: Classification) => void;
+  onClear?: () => void;
 }) {
-  const label = `Einstufung: ${CLASSIFICATION_LABELS[value]}${inherited ? " (geerbt)" : ""}`;
-  const dot = (
-    <span className={inherited ? "dt-dot-inherited" : undefined} style={{ display: "inline-flex" }}>
-      <ClassDot value={value} large />
-    </span>
-  );
+  const label = value === "mixed" ? "Gemischt" : CLASSIFICATION_LABELS[value];
   if (!editable) {
     return (
-      <Tooltip label={label} withArrow openDelay={300}>
-        <span className="dt-dot-button" aria-label={label} role="img">
-          {dot}
+      <span className="dt-class-badges">
+        <span className={`dt-class-badge ${value}`}>
+          {value !== "mixed" && <ClassDot value={value} />}
+          {label}
+          {inherited && value !== "unclassified" && " · geerbt"}
         </span>
-      </Tooltip>
+      </span>
+    );
+  }
+  if (value !== "unclassified" && !choosing) {
+    const clears = onClear && !inherited;
+    return (
+      <span className="dt-class-badges">
+        <button
+          key={value}
+          type="button"
+          className={`dt-class-badge ${value}${inherited ? " inherited" : ""}`}
+          aria-label={`${name}: ${label}${inherited ? " (geerbt)" : ""}. ${clears ? "Abwählen" : "Ändern"}`}
+          title={clears ? "Klicken zum Abwählen" : "Klicken zum Ändern"}
+          disabled={busy}
+          onClick={() => (clears ? onClear() : onChoose(true))}
+        >
+          {value !== "mixed" && <ClassDot value={value} />}
+          {label}
+          {inherited && " · geerbt"}
+          {clears && <IconX size={11} stroke={2} />}
+        </button>
+      </span>
     );
   }
   return (
-    <Menu position="bottom-start" shadow="xl" width={250}>
-      <Menu.Target>
-        <button type="button" className="dt-dot-button" aria-label={`${label}. Ändern`}>
-          {dot}
+    <span className="dt-class-badges" role="group" aria-label={`${name} einstufen als`}>
+      {CLASSIFICATIONS.filter((option) => option !== "unclassified").map((option) => (
+        <button key={option} type="button" className="dt-class-badge option" title={CLASSIFICATION_HINTS[option]} disabled={busy} onClick={() => onPick(option)}>
+          <ClassDot value={option} />
+          {CLASSIFICATION_LABELS[option]}
         </button>
-      </Menu.Target>
-      <Menu.Dropdown>
-        <Menu.Label>Einstufen als</Menu.Label>
-        {CLASSIFICATIONS.map((option) => (
-          <Menu.Item
-            key={option}
-            leftSection={<ClassDot value={option} large />}
-            onClick={() => (option !== value || inherited) && onChange(option)}
-            style={option === value && !inherited ? { background: "var(--dt-accent-soft)" } : undefined}
-          >
-            <span style={{ fontWeight: 500 }}>{CLASSIFICATION_LABELS[option]}</span>
-            <span style={{ color: "var(--dt-muted)", fontSize: 12 }}> · {CLASSIFICATION_HINTS[option]}</span>
-          </Menu.Item>
-        ))}
-        {inheritable && (
-          <>
-            <Menu.Divider />
-            <Menu.Item
-              leftSection={<IconArrowBackUp size={15} stroke={1.8} />}
-              onClick={() => !inherited && onChange("inherit")}
-              style={inherited ? { background: "var(--dt-accent-soft)" } : undefined}
-            >
-              <span style={{ fontWeight: 500 }}>Geerbt</span>
-              <span style={{ color: "var(--dt-muted)", fontSize: 12 }}> · wie der Ordner darüber</span>
-            </Menu.Item>
-          </>
-        )}
-      </Menu.Dropdown>
-    </Menu>
+      ))}
+      {choosing && value !== "unclassified" && (
+        <button type="button" className="dt-class-badge option" aria-label="Auswahl schließen" title="Auswahl schließen" onClick={() => onChoose(false)}>
+          <IconX size={12} stroke={2} />
+        </button>
+      )}
+    </span>
   );
 }
 
