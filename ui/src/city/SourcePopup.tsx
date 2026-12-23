@@ -32,7 +32,8 @@ import {
 import { EndStopModal, StartStopModal } from "../components/StopDialogs";
 import { HEALTH_COLORS, sourceIcon } from "./CityMap";
 import { LEVEL_RANK, LevelIcon, nextLevel, reasonFor, RightToggle, ToggleHeads, toggleStates, type ToggleState } from "./parts";
-import { classificationLock, sourceLock } from "./lock";
+import { classificationLock, nothingClassified, sourceLock } from "./lock";
+import { SourceClassify } from "./SourceClassify";
 import { isTree, treeRows, type TreeRow } from "./tree";
 
 /** Quellen mit Anmeldung per OAuth (KONZEPT.md, Abschnitt 5): „Neu verbinden“ statt Passwort. */
@@ -94,6 +95,8 @@ export function SourcePopup(props: SourcePopupProps) {
     });
   /** Ohne gewählte Person sehen Admins und Prüfer die Grenzen der Bereiche. */
   const areaMode = !person && full;
+  /** Noch nichts eingestuft: Rechte gibt es erst danach, also zuerst die Einstufung anbieten. */
+  const classifyFirst = full && nothingClassified(source.objects);
 
   const rows = useMemo((): TreeRow[] => {
     const needle = query.trim().toLowerCase();
@@ -206,8 +209,12 @@ export function SourcePopup(props: SourcePopupProps) {
       )}
 
       <div className="dt-props">
-        <span className="label">Global</span>
-        <GlobalToggles source={source} canEdit={canEdit} busy={props.busy} onSet={props.onSetAccess} />
+        {!classifyFirst && (
+          <>
+            <span className="label">Global</span>
+            <GlobalToggles source={source} canEdit={canEdit} busy={props.busy} onSet={props.onSetAccess} />
+          </>
+        )}
         <span className="label">Zugang</span>
         <span className="dt-ellipsis">{source.connection}</span>
         <span className="label">Ansicht</span>
@@ -288,8 +295,10 @@ export function SourcePopup(props: SourcePopupProps) {
         </Text>
       )}
 
+      {classifyFirst && <SourceClassify source={source} canEdit={canEdit} />}
+
       <div style={{ display: "flex", flexDirection: "column" }}>
-        {source.objects.length > 10 && (
+        {!classifyFirst && source.objects.length > 10 && (
           <TextInput
             size="xs"
             mb={6}
@@ -300,16 +309,18 @@ export function SourcePopup(props: SourcePopupProps) {
             aria-label="Objekte durchsuchen"
           />
         )}
-        <div className="dt-table-head">
-          <span>Bereich</span>
-          {(person || areaMode) && <ToggleHeads trailing={!person && areaMode} />}
-        </div>
+        {!classifyFirst && (
+          <div className="dt-table-head">
+            <span>Bereich</span>
+            {(person || areaMode) && <ToggleHeads trailing={!person && areaMode} />}
+          </div>
+        )}
         {rows.length === 0 && (
           <Text size="sm" c="dimmed" py="sm">
             {query ? "Nichts gefunden." : source.kind === "github" ? "Noch keine Objekte. Nach der Installation der App synchronisieren." : "Noch keine Objekte."}
           </Text>
         )}
-        {rows.map(({ object, depth, label }) => {
+        {!classifyFirst && rows.map(({ object, depth, label }) => {
           const grant = grants.get(object.id);
           const level = grantLevel(grant);
           const states = toggleStates(object, level);
@@ -383,7 +394,7 @@ export function SourcePopup(props: SourcePopupProps) {
             {person ? " anderer Personen" : ""}. {full ? "Rechte darauf setzen Sie, wenn Sie die Person wählen, der es gehört." : ""}
           </Text>
         )}
-        {!person && full && (
+        {!classifyFirst && !person && full && (
           <Text size="xs" c="dimmed" py="sm">
             Die Schalter zeigen, was in jedem Bereich höchstens möglich ist; Unterordner übernehmen es vom Ordner darüber.
             Aufklappen zeigt die einzelnen Aktionen. {canEdit ? "Bewohner wählen, um Rechte einer Person zu setzen." : "Bewohner wählen, um Rechte einer Person zu sehen."}

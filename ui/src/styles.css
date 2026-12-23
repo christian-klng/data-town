@@ -891,6 +891,25 @@ button.dt-class-badge:disabled {
   color: var(--dt-text-2);
 }
 
+/* Quellen-Popup, solange noch nichts eingestuft ist. */
+.dt-classify-source {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--dt-border);
+}
+
+.dt-classify-source .dt-class-badges {
+  margin-left: 0;
+}
+
+.dt-classify-source .dt-class-badge.option {
+  border-color: var(--dt-border);
+  color: var(--dt-text-2);
+}
+
 .dt-class-badge.public {
   background: #e6f5ed;
   color: #1f6b45;

@@ -1,23 +1,20 @@
 import { ActionIcon, Alert, Button, Group, Loader, Modal, SegmentedControl, Text, TextInput, Tooltip } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { IconChevronDown, IconChevronRight, IconRefresh, IconSearch, IconWorld } from "@tabler/icons-react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api, ApiError, CLASSIFICATION_LABELS, CLASSIFICATIONS, formatRelative, type Classification, type CityObject, type CitySource, type Me } from "../api";
-import { planBulk, undoSteps, type BulkPlan, type ClassifyValue } from "../city/classify";
+import { planBulk, type BulkPlan, type ClassifyValue } from "../city/classify";
 import { sourceIcon } from "../city/CityMap";
 import { ClassBadges, ClassDot, InfoLabel } from "../city/parts";
 import { treeRows } from "../city/tree";
+import { objectNames, useClassify } from "../city/useClassify";
+import { queryParam } from "../router";
 import { useCity } from "../shell";
-
-/** So viele Objekte nimmt die Schnittstelle auf einmal an. */
-const MAX_IDS = 1000;
 
 const HELP =
   "Nicht eingestufte und gesperrte Objekte sieht die KI nicht. Ein Klick an der Quelle stuft alle ein, die dort noch offen sind. Ordner erben die Stufe des Ordners darüber, bis Sie eine eigene setzen. Die Weltkugel heißt: in der Quelle öffentlich. Fehlt sie, ist das keine Garantie, denn Data Town sieht nicht jede Freigabe.";
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-const names = (objects: CityObject[]) =>
-  objects.length > 3 ? `${objects.slice(0, 3).map((object) => object.name).join(", ")} und ${objects.length - 3} weitere` : objects.map((object) => object.name).join(", ");
 
 interface SourceGroup {
   source: CitySource;
@@ -37,10 +34,15 @@ export function ClassifyPage({ me }: { me: Me }) {
   /** Quelle oder Objekt, bei dem gerade alle Stufen zur Wahl stehen, obwohl schon eine gilt. */
   const [choosing, setChoosing] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ source: CitySource; value: Classification; plan: BulkPlan<CityObject> } | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { busy, classify: change, runPlan: runChange } = useClassify();
   const [syncing, setSyncing] = useState<Set<string>>(new Set());
-  /** Nur die letzte Änderung lässt sich zurücknehmen, sonst überschreibt ein älterer Hinweis eine neuere. */
-  const undoNotice = useRef<string | null>(null);
+
+  /** Aus dem Stadtplan geöffnet: Diese Quelle ist aufgeklappt und im Blick. */
+  const [linkedId] = useState(() => queryParam("quelle"));
+  const loaded = city !== null;
+  useEffect(() => {
+    if (loaded && linkedId) document.getElementById(`quelle-${linkedId}`)?.scrollIntoView({ block: "start" });
+  }, [loaded, linkedId]);
 
   // Persönliche Postfächer stehen hier nur als Anzahl (KONZEPT.md, Abschnitt 8).
   const sources = useMemo(
@@ -112,48 +114,13 @@ export function ClassifyPage({ me }: { me: Me }) {
     }
   };
 
-  const send = async (steps: { ids: string[]; classification: ClassifyValue }[]) => {
-    setBusy(true);
-    try {
-      for (const { ids, classification } of steps)
-        for (let start = 0; start < ids.length; start += MAX_IDS)
-          await api.post("/api/admin/objects/classify", { ids: ids.slice(start, start + MAX_IDS), classification });
-      return true;
-    } catch (err) {
-      notifications.show({ color: "red", message: err instanceof ApiError ? err.message : String(err) });
-      return false;
-    } finally {
-      await reload();
-      setBusy(false);
-    }
-  };
-
-  const classify = async (objects: CityObject[], classification: ClassifyValue, message: string) => {
-    const undo = undoSteps(objects);
+  const classify = (objects: CityObject[], value: ClassifyValue, message: string) => {
     setChoosing(null);
-    if (undoNotice.current) notifications.hide(undoNotice.current);
-    if (!(await send([{ ids: objects.map((object) => object.id), classification }]))) return;
-    const id = notifications.show({
-      color: "brand",
-      autoClose: 10_000,
-      message: (
-        <Group justify="space-between" wrap="nowrap" gap="sm">
-          <span>{message}</span>
-          <Button
-            size="compact-sm"
-            variant="default"
-            style={{ flexShrink: 0 }}
-            onClick={async () => {
-              notifications.hide(id);
-              if (await send(undo)) notifications.show({ color: "brand", message: "Rückgängig gemacht." });
-            }}
-          >
-            Rückgängig
-          </Button>
-        </Group>
-      ),
-    });
-    undoNotice.current = id;
+    return change(objects, value, message);
+  };
+  const runPlan = (source: CitySource, value: Classification, plan: BulkPlan<CityObject>) => {
+    setChoosing(null);
+    return runChange(source.name, value, plan);
   };
 
   const classifyObject = (object: CityObject, label: string, value: Classification) =>
@@ -164,14 +131,6 @@ export function ClassifyPage({ me }: { me: Me }) {
     object.parentId
       ? classify([object], "inherit", `${label} erbt wieder vom Ordner darüber.`)
       : classify([object], "unclassified", `${label} ist nicht mehr eingestuft und für die KI gesperrt.`);
-
-  const runPlan = (source: CitySource, value: Classification, plan: BulkPlan<CityObject>) =>
-    classify(
-      plan.targets,
-      value,
-      `${source.name}: ${count(plan.affected, "Objekt", "Objekte")} eingestuft als ${CLASSIFICATION_LABELS[value]}.` +
-        (plan.skipped.length > 0 ? ` Wegen eines strengeren Vorschlags noch offen: ${names(plan.skipped)}.` : ""),
-    );
 
   const classifySource = ({ source, matches }: SourceGroup, value: Classification) => {
     const plan = planBulk(matches, value);
@@ -210,13 +169,13 @@ export function ClassifyPage({ me }: { me: Me }) {
 
       {groups.map((group) => {
         const { source, matches, visible } = group;
-        const open = isOpen(source.id, sources.length === 1);
+        const open = isOpen(source.id, sources.length === 1 || source.id === linkedId);
         const openCount = matches.filter((object) => object.classification === "unclassified").length;
         const suggestions = matches.filter((object) => object.suggestion).length;
         const levels = new Set(matches.map((object) => object.classification));
         const matchIds = new Set(matches.map((object) => object.id));
         return (
-          <section key={source.id} className="dt-class-group" aria-label={source.name}>
+          <section key={source.id} id={`quelle-${source.id}`} className="dt-class-group" aria-label={source.name}>
             <div className="dt-class-row head">
               <button type="button" className="dt-class-toggle" aria-expanded={open} onClick={() => setOpen(source.id, !open)}>
                 {open ? <IconChevronDown size={15} /> : <IconChevronRight size={15} />}
@@ -345,7 +304,7 @@ export function ClassifyPage({ me }: { me: Me }) {
         {confirm && (
           <>
             <Text>
-              {confirm.source.name}: {count(confirm.plan.affected, "Objekt wird", "Objekte werden")} {CLASSIFICATION_LABELS[confirm.value]} ({names(confirm.plan.targets)}).
+              {confirm.source.name}: {count(confirm.plan.affected, "Objekt wird", "Objekte werden")} {CLASSIFICATION_LABELS[confirm.value]} ({objectNames(confirm.plan.targets)}).
               Eigene Stufen von Unterordnern bleiben.
             </Text>
             {confirmBlocked > 0 && (
