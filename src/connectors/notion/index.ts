@@ -45,6 +45,8 @@ interface NotionPage {
   object: "page";
   id: string;
   url?: string;
+  /** Adresse im Web, wenn veröffentlicht, sonst null. */
+  public_url?: string | null;
   parent: NotionParent;
   archived?: boolean;
   in_trash?: boolean;
@@ -55,6 +57,8 @@ interface NotionDatabase {
   object: "database";
   id: string;
   url?: string;
+  /** Adresse im Web, wenn veröffentlicht, sonst null. */
+  public_url?: string | null;
   parent: NotionParent;
   archived?: boolean;
   in_trash?: boolean;
@@ -78,6 +82,8 @@ interface ObjectMeta {
   id: string;
   type: "page" | "database";
   url: string | null;
+  /** Im Web veröffentlicht. */
+  published: boolean;
   [key: string]: unknown;
 }
 
@@ -153,7 +159,7 @@ async function listObjects(ctx: ConnectorContext): Promise<DiscoveredObject[]> {
       externalId: plainId(item.id),
       kind: item.object,
       name: nameOf(item),
-      metadata: { id: item.id, type: item.object, url: item.url ?? null } satisfies ObjectMeta,
+      metadata: { id: item.id, type: item.object, url: item.url ?? null, published: Boolean(item.public_url) } satisfies ObjectMeta,
       ...(parent ? { parentExternalId: parent } : {}),
     });
   }
@@ -440,6 +446,9 @@ export const notionConnector: Connector = {
   tools,
   healthCheck,
   listObjects,
+  publicNote(object) {
+    return (object.metadata as Partial<ObjectMeta>).published ? "In Notion im Web veröffentlicht" : null;
+  },
   oauth: {
     authorizeUrl: () => `${API}/oauth/authorize`,
     tokenUrl: () => `${API}/oauth/token`,

@@ -21,6 +21,7 @@ interface Board {
   id: string;
   name: string;
   viewLink?: string;
+  policy?: { sharingPolicy?: { access?: string; accessPasswordRequired?: boolean } };
   modifiedAt?: string;
 }
 interface Item {
@@ -33,8 +34,14 @@ interface Item {
 interface BoardMeta {
   id: string;
   viewLink: string | null;
+  /** Öffentlicher Zugriff auf das Board: private, view, comment oder edit. null = von Miro nicht gemeldet. */
+  publicAccess: string | null;
+  publicPassword: boolean;
   [key: string]: unknown;
 }
+
+/** Was jeder mit dem Link darf. Zugriff nur für Team oder Firma zählt nicht als öffentlich. */
+const PUBLIC_ACCESS: Record<string, string> = { view: "ansehen", comment: "kommentieren", edit: "bearbeiten" };
 
 const miro = <T>(ctx: ConnectorContext, path: string) => bearerJson<T>(ctx, `${API}${path}`);
 
@@ -60,7 +67,12 @@ async function listObjects(ctx: ConnectorContext): Promise<DiscoveredObject[]> {
         externalId: board.id,
         kind: "board",
         name: uniqueName(nameSegment(board.name), board.id, taken),
-        metadata: { id: board.id, viewLink: board.viewLink ?? null } satisfies BoardMeta,
+        metadata: {
+          id: board.id,
+          viewLink: board.viewLink ?? null,
+          publicAccess: board.policy?.sharingPolicy?.access ?? null,
+          publicPassword: board.policy?.sharingPolicy?.accessPasswordRequired === true,
+        } satisfies BoardMeta,
       });
     }
     if (page.data.length < 50 || (page.total !== undefined && offset + 50 >= page.total)) break;
@@ -145,6 +157,11 @@ export const miroConnector: Connector = {
   tools,
   healthCheck,
   listObjects,
+  publicNote(object) {
+    const { publicAccess, publicPassword } = object.metadata as Partial<BoardMeta>;
+    const can = publicAccess ? PUBLIC_ACCESS[publicAccess] : undefined;
+    return can ? `In Miro per Link öffentlich: ${can}${publicPassword ? ", mit Passwort" : ""}` : null;
+  },
   oauth: {
     authorizeUrl: () => "https://miro.com/oauth/authorize",
     tokenUrl: () => `${API}/v1/oauth/token`,
