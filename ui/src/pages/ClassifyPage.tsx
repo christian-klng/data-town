@@ -281,7 +281,7 @@ export function ClassifyPage({ me }: { me: Me }) {
                 <span className="dt-class-name">{label}</span>
                 {below.length > 0 && !expanded && (
                   <span className="dt-tag">
-                    {below.length} darunter{suggestionsBelow > 0 && ` · ${count(suggestionsBelow, "Vorschlag", "Vorschläge")}`}
+                    {below.length}{suggestionsBelow > 0 && ` · ${count(suggestionsBelow, "Vorschlag", "Vorschläge")}`}
                   </span>
                 )}
               </>
