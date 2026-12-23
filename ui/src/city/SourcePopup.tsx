@@ -31,7 +31,7 @@ import {
 } from "../api";
 import { EndStopModal, StartStopModal } from "../components/StopDialogs";
 import { HEALTH_COLORS, sourceIcon } from "./CityMap";
-import { LEVEL_RANK, LevelIcon, nextLevel, reasonFor, RightToggle, ToggleHeads, toggleStates, type ToggleState } from "./parts";
+import { InfoLabel, LEVEL_RANK, LevelIcon, nextLevel, reasonFor, RightToggle, ToggleHeads, toggleStates, type ToggleState } from "./parts";
 import { classificationLock, nothingClassified, sourceLock } from "./lock";
 import { SourceClassify } from "./SourceClassify";
 import { canRename, RenameFolder } from "./RenameFolder";
@@ -98,6 +98,14 @@ export function SourcePopup(props: SourcePopupProps) {
   const areaMode = !person && full;
   /** Noch nichts eingestuft: Rechte gibt es erst danach, also zuerst die Einstufung anbieten. */
   const classifyFirst = full && nothingClassified(source.objects);
+
+  const areaHelp =
+    "Die Schalter zeigen, was in jedem Bereich höchstens möglich ist; Unterordner übernehmen es vom Ordner darüber. Aufklappen zeigt die einzelnen Aktionen. " +
+    (canEdit ? "Bewohner wählen, um Rechte einer Person zu setzen." : "Bewohner wählen, um Rechte einer Person zu sehen.");
+  /** Persönliche Postfächer, die in dieser Ansicht ausgeblendet sind. */
+  const hiddenPersonal = source.hiddenPersonal ?? 0;
+  const personalText = `${hiddenPersonal} ${hiddenPersonal === 1 ? "persönliches Postfach" : "persönliche Postfächer"}${person ? " anderer Personen" : ""}`;
+  const personalHelp = `Ordner und Rechte sehen Sie, wenn Sie im Stadtplan die Person wählen, der ${hiddenPersonal === 1 ? "das Postfach" : "ein Postfach"} gehört.`;
 
   const rows = useMemo((): TreeRow[] => {
     const needle = query.trim().toLowerCase();
@@ -312,11 +320,11 @@ export function SourcePopup(props: SourcePopupProps) {
         )}
         {!classifyFirst && (
           <div className="dt-table-head">
-            <span>Bereich</span>
+            {areaMode ? <InfoLabel info={areaHelp}>Bereich</InfoLabel> : <span>Bereich</span>}
             {(person || areaMode) && <ToggleHeads trailing={!person && areaMode} />}
           </div>
         )}
-        {rows.length === 0 && (
+        {rows.length === 0 && (query || hiddenPersonal === 0) && (
           <Text size="sm" c="dimmed" py="sm">
             {query ? "Nichts gefunden." : source.kind === "github" ? "Noch keine Objekte. Nach der Installation der App synchronisieren." : "Noch keine Objekte."}
           </Text>
@@ -390,16 +398,9 @@ export function SourcePopup(props: SourcePopupProps) {
             </Fragment>
           );
         })}
-        {(source.hiddenPersonal ?? 0) > 0 && (
-          <Text size="xs" c="dimmed" py="sm">
-            {source.hiddenPersonal} {source.hiddenPersonal === 1 ? "persönliches Postfach" : "persönliche Postfächer"}
-            {person ? " anderer Personen" : ""}. {full ? "Rechte darauf setzen Sie, wenn Sie die Person wählen, der es gehört." : ""}
-          </Text>
-        )}
-        {!classifyFirst && !person && full && (
-          <Text size="xs" c="dimmed" py="sm">
-            Die Schalter zeigen, was in jedem Bereich höchstens möglich ist; Unterordner übernehmen es vom Ordner darüber.
-            Aufklappen zeigt die einzelnen Aktionen. {canEdit ? "Bewohner wählen, um Rechte einer Person zu setzen." : "Bewohner wählen, um Rechte einer Person zu sehen."}
+        {hiddenPersonal > 0 && (
+          <Text component="div" size="xs" c="dimmed" py="sm">
+            {full ? <InfoLabel info={personalHelp}>{personalText}</InfoLabel> : personalText}
           </Text>
         )}
       </div>
