@@ -1,16 +1,19 @@
-import { Alert, Button, Group, Loader, Modal, SegmentedControl, Text, TextInput } from "@mantine/core";
+import { ActionIcon, Alert, Button, Group, Loader, Modal, SegmentedControl, Text, TextInput } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
-import { IconChevronDown, IconChevronRight, IconSearch } from "@tabler/icons-react";
+import { IconChevronDown, IconChevronRight, IconRefresh, IconSearch } from "@tabler/icons-react";
 import { useMemo, useRef, useState } from "react";
-import { api, ApiError, CLASSIFICATION_LABELS, CLASSIFICATIONS, type Classification, type CityObject, type CitySource, type Me } from "../api";
+import { api, ApiError, CLASSIFICATION_LABELS, CLASSIFICATIONS, formatRelative, type Classification, type CityObject, type CitySource, type Me } from "../api";
 import { planBulk, undoSteps, type BulkPlan, type ClassifyValue } from "../city/classify";
 import { sourceIcon } from "../city/CityMap";
-import { ClassBadges, ClassDot } from "../city/parts";
+import { ClassBadges, ClassDot, InfoLabel } from "../city/parts";
 import { treeRows } from "../city/tree";
 import { useCity } from "../shell";
 
 /** So viele Objekte nimmt die Schnittstelle auf einmal an. */
 const MAX_IDS = 1000;
+
+const HELP =
+  "Nicht eingestufte und gesperrte Objekte sieht die KI nicht. Ein Klick an der Quelle stuft alle ein, die dort noch offen sind. Ordner erben die Stufe des Ordners darüber, bis Sie eine eigene setzen.";
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const names = (objects: CityObject[]) =>
@@ -35,6 +38,7 @@ export function ClassifyPage({ me }: { me: Me }) {
   const [choosing, setChoosing] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ source: CitySource; value: Classification; plan: BulkPlan<CityObject> } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [syncing, setSyncing] = useState<Set<string>>(new Set());
   /** Nur die letzte Änderung lässt sich zurücknehmen, sonst überschreibt ein älterer Hinweis eine neuere. */
   const undoNotice = useRef<string | null>(null);
 
@@ -64,9 +68,10 @@ export function ClassifyPage({ me }: { me: Me }) {
           }
           return { source, matches, visible: source.objects.filter((object) => ids.has(object.id)) };
         })
-        .filter((group) => group.matches.length > 0)
+        // Ohne Filter auch leere Quellen: Dort hilft oft das Synchronisieren.
+        .filter((group) => group.matches.length > 0 || !filtering)
         .sort((a, b) => a.source.name.localeCompare(b.source.name, "de")),
-    [sources, filter, needle],
+    [sources, filter, needle, filtering],
   );
 
   const counts = useMemo(() => {
@@ -91,6 +96,21 @@ export function ClassifyPage({ me }: { me: Me }) {
   const toggleKey = (id: string) => (filtering ? `filter:${id}` : id);
   const isOpen = (id: string, fallback: boolean) => toggled[toggleKey(id)] ?? (filtering || fallback);
   const setOpen = (id: string, open: boolean) => setToggled((current) => ({ ...current, [toggleKey(id)]: open }));
+
+  const sync = async (source: CitySource) => {
+    setSyncing((current) => new Set(current).add(source.id));
+    try {
+      const { result } = await api.post<{ result: { added?: string[]; error?: string | null } }>(`/api/admin/sources/${source.id}/sync`);
+      const added = result.added?.length ?? 0;
+      if (result.error) notifications.show({ color: "red", message: `${source.name}: Synchronisierung fehlgeschlagen. ${result.error}` });
+      else notifications.show({ color: "brand", message: `${source.name} synchronisiert${added > 0 ? `, ${count(added, "neues Objekt", "neue Objekte")}` : ""}.` });
+    } catch (err) {
+      notifications.show({ color: "red", message: err instanceof ApiError ? err.message : String(err) });
+    } finally {
+      await reload();
+      setSyncing((current) => new Set([...current].filter((id) => id !== source.id)));
+    }
+  };
 
   const send = async (steps: { ids: string[]; classification: ClassifyValue }[]) => {
     setBusy(true);
@@ -166,27 +186,25 @@ export function ClassifyPage({ me }: { me: Me }) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      <Text c="dimmed" maw={680}>
-        Nicht eingestufte und gesperrte Objekte sieht die KI nicht. Ein Klick an der Quelle stuft alle ein, die dort noch offen sind. Ordner erben die Stufe des
-        Ordners darüber, bis Sie eine eigene setzen.
-      </Text>
       <Group justify="space-between" wrap="wrap">
-        <SegmentedControl
-          value={filter}
-          onChange={(value) => setFilter(value as typeof filter)}
-          data={[
-            { value: "all", label: `Alle ${counts.all ?? 0}` },
-            ...CLASSIFICATIONS.map((value) => ({
-              value,
-              label: (
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                  <ClassDot value={value} />
-                  {CLASSIFICATION_LABELS[value]} {counts[value] ?? 0}
-                </span>
-              ),
-            })),
-          ]}
-        />
+        <InfoLabel info={HELP}>
+          <SegmentedControl
+            value={filter}
+            onChange={(value) => setFilter(value as typeof filter)}
+            data={[
+              { value: "all", label: `Alle ${counts.all ?? 0}` },
+              ...CLASSIFICATIONS.map((value) => ({
+                value,
+                label: (
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                    <ClassDot value={value} />
+                    {CLASSIFICATION_LABELS[value]} {counts[value] ?? 0}
+                  </span>
+                ),
+              })),
+            ]}
+          />
+        </InfoLabel>
         <TextInput placeholder="Suchen" leftSection={<IconSearch size={14} />} value={query} onChange={(event) => setQuery(event.currentTarget.value)} w={240} aria-label="Objekte suchen" />
       </Group>
 
@@ -206,19 +224,40 @@ export function ClassifyPage({ me }: { me: Me }) {
                 <span style={{ fontWeight: 600 }}>{source.name}</span>
                 <span className="dt-tag">
                   {filtering ? `${matches.length} Treffer` : count(matches.length, "Objekt", "Objekte")}
-                  {openCount > 0 ? ` · ${openCount} offen` : " · alle eingestuft"}
+                  {matches.length > 0 && (openCount > 0 ? ` · ${openCount} offen` : " · alle eingestuft")}
                   {suggestions > 0 && ` · ${count(suggestions, "Vorschlag", "Vorschläge")}`}
+                  {` · ${formatRelative(source.lastSyncAt)} synchronisiert`}
                 </span>
               </button>
-              <ClassBadges
-                name={filtering ? `Treffer in ${source.name}` : source.name}
-                value={openCount > 0 ? "unclassified" : levels.size === 1 ? [...levels][0]! : "mixed"}
-                editable={canEdit}
-                busy={busy}
-                choosing={choosing === source.id}
-                onChoose={(value) => setChoosing(value ? source.id : null)}
-                onPick={(value) => classifySource(group, value)}
-              />
+              {source.lastSyncError && (
+                <span className="dt-tag warn" title={source.lastSyncError}>
+                  Sync-Fehler
+                </span>
+              )}
+              {canEdit && (
+                <ActionIcon
+                  size="sm"
+                  variant="subtle"
+                  color="gray"
+                  aria-label={`${source.name} synchronisieren`}
+                  title="Jetzt synchronisieren"
+                  loading={syncing.has(source.id)}
+                  onClick={() => sync(source)}
+                >
+                  <IconRefresh size={13} />
+                </ActionIcon>
+              )}
+              {matches.length > 0 && (
+                <ClassBadges
+                  name={filtering ? `Treffer in ${source.name}` : source.name}
+                  value={openCount > 0 ? "unclassified" : levels.size === 1 ? [...levels][0]! : "mixed"}
+                  editable={canEdit}
+                  busy={busy}
+                  choosing={choosing === source.id}
+                  onChoose={(value) => setChoosing(value ? source.id : null)}
+                  onPick={(value) => classifySource(group, value)}
+                />
+              )}
             </div>
             {open && renderRows()}
           </section>

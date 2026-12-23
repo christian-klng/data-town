@@ -825,10 +825,6 @@ button {
   cursor: pointer;
 }
 
-.dt-class-row.head .dt-class-toggle {
-  flex: 1 1 260px;
-}
-
 .dt-class-toggle.leaf {
   padding-left: 22px;
   cursor: default;
