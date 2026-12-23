@@ -73,8 +73,8 @@ async function expireToken(sourceId: string) {
 const grant = (userId: string, objectId: string, level: string | null) => api("anna", "PUT", "/api/admin/grants", { userId, objectId, level });
 const classify = (ids: string[], classification: string) => api("anna", "POST", "/api/admin/objects/classify", { ids, classification });
 
-async function mcpFor(who: string): Promise<Client> {
-  const created = await api("anna", "POST", "/api/admin/mcps", { userId: people[who]!.id, name: `KI ${Math.random()}`, template: "read_only" });
+async function mcpFor(who: string, template = "read_only"): Promise<Client> {
+  const created = await api("anna", "POST", "/api/admin/mcps", { userId: people[who]!.id, name: `KI ${Math.random()}`, template });
   const mcpId = (created.json.mcp as { id: string }).id;
   const { client } = await connectMcp(new URL(`${base}/mcp/${mcpId}`), async (requestId) => {
     const decision = await api(who, "POST", `/api/oauth/requests/${requestId}/decision`, { approve: true });
@@ -175,8 +175,8 @@ describe("M10: Notion", () => {
     const [source] = await sql<{ config: { account: string }; access_level: string; health_status: string }[]>`
       select config, access_level, health_status from sources where id = ${sourceId}`;
     expect(source).toMatchObject({ config: { account: "Firma Wiki" }, access_level: "read", health_status: "green" });
-    // Nur lesend: „Lesen + Entwürfe“ gibt die Quelle nicht her.
-    expect((await api("anna", "PUT", `/api/admin/sources/${sourceId}/access`, { level: "draft" })).status).toBe(400);
+    // Notion geht höchstens bis ✏️, ⚡ gibt die Quelle nicht her.
+    expect((await api("anna", "PUT", `/api/admin/sources/${sourceId}/access`, { level: "execute" })).status).toBe(400);
 
     // Secret und Tokens stehen nur verschlüsselt in der Datenbank, nie im Log.
     expect(await credentialsOf(sourceId)).toMatchObject({ clientId: CLIENT.id, clientSecret: CLIENT.secret, accessToken: "notion-access-1" });
@@ -266,6 +266,99 @@ describe("M10: Notion", () => {
   });
 });
 
+describe("✏️ bei Notion", () => {
+  const WIKI = "1111aaaa-0000-0000-0000-000000000001";
+  const KUNDEN = "1111aaaa-0000-0000-0000-000000000004";
+  const ACME = "1111aaaa-0000-0000-0000-000000000005";
+  let sourceId = "";
+  let objects: Awaited<ReturnType<typeof objectsOf>> = {};
+  let client: Client;
+  const call = (name: string, args: Record<string, unknown>) => client.callTool({ name, arguments: args });
+  const writeTools = async () => (await client.listTools()).tools.map((tool) => tool.name).filter((name) => /create|append/.test(name)).sort();
+
+  it("bietet Schreiben erst an, wenn Quelle, Person und MCP es erlauben", async () => {
+    providers.notion.items.find((item) => item.id === KUNDEN)!.schema = {
+      Firma: { type: "title", title: {} },
+      Status: { type: "status", status: { options: [{ name: "Offen" }] } },
+    };
+    const [source] = await sql<{ id: string }[]>`select id from sources where kind = 'notion'`;
+    sourceId = source!.id;
+    objects = await objectsOf(sourceId);
+    client = await mcpFor("ben", "read_draft");
+    expect(await writeTools()).toEqual([]);
+    expect((await api("anna", "PUT", `/api/admin/sources/${sourceId}/access`, { level: "draft" })).status).toBe(200);
+    expect(await writeTools()).toEqual([]);
+    expect((await grant(people.ben!.id, objects.Wiki!.id, "draft")).status).toBe(200);
+    expect(await writeTools()).toEqual(["notion_append", "notion_create_entry", "notion_create_page"]);
+  });
+
+  it("legt eine Unterseite mit Fußzeile an; sie erbt die Einstufung", async () => {
+    const created = await call("notion_create_page", { parent: "Wiki", title: "Protokoll", content: "# Heute\n- Punkt" });
+    expect(created.isError).toBeFalsy();
+    const write = providers.notion.writes.at(-1)!;
+    expect(write.body.parent).toEqual({ page_id: WIKI });
+    expect(JSON.stringify(write.body.children)).toMatch(/Über Data Town erstellt für Ben Mitarbeiter[^"]* · MCP KI/);
+    await api("anna", "POST", `/api/admin/sources/${sourceId}/sync`);
+    expect((await objectsOf(sourceId))["Wiki/Protokoll"]).toMatchObject({ classification: "internal", parent_id: objects.Wiki!.id });
+    expect(text(await call("notion_read_page", { page: "Wiki/Protokoll" }))).toContain("# Heute");
+  });
+
+  it("hängt Text an Seiten und Einträge an, Vorhandenes bleibt", async () => {
+    expect((await call("notion_append", { page: "Wiki", content: "Nachtrag eins" })).isError).toBeFalsy();
+    const wiki = text(await call("notion_read_page", { page: "Wiki" }));
+    expect(wiki).toContain("Willkommen");
+    expect(wiki).toContain("Nachtrag eins");
+    expect((await call("notion_append", { page: "Wiki/Kunden", entry: ACME, content: "Angerufen" })).isError).toBeFalsy();
+    expect(text(await call("notion_read_entry", { database: "Wiki/Kunden", entry: ACME }))).toContain("Angerufen");
+  });
+
+  it("legt Einträge mit vorhandenen Werten an", async () => {
+    const created = await call("notion_create_entry", { database: "Wiki/Kunden", title: "Beta AG", properties: { Status: "Offen" } });
+    expect(created.isError).toBeFalsy();
+    expect(providers.notion.writes.at(-1)!.body).toMatchObject({ parent: { database_id: KUNDEN }, properties: { Status: { status: { name: "Offen" } } } });
+    expect(text(await call("notion_read_page", { page: "Wiki/Kunden" }))).toContain("Beta AG");
+  });
+
+  it("schreibt nichts bei gesperrten Zielen, fremden Einträgen, falschen Werten und zu langem Text", async () => {
+    const before = providers.notion.writes.length;
+    const rejected: [string, Record<string, unknown>][] = [
+      ["notion_create_page", { parent: "Wiki/Gehälter", title: "x" }],
+      ["notion_create_page", { parent: "Projekte-2027", title: "x" }],
+      ["notion_create_page", { parent: "Wiki/Kunden", title: "x" }],
+      ["notion_append", { page: "Wiki/Gehälter", content: "x" }],
+      ["notion_append", { page: "Wiki/Kunden", content: "x" }],
+      ["notion_append", { page: "Wiki/Kunden", entry: "1111aaaa-0000-0000-0000-000000000003", content: "x" }],
+      ["notion_append", { page: "Wiki", entry: ACME, content: "x" }],
+      ["notion_append", { page: "Wiki", content: "- x\n".repeat(100) }],
+      ["notion_create_entry", { database: "Wiki/Kunden", title: "x", properties: { Status: "Neu" } }],
+      ["notion_create_entry", { database: "Wiki", title: "x" }],
+    ];
+    for (const [name, args] of rejected) expect((await call(name, args)).isError, `${name} ${JSON.stringify(args).slice(0, 80)}`).toBe(true);
+    expect(providers.notion.writes).toHaveLength(before);
+  });
+
+  it("nennt bei fehlendem Recht den Weg und lässt die Quelle 🟢", async () => {
+    providers.notion.canInsert = false;
+    const failed = await call("notion_append", { page: "Wiki", content: "x" });
+    providers.notion.canInsert = true;
+    expect(failed.isError).toBe(true);
+    expect(text(failed)).toContain("Inhalte einfügen");
+    expect(text(failed)).toContain("Neu verbinden");
+    const [source] = await sql<{ health_status: string }[]>`select health_status from sources where id = ${sourceId}`;
+    expect(source!.health_status).toBe("green");
+  });
+
+  it("nimmt das Schreiben auf einer Unterseite einzeln weg und protokolliert nur Kennungen", async () => {
+    await grant(people.ben!.id, objects["Wiki/Onboarding"]!.id, "read");
+    expect((await call("notion_append", { page: "Wiki/Onboarding", content: "x" })).isError).toBe(true);
+    const log = JSON.stringify(await listAudit(sql, { limit: 200 }));
+    expect(log).toContain(`page:${WIKI}`);
+    expect(log).toContain(`entry:${ACME}`);
+    for (const secret of ["Nachtrag eins", "Angerufen", "Beta AG"]) expect(log).not.toContain(secret);
+    expect((await verifyAuditChain(sql)).ok).toBe(true);
+  });
+});
+
 describe("M10: Miro", () => {
   it("übernimmt Boards, liest freigegebene mit Rahmen und lässt gesperrte weg", async () => {
     const { authorize, callback } = await connect("miro", "miro-code");
@@ -275,6 +368,8 @@ describe("M10: Miro", () => {
     expect(Object.keys(objects).sort()).toEqual(["Personalplanung", "Roadmap"]);
     const [source] = await sql<{ config: { account: string } }[]>`select config from sources where id = ${sourceId}`;
     expect(source!.config.account).toBe("Design-Team");
+    // Miro ist nur lesend.
+    expect((await api("anna", "PUT", `/api/admin/sources/${sourceId}/access`, { level: "draft" })).status).toBe(400);
 
     await classify([objects.Roadmap!.id], "internal");
     await classify([objects.Personalplanung!.id], "blocked");

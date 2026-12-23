@@ -79,7 +79,7 @@ export function SourcePickerModal({ opened, onClose, onPick }: { opened: boolean
 /**
  * Assistent für die gewählte Quelle im Popup. Die Einstellung (Nur lesen oder Lesen + Entwürfe) gilt für die ganze
  * Quelle. ⚡ Ausführen wird erst danach im Quellen-Popup freigeschaltet, mit einer zweiten Person.
- * Notion, Miro und MS Teams melden sich per OAuth an und sind zunächst nur lesend.
+ * Notion, Miro und MS Teams melden sich per OAuth an. Notion geht bis ✏️, Miro und MS Teams nur bis 👁.
  */
 export function AddSourcePopup({
   type,
@@ -130,7 +130,7 @@ const OAUTH_GUIDES: Record<OAuthKind, { name: string; steps: ReactNode; idLabel:
     steps: (
       <>
         Unter <Anchor href="https://www.notion.so/profile/integrations" target="_blank" rel="noreferrer">notion.so/profile/integrations</Anchor> eine öffentliche
-        Integration anlegen (Fähigkeit nur „Inhalte lesen“) und die Rückleitungs-Adresse eintragen. Beim Anmelden wählen Sie die Seiten, die Data Town sehen darf.
+        Integration anlegen (Fähigkeit „Inhalte lesen“, zum Schreiben auch „Inhalte einfügen“) und die Rückleitungs-Adresse eintragen. Beim Anmelden wählen Sie die Seiten, die Data Town sehen darf.
       </>
     ),
   },

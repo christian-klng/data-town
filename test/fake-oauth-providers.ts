@@ -44,12 +44,15 @@ export interface NotionItem {
   parent: { type: "workspace" } | { type: "page_id"; page_id: string } | { type: "database_id"; database_id: string };
   blocks?: { type: string; text?: string; title?: string }[];
   properties?: Record<string, string>;
+  /** Nur bei Datenbanken: Aufbau, wie Notion ihn liefert. */
+  schema?: Record<string, { type: string; [key: string]: unknown }>;
 }
 
 export interface FakeProviders {
   fetch: typeof fetch;
   requests: string[];
-  notion: { tokens: TokenStore; items: NotionItem[] };
+  /** `canInsert`: Fähigkeit „Inhalte einfügen“. `writes`: Inhalt jeder Schreibanfrage. */
+  notion: { tokens: TokenStore; items: NotionItem[]; canInsert: boolean; writes: { method: string; path: string; body: Record<string, unknown> }[] };
   miro: { tokens: TokenStore; boards: { id: string; name: string; items: { id: string; type: string; data: Record<string, string>; parent?: { id: string } }[] }[] };
   microsoft: {
     tokens: TokenStore;
@@ -79,14 +82,14 @@ export function startFakeProviders(): FakeProviders {
   const fake: FakeProviders = {
     fetch: undefined as unknown as typeof fetch,
     requests,
-    notion: { tokens: new TokenStore(), items: [] },
+    notion: { tokens: new TokenStore(), items: [], canInsert: true, writes: [] },
     miro: { tokens: new TokenStore(), boards: [] },
     microsoft: { tokens: new TokenStore(), challenge: null, tenants: [], consent: true, teams: [] },
   };
 
   const notionItem = (item: NotionItem) =>
     item.object === "database"
-      ? { object: "database", id: item.id, url: `https://notion.so/${item.id}`, parent: item.parent, title: richText(item.title) }
+      ? { object: "database", id: item.id, url: `https://notion.so/${item.id}`, parent: item.parent, title: richText(item.title), properties: item.schema ?? {} }
       : {
           object: "page",
           id: item.id,
@@ -119,6 +122,39 @@ export function startFakeProviders(): FakeProviders {
       const query = (readBody(init).query ?? "").toLowerCase();
       const results = fake.notion.items.filter((item) => item.title.toLowerCase().includes(query)).map(notionItem);
       return json({ results, has_more: false, next_cursor: null });
+    }
+    const appendTo = init?.method === "PATCH" ? path.match(/^\/v1\/blocks\/([^/]+)\/children$/) : null;
+    if ((init?.method === "POST" && path === "/v1/pages") || appendTo) {
+      if (!fake.notion.canInsert) return json({ code: "restricted_resource" }, 403);
+      const body = JSON.parse(String(init!.body)) as { parent?: NotionItem["parent"]; properties?: Record<string, { title?: { text: { content: string } }[] }>; children: { type: string; [key: string]: unknown }[] };
+      fake.notion.writes.push({ method: init!.method!, path, body });
+      if (body.children.length > 100) return json({ code: "validation_error" }, 400);
+      const blocks = body.children.map((block) => ({
+        type: block.type,
+        text: ((block[block.type] as { rich_text?: { text: { content: string } }[] }).rich_text ?? []).map((part) => part.text.content).join(""),
+      }));
+      if (appendTo) {
+        const item = fake.notion.items.find((entry) => entry.id === appendTo[1]);
+        if (!item) return json({ code: "object_not_found" }, 404);
+        (item.blocks ??= []).push(...blocks);
+        return json({ results: [], has_more: false, next_cursor: null });
+      }
+      const title = Object.values(body.properties!).find((property) => property.title)!.title!.map((part) => part.text.content).join("");
+      const parent = body.parent as Record<string, string>;
+      const item: NotionItem = {
+        object: "page",
+        id: `2222bbbb-0000-0000-0000-${String(fake.notion.writes.length).padStart(12, "0")}`,
+        title,
+        parent: parent.database_id ? { type: "database_id", database_id: parent.database_id } : { type: "page_id", page_id: parent.page_id! },
+        blocks,
+      };
+      fake.notion.items.push(item);
+      return json(notionItem(item));
+    }
+    const database = path.match(/^\/v1\/databases\/([^/]+)$/);
+    if (database) {
+      const item = fake.notion.items.find((entry) => entry.id === database[1] && entry.object === "database");
+      return item ? json(notionItem(item)) : json({ code: "object_not_found" }, 404);
     }
     const page = path.match(/^\/v1\/pages\/([^/]+)$/);
     if (page) {

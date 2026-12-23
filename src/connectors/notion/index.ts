@@ -2,6 +2,7 @@ import { z } from "zod";
 import { bearerJson, nameSegment, TOKEN_CHECK, uniqueName } from "../http.js";
 import {
   AccessError,
+  attributionFooter,
   isHidden,
   UserFacingError,
   type Connector,
@@ -13,6 +14,7 @@ import {
   type ToolDefinition,
   type ToolTarget,
 } from "../types.js";
+import { contentBlocks, entryProperties, plainText, type PropertyInput, type PropertySchema } from "./write.js";
 
 /**
  * Notion-Connector (KONZEPT.md, Abschnitt 5, „OAuth-Quellen“), Zugangsmuster B: eine öffentliche Integration des
@@ -21,7 +23,10 @@ import {
  *
  * Objekte: geteilte Seiten und Datenbanken als Baum (Name = Pfad der Titel). Einträge einer Datenbank gehören zur
  * Datenbank. Seiten in einem Block (z.B. Spalten) stehen oben im Baum, neue Objekte sind ohnehin ⬜.
- * Stufen: nur 👁 (Seiten auflisten, suchen, Seite oder Datenbank lesen, Eintrag lesen).
+ * Stufen (KONZEPT.md, Abschnitt 8, „✏️ bei Notion“):
+ * - 👁 Seiten auflisten, suchen, Seite oder Datenbank lesen, Eintrag lesen,
+ * - ✏️ Unterseite anlegen, Text anhängen, Eintrag anlegen: nur Neues, mit Fußzeile, für wen es erstellt wurde.
+ *   Vorhandenes ändern kann data-town nicht, dafür fehlt der Integration schon bei Notion das Recht.
  */
 
 const API = "https://api.notion.com/v1";
@@ -64,6 +69,7 @@ interface NotionDatabase {
   in_trash?: boolean;
   last_edited_time?: string;
   title: RichText[];
+  properties?: Record<string, PropertySchema>;
 }
 type NotionProperty = { type: string; [key: string]: unknown };
 interface NotionBlock {
@@ -102,6 +108,19 @@ function itemTitle(item: NotionPage | NotionDatabase): string {
 
 const notion = <T>(ctx: ConnectorContext, path: string, init: { method?: string; body?: unknown } = {}) =>
   bearerJson<T>(ctx, `${API}${path}`, { ...init, headers: HEADERS });
+
+const WRITE_FORBIDDEN =
+  "Notion verweigert das Schreiben. Der Integration fehlt vermutlich die Fähigkeit „Inhalte einfügen“: Ein Admin schaltet sie bei Notion ein " +
+  "und wählt danach im Quellen-Popup „Neu verbinden“.";
+
+function writeInvalid(detail: string): string {
+  if (detail.includes("multiple_data_sources")) return "Diese Datenbank hat mehrere Datenquellen. Dort kann Data Town keine Einträge anlegen.";
+  return "Notion lehnt den Inhalt ab. Es wurde nichts geschrieben.";
+}
+
+/** Schreiben: braucht bei Notion die Fähigkeit „Inhalte einfügen“. */
+const notionWrite = <T>(ctx: ConnectorContext, path: string, method: "POST" | "PATCH", body: unknown) =>
+  bearerJson<T>(ctx, `${API}${path}`, { method, body, headers: HEADERS, forbidden: WRITE_FORBIDDEN, invalid: writeInvalid });
 
 // ---- Zustand und Struktur ---------------------------------------------------------------------------------------
 
@@ -315,6 +334,20 @@ function single(target: ToolTarget): SourceObject {
   return target.object;
 }
 
+/** Eintrag genau dieser Datenbank: Eine Kennung aus einer anderen Datenbank bleibt unsichtbar. */
+async function entryOf(ctx: ConnectorContext, object: SourceObject, entry: string): Promise<NotionPage> {
+  const missing = new UserFacingError(`Nicht gefunden: Eintrag ${entry} in ${object.name}.`);
+  let page: NotionPage;
+  try {
+    page = await notion<NotionPage>(ctx, `/pages/${encodeURIComponent(entry)}`);
+  } catch (error) {
+    if (error instanceof AccessError) throw error;
+    throw missing;
+  }
+  if (!page.parent.database_id || plainId(page.parent.database_id) !== object.externalId || page.archived || page.in_trash) throw missing;
+  return page;
+}
+
 const pageParam = z.string().min(1).max(1000).describe('Seite oder Datenbank wie in notion_list_pages, z.B. "Wiki/Onboarding"');
 
 const tools: ToolDefinition[] = [
@@ -407,17 +440,7 @@ const tools: ToolDefinition[] = [
       const object = single(target);
       const meta = object.metadata as ObjectMeta;
       if (meta.type !== "database") throw new UserFacingError(`${object.name} ist keine Datenbank. Seiten liest notion_read_page.`);
-      let page: NotionPage;
-      try {
-        page = await notion<NotionPage>(ctx, `/pages/${encodeURIComponent(String(input.entry))}`);
-      } catch (error) {
-        if (error instanceof AccessError) throw error;
-        throw new UserFacingError(`Nicht gefunden: Eintrag ${String(input.entry)} in ${object.name}.`);
-      }
-      // Nur Einträge genau dieser Datenbank: Eine Kennung aus einer anderen Datenbank bleibt unsichtbar.
-      if (!page.parent.database_id || plainId(page.parent.database_id) !== object.externalId || page.archived || page.in_trash) {
-        throw new UserFacingError(`Nicht gefunden: Eintrag ${String(input.entry)} in ${object.name}.`);
-      }
+      const page = await entryOf(ctx, object, String(input.entry));
       const body = await pageBody(ctx, page.id, object.name);
       return [
         {
@@ -434,16 +457,103 @@ const tools: ToolDefinition[] = [
   },
 ];
 
+const FORMAT_HINT = "Einfaches Markdown: Überschriften, Absätze, Listen, Aufgaben (- [ ]), Zitate und Code. Höchstens 99 Blöcke pro Aufruf.";
+const titleParam = z.string().trim().min(1).max(200);
+const contentParam = z.string().max(100_000);
+
+const writeTools: ToolDefinition[] = [
+  {
+    name: "notion_create_page",
+    actionId: "pages.create",
+    title: "Notion: Unterseite anlegen",
+    description:
+      "Legt unter einer freigegebenen Notion-Seite eine neue Unterseite an. Wird mit der Person gekennzeichnet. In notion_list_pages erscheint sie erst " +
+      "nach der nächsten Synchronisierung (stündlich). Einträge einer Datenbank legt notion_create_entry an.",
+    objectParam: "parent",
+    inputSchema: { parent: pageParam.describe('Elternseite wie in notion_list_pages, z.B. "Wiki"'), title: titleParam.describe("Titel der neuen Seite"), content: contentParam.default("").describe(FORMAT_HINT) },
+    async run(ctx, input, target) {
+      const object = single(target);
+      const meta = object.metadata as ObjectMeta;
+      if (meta.type !== "page") throw new UserFacingError(`${object.name} ist eine Datenbank. Einträge legt notion_create_entry an.`);
+      const title = String(input.title);
+      const page = await notionWrite<NotionPage>(ctx, "/pages", "POST", {
+        parent: { page_id: meta.id },
+        properties: { title: { title: plainText(title) } },
+        children: contentBlocks(String(input.content ?? ""), attributionFooter(ctx)),
+      });
+      return [{ id: `page:${page.id}`, logRef: `page:${page.id}`, title, url: page.url, text: `Unterseite „${title}“ unter ${object.name} angelegt.` }];
+    },
+  },
+  {
+    name: "notion_append",
+    actionId: "pages.append",
+    title: "Notion: Text anhängen",
+    description: "Hängt Text ans Ende einer freigegebenen Notion-Seite oder eines Datenbank-Eintrags an. Vorhandenes bleibt unverändert. Wird mit der Person gekennzeichnet.",
+    objectParam: "page",
+    inputSchema: {
+      page: pageParam,
+      entry: z.string().min(1).max(100).optional().describe("Nur bei einer Datenbank: Kennung des Eintrags, wie bei notion_read_page"),
+      content: contentParam.min(1).describe(FORMAT_HINT),
+    },
+    async run(ctx, input, target) {
+      const object = single(target);
+      const meta = object.metadata as ObjectMeta;
+      if (!String(input.content).trim()) throw new UserFacingError("Der Text ist leer.");
+      if (meta.type === "database" && !input.entry) throw new UserFacingError(`${object.name} ist eine Datenbank. Bitte im Feld entry den Eintrag angeben.`);
+      if (meta.type === "page" && input.entry) throw new UserFacingError(`${object.name} ist eine Seite, keine Datenbank. Bitte das Feld entry weglassen.`);
+      const children = contentBlocks(String(input.content), attributionFooter(ctx));
+      const entry = meta.type === "database" ? await entryOf(ctx, object, String(input.entry)) : null;
+      const id = entry?.id ?? meta.id;
+      await notionWrite(ctx, `/blocks/${id}/children`, "PATCH", { children });
+      const ref = `${entry ? "entry" : "page"}:${id}`;
+      const title = entry ? pageTitle(entry) || "Ohne Titel" : object.name;
+      return [{ id: ref, logRef: ref, title, url: entry?.url ?? meta.url ?? undefined, text: `Text an „${title}“ angehängt.` }];
+    },
+  },
+  {
+    name: "notion_create_entry",
+    actionId: "entries.create",
+    title: "Notion: Eintrag anlegen",
+    description:
+      "Legt einen Eintrag in einer freigegebenen Notion-Datenbank an, mit Titel, Eigenschaften und optional Text. Auswahl und Status nur mit vorhandenen " +
+      "Werten. Passt eine Eigenschaft nicht, nennt die Antwort die möglichen. Wird mit der Person gekennzeichnet.",
+    objectParam: "database",
+    inputSchema: {
+      database: pageParam,
+      title: titleParam.describe("Titel des Eintrags"),
+      properties: z
+        .record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.array(z.string()).max(100)]))
+        .default({})
+        .describe('Eigenschaften nach Namen, z.B. {"Status": "Offen", "Fällig": "2026-12-31"}'),
+      content: contentParam.default("").describe(FORMAT_HINT),
+    },
+    async run(ctx, input, target) {
+      const object = single(target);
+      const meta = object.metadata as ObjectMeta;
+      if (meta.type !== "database") throw new UserFacingError(`${object.name} ist keine Datenbank. Unterseiten legt notion_create_page an.`);
+      const title = String(input.title);
+      const children = contentBlocks(String(input.content ?? ""), attributionFooter(ctx));
+      const database = await bearerJson<NotionDatabase>(ctx, `${API}/databases/${meta.id}`, { headers: HEADERS, invalid: writeInvalid });
+      const properties = entryProperties(database.properties ?? {}, title, (input.properties ?? {}) as Record<string, PropertyInput>);
+      const page = await notionWrite<NotionPage>(ctx, "/pages", "POST", { parent: { database_id: meta.id }, properties, children });
+      return [{ id: `entry:${page.id}`, logRef: `entry:${page.id}`, title, url: page.url, text: `Eintrag „${title}“ in ${object.name} angelegt (Eintrag ${page.id}).` }];
+    },
+  },
+];
+
 export const notionConnector: Connector = {
   kind: "notion",
   label: "Notion",
-  maxAccessLevel: "read",
+  maxAccessLevel: "draft",
   actions: [
     { id: "pages.list", label: "Seiten auflisten", level: "read" },
     { id: "pages.search", label: "Suchen", level: "read" },
     { id: "pages.read", label: "Seite lesen", level: "read" },
+    { id: "pages.create", label: "Unterseite anlegen", level: "draft" },
+    { id: "pages.append", label: "Text anhängen", level: "draft" },
+    { id: "entries.create", label: "Eintrag anlegen", level: "draft" },
   ],
-  tools,
+  tools: [...tools, ...writeTools],
   healthCheck,
   listObjects,
   publicNote(object) {
