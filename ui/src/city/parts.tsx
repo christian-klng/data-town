@@ -79,7 +79,6 @@ export function ClassBadges({
           {value !== "mixed" && <ClassDot value={value} />}
           {label}
           {inherited && " · geerbt"}
-          {clears && <IconX size={11} stroke={2} />}
         </button>
       </span>
     );
