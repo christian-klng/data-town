@@ -508,7 +508,18 @@ button {
   background: #fff;
   color: var(--dt-muted);
   box-shadow: var(--dt-popup-shadow);
-  white-space: nowrap;
+  /* Links und rechts Platz für „Quelle anbinden“; sonst bricht der Text um. */
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100% - 400px);
+}
+
+/* Fest rechts vorne, wo die Stadt nie hinreicht. Popups liegen darüber. */
+.dt-add-source {
+  position: absolute;
+  right: 28px;
+  bottom: 28px;
+  box-shadow: var(--dt-chip-shadow);
 }
 
 /* ---- Popups ---------------------------------------------------------------------------------------- */

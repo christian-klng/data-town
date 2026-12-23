@@ -120,7 +120,7 @@ Bewahren Sie die täglichen Backups so lange auf, wie es Ihre Betriebsvereinbaru
 
 ## 6. Erste Quellen anbinden
 
-Auf dem Stadtplan steht ein gestricheltes Gebäude **+ Quelle anbinden**. Es öffnet ein Fenster mit allen Quellen, danach den Assistenten der gewählten Quelle. Nach dem Anbinden synchronisiert Data Town die Struktur (Ordner, Repos). Neue Objekte sind ⬜ **nicht eingestuft** und damit für KI gesperrt, bis ein Admin sie unter **Einstufung** einstuft:
+Im Stadtplan steht unten rechts der Knopf **+ Quelle anbinden**. Er öffnet ein Fenster mit allen Quellen, danach den Assistenten der gewählten Quelle. Nach dem Anbinden synchronisiert Data Town die Struktur (Ordner, Repos). Neue Objekte sind ⬜ **nicht eingestuft** und damit für KI gesperrt, bis ein Admin sie unter **Einstufung** einstuft:
 
 - 🟢 öffentlich und ⚪ intern: frei vergebbar,
 - 🟡 personenbezogen: vergebbar, überall markiert und von Alarmregeln beobachtet,

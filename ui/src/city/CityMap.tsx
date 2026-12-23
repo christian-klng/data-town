@@ -1,4 +1,4 @@
-import { IconBrandGithub, IconBrandNotion, IconBrandTeams, IconCloud, IconDatabase, IconLayoutBoard, IconMail, IconPlus } from "@tabler/icons-react";
+import { IconBrandGithub, IconBrandNotion, IconBrandTeams, IconCloud, IconDatabase, IconLayoutBoard, IconMail } from "@tabler/icons-react";
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { CitySource, Resident } from "../api";
 import { cityLayout, frameOf, HOUSE_D, HOUSE_W, officeHeight, paintOrder, projector, type Footprint, type P3 } from "./geometry";
@@ -31,7 +31,6 @@ export function sourceIcon(kind: string, size: number, stroke = 1.9): ReactNode 
 export interface CityMapProps {
   sources: CitySource[];
   residents: Resident[];
-  showPlaceholder: boolean;
   selectedSourceId: string | null;
   selectedPersonId: string | null;
   /** Zugriff der gewählten Person je Quelle. */
@@ -40,18 +39,12 @@ export interface CityMapProps {
   globalStop?: boolean;
   onPickSource: (id: string) => void;
   onPickPerson: (id: string) => void;
-  onAddSource: () => void;
-  addingSource: boolean;
 }
 
 export function CityMap(props: CityMapProps) {
-  const { sources, residents, showPlaceholder, selectedSourceId, selectedPersonId, access } = props;
-  const officeCount = sources.length + (showPlaceholder ? 1 : 0);
-  const layout = useMemo(() => cityLayout(officeCount, residents.length), [officeCount, residents.length]);
-  const heights = useMemo(
-    () => [...sources.map((source) => officeHeight(source.objectTotal ?? source.objects.length)), ...(showPlaceholder ? [1.4] : [])],
-    [sources, showPlaceholder],
-  );
+  const { sources, residents, selectedSourceId, selectedPersonId, access } = props;
+  const layout = useMemo(() => cityLayout(sources.length, residents.length), [sources.length, residents.length]);
+  const heights = useMemo(() => sources.map((source) => officeHeight(source.objectTotal ?? source.objects.length)), [sources]);
   const frame = useMemo(() => frameOf(layout, heights), [layout, heights]);
   const { P, pts, bbox } = useMemo(() => projector(frame), [frame]);
 
@@ -135,7 +128,7 @@ export function CityMap(props: CityMapProps) {
   // ---- Gebäude, Häuser, Bäume (von hinten nach vorn) ----
   const objects: { box: Footprint; node: ReactNode }[] = [];
 
-  const office = (key: string, fp: Footprint, h: number, style: OfficeStyle, red: boolean, placeholder: boolean) => {
+  const office = (key: string, fp: Footprint, h: number, style: OfficeStyle, red: boolean) => {
     const { x0, y0, x1, y1 } = fp;
     const stroke = red ? HEALTH_COLORS.red : style.stroke;
     const dash = red ? "5 3" : style.dash;
@@ -145,24 +138,22 @@ export function CityMap(props: CityMapProps) {
     parts.push(face("l", [[x0, y1, 0], [x1, y1, 0], [x1, y1, h], [x0, y1, h]], style.left));
     parts.push(face("r", [[x1, y0, 0], [x1, y1, 0], [x1, y1, h], [x1, y0, h]], style.right));
     parts.push(face("t", [[x0, y0, h], [x1, y0, h], [x1, y1, h], [x0, y1, h]], style.top));
-    if (!placeholder) {
-      for (let z = 0.55; z < h - 0.2; z += 0.55) {
-        parts.push(line(`wz${z.toFixed(2)}a`, [x0, y1, z], [x1, y1, z], style.slot, 0.7));
-        parts.push(line(`wz${z.toFixed(2)}b`, [x1, y0, z], [x1, y1, z], style.slot, 0.7));
-      }
-      for (let x = x0 + 0.35; x < x1 - 0.1; x += 0.35) parts.push(line(`wx${x.toFixed(2)}`, [x, y1, 0.2], [x, y1, h - 0.15], style.slot, 0.5));
-      for (let y = y0 + 0.35; y < y1 - 0.1; y += 0.35) parts.push(line(`wy${y.toFixed(2)}`, [x1, y, 0.2], [x1, y, h - 0.15], style.slot, 0.5));
-      const ex = (x0 + x1) / 2;
-      parts.push(poly("door", [[ex - 0.25, y1, 0], [ex + 0.25, y1, 0], [ex + 0.25, y1, 0.45], [ex - 0.25, y1, 0.45]], "#71717A"));
-      const rx0 = x0 + (x1 - x0) * 0.25;
-      const ry0 = y0 + (y1 - y0) * 0.25;
-      const rx1 = rx0 + 0.6;
-      const ry1 = ry0 + 0.6;
-      const rh = h + 0.35;
-      parts.push(face("ul", [[rx0, ry1, h], [rx1, ry1, h], [rx1, ry1, rh], [rx0, ry1, rh]], style.left));
-      parts.push(face("ur", [[rx1, ry0, h], [rx1, ry1, h], [rx1, ry1, rh], [rx1, ry0, rh]], style.right));
-      parts.push(face("ut", [[rx0, ry0, rh], [rx1, ry0, rh], [rx1, ry1, rh], [rx0, ry1, rh]], style.top));
+    for (let z = 0.55; z < h - 0.2; z += 0.55) {
+      parts.push(line(`wz${z.toFixed(2)}a`, [x0, y1, z], [x1, y1, z], style.slot, 0.7));
+      parts.push(line(`wz${z.toFixed(2)}b`, [x1, y0, z], [x1, y1, z], style.slot, 0.7));
     }
+    for (let x = x0 + 0.35; x < x1 - 0.1; x += 0.35) parts.push(line(`wx${x.toFixed(2)}`, [x, y1, 0.2], [x, y1, h - 0.15], style.slot, 0.5));
+    for (let y = y0 + 0.35; y < y1 - 0.1; y += 0.35) parts.push(line(`wy${y.toFixed(2)}`, [x1, y, 0.2], [x1, y, h - 0.15], style.slot, 0.5));
+    const ex = (x0 + x1) / 2;
+    parts.push(poly("door", [[ex - 0.25, y1, 0], [ex + 0.25, y1, 0], [ex + 0.25, y1, 0.45], [ex - 0.25, y1, 0.45]], "#71717A"));
+    const rx0 = x0 + (x1 - x0) * 0.25;
+    const ry0 = y0 + (y1 - y0) * 0.25;
+    const rx1 = rx0 + 0.6;
+    const ry1 = ry0 + 0.6;
+    const rh = h + 0.35;
+    parts.push(face("ul", [[rx0, ry1, h], [rx1, ry1, h], [rx1, ry1, rh], [rx0, ry1, rh]], style.left));
+    parts.push(face("ur", [[rx1, ry0, h], [rx1, ry1, h], [rx1, ry1, rh], [rx1, ry0, rh]], style.right));
+    parts.push(face("ut", [[rx0, ry0, rh], [rx1, ry0, rh], [rx1, ry1, rh], [rx0, ry1, rh]], style.top));
     return (
       <g key={key} opacity={style.op}>
         {parts}
@@ -172,15 +163,14 @@ export function CityMap(props: CityMapProps) {
 
   const officeTops: [number, number][] = [];
   const officeBoxes: ReturnType<typeof bbox>[] = [];
-  const officeEntries = [...sources.map((source) => ({ source })), ...(showPlaceholder ? [{ source: null }] : [])];
-  officeEntries.forEach(({ source }, i) => {
+  sources.forEach((source, i) => {
     const fp = layout.offices[i]!;
     const h = heights[i]!;
-    const selected = source !== null && source.id === selectedSourceId;
-    const style = source === null ? OFFICE.off : selected ? OFFICE.sel : personSelected && access.get(source.id) === "none" ? OFFICE.off : OFFICE.norm;
+    const selected = source.id === selectedSourceId;
+    const style = selected ? OFFICE.sel : personSelected && access.get(source.id) === "none" ? OFFICE.off : OFFICE.norm;
     objects.push({
       box: fp,
-      node: office(source?.id ?? "placeholder", fp, h, style, source?.health === "red" && !selected, source === null),
+      node: office(source.id, fp, h, style, source.health === "red" && !selected),
     });
     officeTops.push(P((fp.x0 + fp.x1) / 2, (fp.y0 + fp.y1) / 2, h + 0.9));
     officeBoxes.push(bbox([fp.x0, fp.x1].flatMap((x) => [fp.y0, fp.y1].flatMap((y) => [0, h + 0.4].map((z): P3 => [x, y, z])))));
@@ -287,10 +277,6 @@ export function CityMap(props: CityMapProps) {
       </g>,
     );
   });
-  if (showPlaceholder) {
-    const [ox, oy] = officeTops[sources.length]!;
-    marks.push(<circle key="mark-placeholder" cx={ox} cy={oy} r={8} fill="#FFFFFF" stroke="#C9C9CF" strokeWidth={1.5} strokeDasharray="3 2" />);
-  }
 
   const connectionsOf = (resident: Resident) =>
     resident.mcps.filter((mcp) => mcp.status === "active").reduce((sum, mcp) => sum + mcp.connectionList.length, 0);
@@ -307,18 +293,18 @@ export function CityMap(props: CityMapProps) {
       </div>
 
       {/* Klickflächen auf den Gebäuden; per Tastatur erreicht man dieselben Ziele über die Chips. */}
-      {officeEntries.map(({ source }, i) => {
+      {sources.map((source, i) => {
         const b = officeBoxes[i]!;
         const [left, topPx] = screen([b.left, b.top]);
         return (
           <button
-            key={`hit-${source?.id ?? "placeholder"}`}
+            key={`hit-${source.id}`}
             type="button"
             tabIndex={-1}
             aria-hidden="true"
             className="dt-hit"
             style={{ left, top: topPx, width: b.width * scale, height: b.height * scale }}
-            onClick={() => (source ? props.onPickSource(source.id) : props.onAddSource())}
+            onClick={() => props.onPickSource(source.id)}
           />
         );
       })}
@@ -360,22 +346,6 @@ export function CityMap(props: CityMapProps) {
           </button>
         );
       })}
-      {showPlaceholder &&
-        (() => {
-          const [x, y] = screen(officeTops[sources.length]!);
-          return (
-            <button
-              type="button"
-              className={`dt-chip placeholder${props.addingSource ? " on" : ""}`}
-              style={{ left: x, top: y - 14 * Math.max(scale, 0.6), transform: chipTransform }}
-              aria-pressed={props.addingSource}
-              onClick={props.onAddSource}
-            >
-              <IconPlus size={13} stroke={2} />
-              Quelle anbinden
-            </button>
-          );
-        })()}
       {residents.map((resident, i) => {
         const [x, y] = screen(houseTops[i]!);
         const selected = resident.id === selectedPersonId;

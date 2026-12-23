@@ -242,27 +242,30 @@ export function CityPage({ me }: { me: Me }) {
         <CityMap
           sources={sources}
           residents={city.residents}
-          showPlaceholder={city.canEdit}
           selectedSourceId={adding ? null : sourceId}
           selectedPersonId={personId}
           access={access}
           globalStop={city.emergency.global !== null}
-          addingSource={adding || picking}
           onPickSource={(id) => {
             setAddType(null);
             select({ quelle: id === sourceId ? null : id });
           }}
           onPickPerson={(id) => !isEmployee && select({ person: id === personId ? null : id })}
-          onAddSource={() => setPicking(true)}
         />
       ) : (
         <SourceList narrow={source !== null || adding} sources={sources} selectedId={sourceId} access={personId ? access : null} grants={grants} full={full} onPick={(id) => select({ quelle: id === sourceId ? null : id })} />
       )}
 
+      {city.canEdit && view === "city" && (
+        <Button className="dt-add-source" size="sm" variant="default" leftSection={<IconPlus size={15} />} onClick={() => setPicking(true)}>
+          Quelle anbinden
+        </Button>
+      )}
+
       {!source && !person && !adding && view === "city" && (
         <div className="dt-hint">
           {sources.length === 0 && city.canEdit
-            ? "Noch keine Quelle angebunden. Klicken Sie auf das gestrichelte Gebäude."
+            ? "Noch keine Quelle angebunden. Klicken Sie unten rechts auf „Quelle anbinden“."
             : "Bürogebäude sind Datenquellen, Häuser gehören den Mitarbeitenden. Wählen Sie ein Haus, um Rechte zu sehen."}
         </div>
       )}
