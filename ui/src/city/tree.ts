@@ -9,7 +9,7 @@ export function viewSource(source: CitySource, personId: string | null): CitySou
   if (!source.objects.some((object) => object.ownerUserId)) return source;
   const objects = source.objects.filter((object) => !object.ownerUserId || object.ownerUserId === personId);
   const hiddenPersonal = source.objects.filter((object) => object.ownerUserId && object.ownerUserId !== personId && !object.parentId && !object.missing).length;
-  return { ...source, objects, hiddenPersonal };
+  return { ...source, objects, hiddenPersonal, objectTotal: source.objects.length };
 }
 
 export interface TreeRow {

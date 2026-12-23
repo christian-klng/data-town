@@ -49,7 +49,7 @@ export function CityMap(props: CityMapProps) {
   const officeCount = sources.length + (showPlaceholder ? 1 : 0);
   const layout = useMemo(() => cityLayout(officeCount, residents.length), [officeCount, residents.length]);
   const heights = useMemo(
-    () => [...sources.map((source) => officeHeight(source.objects.length)), ...(showPlaceholder ? [1.4] : [])],
+    () => [...sources.map((source) => officeHeight(source.objectTotal ?? source.objects.length)), ...(showPlaceholder ? [1.4] : [])],
     [sources, showPlaceholder],
   );
   const frame = useMemo(() => frameOf(layout, heights), [layout, heights]);

@@ -266,6 +266,8 @@ export interface CitySource {
   objects: CityObject[];
   /** Nur in der Oberfläche: ausgeblendete persönliche Objekte anderer Personen (nur oberste Ebene gezählt). */
   hiddenPersonal?: number;
+  /** Nur in der Oberfläche: alle Objekte samt ausgeblendeter, damit das Hochhaus bei jeder Auswahl gleich hoch bleibt. */
+  objectTotal?: number;
 }
 
 export interface SourceAccount {
