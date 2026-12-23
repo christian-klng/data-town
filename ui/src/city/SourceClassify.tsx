@@ -4,7 +4,7 @@ import { IconTags } from "@tabler/icons-react";
 import { type Classification, type CitySource } from "../api";
 import { navigate } from "../router";
 import { planBulk } from "./classify";
-import { ClassBadges } from "./parts";
+import { ClassBadges, InfoLabel } from "./parts";
 import { objectNames, useClassify } from "./useClassify";
 
 /** Statt der Bereiche, solange in der Quelle noch nichts eingestuft ist: alles mit einem Klick oder einzeln auf der Seite. */
@@ -12,6 +12,9 @@ export function SourceClassify({ source, canEdit }: { source: CitySource; canEdi
   const { busy, runPlan } = useClassify();
   const objects = source.objects.filter((object) => !object.missing);
   const suggested = objects.filter((object) => object.suggestion);
+  const help =
+    `${objects.length === 1 ? "1 Objekt ist" : `${objects.length} Objekte sind`} für die KI gesperrt. Rechte lassen sich erst nach der Einstufung vergeben.` +
+    (canEdit ? " Ein Klick auf eine Stufe stuft die ganze Quelle ein." : "");
   const openPage = () => navigate(`/einstufung?quelle=${source.id}`);
 
   const pick = (value: Classification) => {
@@ -25,11 +28,9 @@ export function SourceClassify({ source, canEdit }: { source: CitySource; canEdi
 
   return (
     <div className="dt-classify-source">
-      <Text fw={600}>Noch nicht eingestuft</Text>
-      <Text size="sm" c="dimmed">
-        {objects.length === 1 ? "1 Objekt ist" : `${objects.length} Objekte sind`} für die KI gesperrt. Rechte lassen sich erst nach der Einstufung vergeben.
-        {canEdit && " Ein Klick stuft die ganze Quelle ein:"}
-      </Text>
+      <InfoLabel info={help}>
+        <Text fw={600}>Noch nicht eingestuft</Text>
+      </InfoLabel>
       {canEdit && (
         <ClassBadges name={source.name} value="unclassified" editable busy={busy} choosing={false} onChoose={() => undefined} onPick={pick} />
       )}
@@ -38,8 +39,8 @@ export function SourceClassify({ source, canEdit }: { source: CitySource; canEdi
           Besser einzeln einstufen, der Name deutet auf eine strengere Stufe hin: {objectNames(suggested)}.
         </Text>
       )}
-      <Button size="xs" variant="default" leftSection={<IconTags size={14} />} onClick={openPage} title="Ordner und Objekte einzeln einstufen">
-        {canEdit ? "Quelle einstufen" : "Einstufung ansehen"}
+      <Button size="xs" variant="default" leftSection={<IconTags size={14} />} onClick={openPage} title={canEdit ? "Ordner und Objekte einzeln einstufen" : undefined}>
+        Einstufung
       </Button>
     </div>
   );
