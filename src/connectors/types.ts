@@ -103,6 +103,11 @@ export interface DiscoveredObject {
   metadata: Record<string, unknown>;
   /** Externe Kennung des Elternobjekts. Neue Kinder erben dessen Stufe. */
   parentExternalId?: string;
+  /**
+   * Ist das Objekt schon bekannt, aber nie eingestuft, erbt es vom Elternobjekt wie ein neues (Miro-Boards, die einen
+   * Bereich bekommen). Eine eigene Stufe bleibt.
+   */
+  inheritIfUnclassified?: boolean;
   /** Person, der das Objekt gehört (persönliches Postfach und seine Ordner). */
   ownerUserId?: string | null;
   /** Stufe für ein neues oberstes Objekt, z.B. 🟡 für ein persönliches Postfach. Sonst ⬜. */
@@ -321,6 +326,11 @@ export interface Connector {
    * dessen App-Passwort fehlt).
    */
   listObjects?(ctx: ConnectorContext): Promise<DiscoveredObject[] | { objects: DiscoveredObject[]; keepUnder: string[] }>;
+  /**
+   * Objektarten, deren Namen der Anbieter nicht nennt. Ein Admin benennt sie in data-town; die Namen stehen in der
+   * Konfiguration der Quelle (`objectNames`, nach externer Kennung), `listObjects` übernimmt sie.
+   */
+  namedHere?: readonly string[];
   /** Warum ein freigegebenes Objekt kein Schreibziel ist (z.B. „archiviert“), sonst null. */
   writeTargetProblem?(object: Pick<SourceObject, "metadata" | "kind">): string | null;
   /**

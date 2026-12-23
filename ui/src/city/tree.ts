@@ -41,4 +41,7 @@ export function treeRows(objects: CityObject[], compare: (a: CityObject, b: City
   return rows;
 }
 
+/** Nach Namen, Miro-Bereiche nach den Boards ohne Bereich. */
+export const byName = (a: CityObject, b: CityObject) => Number(a.kind === "space") - Number(b.kind === "space") || a.name.localeCompare(b.name, "de");
+
 export const isTree = (objects: CityObject[]) => objects.some((object) => object.parentId);

@@ -62,7 +62,7 @@ export interface FakeProviders {
   requests: string[];
   /** `canInsert`: Fähigkeit „Inhalte einfügen“. `writes`: Inhalt jeder Schreibanfrage. */
   notion: { tokens: TokenStore; items: NotionItem[]; canInsert: boolean; writes: { method: string; path: string; body: Record<string, unknown> }[] };
-  miro: { tokens: TokenStore; scopes: string[]; writes: { path: string; body: unknown }[]; boards: { id: string; name: string; items: MiroItem[] }[] };
+  miro: { tokens: TokenStore; scopes: string[]; writes: { path: string; body: unknown }[]; boards: { id: string; name: string; project?: string; items: MiroItem[] }[] };
   microsoft: {
     tokens: TokenStore;
     /** Code-Challenge aus der Anmeldeseite, damit der Token-Endpunkt den Verifier prüfen kann. */
@@ -208,7 +208,7 @@ export function startFakeProviders(): FakeProviders {
     if (path === "/v1/oauth-token") return json({ team: { id: "team-1", name: "Design-Team" }, user: { name: "Anna" }, scopes: fake.miro.scopes });
     if (path === "/v2/boards") {
       const offset = Number(url.searchParams.get("offset") ?? 0);
-      return json({ data: fake.miro.boards.slice(offset, offset + 50).map((board) => ({ id: board.id, name: board.name, viewLink: `https://miro.com/app/board/${board.id}` })), total: fake.miro.boards.length });
+      return json({ data: fake.miro.boards.slice(offset, offset + 50).map((board) => ({ id: board.id, name: board.name, viewLink: `https://miro.com/app/board/${board.id}`, ...(board.project ? { project: { id: board.project } } : {}) })), total: fake.miro.boards.length });
     }
     const create = init?.method === "POST" ? path.match(/^\/v2\/boards\/([^/]+)\/(items\/bulk|texts|frames)$/) : null;
     if (create) {

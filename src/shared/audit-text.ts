@@ -39,6 +39,7 @@ export const ACTION_LABELS: Record<string, string> = {
   "source.access_approved": "⚡ für Quelle freigegeben",
   "source.access_discarded": "Anfrage ⚡ verworfen",
   "object.classified": "Objekt eingestuft",
+  "object.renamed": "Bereich umbenannt",
   "grant.changed": "Recht geändert",
   "area.limit_changed": "Grenze des Bereichs geändert",
   "mcp.created": "MCP angelegt",
@@ -200,6 +201,8 @@ export function describeAudit(entry: AuditTextEntry): string {
       return typeof d.via === "string" ? `über ${d.via}` : "";
     case "object.classified":
       return `${String(d.source ?? "")} / ${String(d.object ?? "")}: ${CLASS_LABELS[String(d.from)] ?? ""} → ${d.inherited ? "geerbt " : ""}${CLASS_LABELS[String(d.to)] ?? ""}`;
+    case "object.renamed":
+      return `${String(d.source ?? "")}: ${String(d.from ?? "")} → ${String(d.to ?? "")}`;
     case "grant.changed":
       return `${String(d.user ?? "")} · ${String(d.source ?? "")} / ${String(d.object ?? "")}: ${rights(d.from)} → ${d.inherit ? "geerbt: " : ""}${rights(d.to)}${d.exception ? " (Ausnahme)" : ""}${d.selfGranted ? " (selbst vergeben)" : ""}`;
     case "area.limit_changed": {

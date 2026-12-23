@@ -162,8 +162,9 @@ export function registerOAuthSourceRoutes(app: FastifyInstance, deps: AppDeps): 
         const source = await getSource(deps.sql, pending.source_id);
         if (!source) return fail("Die Quelle gibt es nicht mehr.");
         await deps.sql.begin(async (tx) => {
+          // Ergänzen statt ersetzen: Inzwischen vergebene Namen (objectNames) bleiben.
           await tx`
-            update sources set credentials_enc = ${encryptCredentials(deps.vault, credentials)}, config = ${tx.json(config as never)}
+            update sources set credentials_enc = ${encryptCredentials(deps.vault, credentials)}, config = config || ${tx.json(account as never)}
             where id = ${source.id}`;
           await appendAuditTx(tx, {
             category: "admin",

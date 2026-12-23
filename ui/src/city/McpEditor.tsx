@@ -15,7 +15,7 @@ import {
 } from "../api";
 import { classificationLock } from "./lock";
 import { InfoLabel, LEVEL_RANK, LevelIcon, nextLevel, RightToggle, ToggleHeads, type ToggleState } from "./parts";
-import { treeRows } from "./tree";
+import { byName, treeRows } from "./tree";
 
 /**
  * Zugriff eines MCP (KONZEPT.md, Abschnitt 8, MCP-Ebene): Vorlage (wie), Aktionen pro Quelle bei „Benutzerdefiniert“,
@@ -280,7 +280,7 @@ function McpAreas({
       source,
       rows: treeRows(
         source.objects.filter((object) => personLevels.has(object.id) && !object.missing),
-        (a, b) => a.name.localeCompare(b.name, "de"),
+        byName,
       ),
     }))
     .filter((entry) => entry.rows.length > 0);

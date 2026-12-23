@@ -208,7 +208,7 @@ function withWarnings(objects: SourceObjectDetails[]): SourceObjectDetails[] {
   for (const object of objects) {
     const parent = object.parentId ? byId.get(object.parentId) : undefined;
     object.looserThanParent = Boolean(
-      parent && !object.inherited && STRICTNESS[object.classification] < STRICTNESS[parent.classification],
+      parent && parent.classification !== "unclassified" && !object.inherited && STRICTNESS[object.classification] < STRICTNESS[parent.classification],
     );
   }
   return objects;
@@ -342,6 +342,27 @@ export async function applyStructureChange(sql: Sql, sourceId: string, change: S
       where id = ${moved.id}`;
     await propagateClassification(tx, sourceId);
   });
+}
+
+/**
+ * Benennt ein Objekt, dessen Namen der Anbieter nicht nennt (Connector.namedHere), samt den Pfaden darunter. Der Name
+ * bleibt in der Konfiguration der Quelle und gilt bei jeder Synchronisierung. false, wenn es den Namen schon gibt.
+ */
+export async function renameObject(tx: AnySql, object: { sourceId: string; externalId: string; name: string }, to: string): Promise<boolean> {
+  const from = object.name;
+  const [taken] = await tx`
+    select 1 from source_objects
+    where source_id = ${object.sourceId} and lower(name) = lower(${to}) and external_id <> ${object.externalId} and missing_since is null`;
+  if (taken) return false;
+  await tx`
+    update sources set config = config || jsonb_build_object('objectNames',
+      coalesce(config->'objectNames', '{}'::jsonb) || jsonb_build_object(${object.externalId}::text, ${to}::text))
+    where id = ${object.sourceId}`;
+  await tx`
+    update source_objects set name = ${to}::text || substr(name, ${from.length + 1}::int)
+    where source_id = ${object.sourceId}
+      and (external_id = ${object.externalId} or left(name, ${from.length + 1}::int) = ${`${from}/`})`;
+  return true;
 }
 
 /**
@@ -563,11 +584,12 @@ export async function syncSource(
           for (const object of discovered) {
             const id = ids.get(object.externalId)!;
             const parentId = object.parentExternalId ? (ids.get(object.parentExternalId) ?? null) : null;
+            const adopt = parentId !== null && object.inheritIfUnclassified === true;
             const inherit = parentId !== null && fresh.has(object.externalId);
             await tx`
               update source_objects set parent_id = ${parentId},
-                classification_inherited = ${inherit} or (classification_inherited and ${parentId !== null})
-              where id = ${id} and (parent_id is distinct from ${parentId} or ${inherit})`;
+                classification_inherited = ${inherit} or (${adopt} and classification = 'unclassified') or (classification_inherited and ${parentId !== null})
+              where id = ${id} and (parent_id is distinct from ${parentId} or ${inherit} or (${adopt} and classification = 'unclassified' and not classification_inherited))`;
           }
           const gone: string[] = [];
           for (const row of existing) {

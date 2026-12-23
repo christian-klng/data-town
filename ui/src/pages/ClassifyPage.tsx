@@ -6,7 +6,8 @@ import { api, ApiError, CLASSIFICATION_LABELS, CLASSIFICATIONS, formatRelative, 
 import { planBulk, type BulkPlan, type ClassifyValue } from "../city/classify";
 import { sourceIcon } from "../city/CityMap";
 import { ClassBadges, ClassDot, InfoLabel } from "../city/parts";
-import { treeRows } from "../city/tree";
+import { canRename, RenameFolder } from "../city/RenameFolder";
+import { byName, treeRows } from "../city/tree";
 import { objectNames, useClassify } from "../city/useClassify";
 import { queryParam } from "../router";
 import { useCity } from "../shell";
@@ -224,7 +225,7 @@ export function ClassifyPage({ me }: { me: Me }) {
 
         function renderRows() {
           // Nur nach Namen: Sonst springt eine Zeile nach dem Klick weg und die nächste liegt unter dem Mauszeiger.
-          const rows = treeRows(visible, (a, b) => a.name.localeCompare(b.name, "de"));
+          const rows = treeRows(visible, byName);
           let hiddenBelow = Infinity;
           return rows.map(({ object, depth, label }, index) => {
             if (depth > hiddenBelow) return null;
@@ -255,6 +256,7 @@ export function ClassifyPage({ me }: { me: Me }) {
                 ) : (
                   <span className="dt-class-toggle leaf">{text}</span>
                 )}
+                {canEdit && canRename(object) && <RenameFolder object={object} />}
                 {object.publicNote && (
                   <Tooltip label={object.publicNote} withArrow events={{ hover: true, focus: true, touch: true }}>
                     <span className="dt-class-public" role="img" aria-label={object.publicNote} tabIndex={0}>

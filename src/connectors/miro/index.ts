@@ -17,7 +17,8 @@ import { besideContent, insideFrame, readingOrder, type Placed, type Point, type
 
 /**
  * Miro-Connector (KONZEPT.md, Abschnitt 5, „OAuth-Quellen“), Zugangsmuster B: eine eigene Miro-App des Kunden, einmal
- * per OAuth für ein Team angemeldet (zweites Schloss: die App sieht nur dieses Team). Objekte: Boards.
+ * per OAuth für ein Team angemeldet (zweites Schloss: die App sieht nur dieses Team). Objekte: Boards, darüber ihre
+ * Bereiche (Miro-Spaces) als Ordner. Miro nennt zu einem Board nur die Kennung des Bereichs, den Namen gibt ein Admin.
  * Stufen (KONZEPT.md, Abschnitt 8, „✏️ bei Miro“):
  * - 👁 Boards auflisten, Board lesen,
  * - ✏️ Haftnotizen, Text und Rahmen anlegen: nur Neues, mit Hinweis, für wen es erstellt wurde. Der Scope boards:write
@@ -49,6 +50,8 @@ interface Board {
   id: string;
   name: string;
   viewLink?: string;
+  /** Bereich (Space, früher Projekt) des Boards. Den Namen liefert Miro nur im Enterprise-Tarif. */
+  project?: { id?: string } | null;
   policy?: { sharingPolicy?: { access?: string; accessPasswordRequired?: boolean } };
   modifiedAt?: string;
 }
@@ -105,24 +108,39 @@ async function healthCheck(ctx: ConnectorContext): Promise<HealthCheck[]> {
 }
 
 async function listObjects(ctx: ConnectorContext): Promise<DiscoveredObject[]> {
+  const boards: Board[] = [];
+  for (let offset = 0; boards.length < MAX_OBJECTS; offset += 50) {
+    const page = await miro<{ data: Board[]; total?: number }>(ctx, `/v2/boards?limit=50&offset=${offset}&sort=alphabetically`);
+    boards.push(...page.data);
+    if (page.data.length < 50 || (page.total !== undefined && offset + 50 >= page.total)) break;
+  }
   const objects: DiscoveredObject[] = [];
   const taken = new Set<string>();
-  for (let offset = 0; objects.length < MAX_OBJECTS; offset += 50) {
-    const page = await miro<{ data: Board[]; total?: number }>(ctx, `/v2/boards?limit=50&offset=${offset}&sort=alphabetically`);
-    for (const board of page.data) {
-      objects.push({
-        externalId: board.id,
-        kind: "board",
-        name: uniqueName(nameSegment(board.name), board.id, taken),
-        metadata: {
-          id: board.id,
-          viewLink: board.viewLink ?? null,
-          publicAccess: board.policy?.sharingPolicy?.access ?? null,
-          publicPassword: board.policy?.sharingPolicy?.accessPasswordRequired === true,
-        } satisfies BoardMeta,
-      });
-    }
-    if (page.data.length < 50 || (page.total !== undefined && offset + 50 >= page.total)) break;
+  const names = (ctx.source.config.objectNames ?? {}) as Record<string, string>;
+  // Vorläufiger Name aus der Kennung, nicht aus den Boards darin: Er steht vor jedem Board und würde der KI sonst
+  // Titel gesperrter Boards verraten. Zuerst die Bereiche, damit ein gleichnamiges Board ausweicht.
+  const spaces = new Map<string, string>();
+  for (const id of new Set(boards.flatMap((board) => (board.project?.id ? [String(board.project.id)] : [])))) {
+    const externalId = `space:${id}`;
+    const name = uniqueName(names[externalId] ?? `Bereich ${id.replace(/[^A-Za-z0-9]/g, "").slice(-4)}`, id, taken);
+    spaces.set(id, name);
+    objects.push({ externalId, kind: "space", name, metadata: {} });
+  }
+  for (const board of boards) {
+    const space = board.project?.id ? String(board.project.id) : null;
+    const prefix = space ? `${spaces.get(space)}/` : "";
+    objects.push({
+      externalId: board.id,
+      kind: "board",
+      name: uniqueName(`${prefix}${nameSegment(board.name)}`, board.id, taken),
+      metadata: {
+        id: board.id,
+        viewLink: board.viewLink ?? null,
+        publicAccess: board.policy?.sharingPolicy?.access ?? null,
+        publicPassword: board.policy?.sharingPolicy?.accessPasswordRequired === true,
+      } satisfies BoardMeta,
+      ...(space ? { parentExternalId: `space:${space}`, inheritIfUnclassified: true } : {}),
+    });
   }
   return objects;
 }
@@ -177,17 +195,23 @@ async function boardItems(ctx: ConnectorContext, meta: BoardMeta, max: number): 
 }
 
 const frameTitle = (item: Item) => htmlToText(item.data?.title ?? "Rahmen");
-const boardParam = z.string().min(1).max(500).describe("Name des Boards wie in miro_list_boards");
+const boardParam = z.string().min(1).max(500).describe('Name des Boards wie in miro_list_boards, z.B. "Roadmap" oder mit Bereich "Marketing/Roadmap"');
+
+function boardOf(target: ToolTarget): SourceObject {
+  const object = (target as { object: SourceObject }).object;
+  if (object.kind !== "board") throw new UserFacingError(`${object.name} ist ein Bereich, kein Board. Bitte ein Board angeben, wie in miro_list_boards.`);
+  return object;
+}
 
 const tools: ToolDefinition[] = [
   {
     name: "miro_list_boards",
     actionId: "boards.list",
     title: "Miro: Boards auflisten",
-    description: "Listet die Miro-Boards, die für diesen Zugang freigegeben sind.",
+    description: "Listet die Miro-Boards, die für diesen Zugang freigegeben sind (in einem Bereich als „Bereich/Board“).",
     inputSchema: {},
     async run(_ctx, _input, target) {
-      const objects = "objects" in target ? target.objects : [target.object];
+      const objects = ("objects" in target ? target.objects : [target.object]).filter((object) => object.kind === "board");
       return objects.map((object) => ({
         id: `board:${(object.metadata as BoardMeta).id}`,
         title: object.name,
@@ -205,7 +229,7 @@ const tools: ToolDefinition[] = [
     objectParam: "board",
     inputSchema: { board: boardParam },
     async run(ctx, _input, target) {
-      const object = (target as { object: SourceObject }).object;
+      const object = boardOf(target);
       const meta = object.metadata as BoardMeta;
       const items = await boardItems(ctx, meta, MAX_ITEMS);
       const truncated = items.length >= MAX_ITEMS ? `\n\n[… gekürzt nach ${MAX_ITEMS} Elementen]` : "";
@@ -254,7 +278,6 @@ function created(meta: BoardMeta, id: string, title: string, text: string): Conn
   return { id: `item:${id}`, logRef: `item:${id}`, title, url: meta.viewLink ?? undefined, text };
 }
 
-const boardOf = (target: ToolTarget) => (target as { object: SourceObject }).object;
 const frameParam = z.string().min(1).max(500).optional().describe("Name eines vorhandenen Rahmens wie in miro_read_board, oder seine Kennung. Ohne Angabe neben den vorhandenen Inhalten");
 
 const writeTools: ToolDefinition[] = [
@@ -346,6 +369,7 @@ export const miroConnector: Connector = {
   tools: [...tools, ...writeTools],
   healthCheck,
   listObjects,
+  namedHere: ["space"],
   publicNote(object) {
     const { publicAccess, publicPassword } = object.metadata as Partial<BoardMeta>;
     const can = publicAccess ? PUBLIC_ACCESS[publicAccess] : undefined;

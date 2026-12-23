@@ -34,7 +34,8 @@ import { HEALTH_COLORS, sourceIcon } from "./CityMap";
 import { LEVEL_RANK, LevelIcon, nextLevel, reasonFor, RightToggle, ToggleHeads, toggleStates, type ToggleState } from "./parts";
 import { classificationLock, nothingClassified, sourceLock } from "./lock";
 import { SourceClassify } from "./SourceClassify";
-import { isTree, treeRows, type TreeRow } from "./tree";
+import { canRename, RenameFolder } from "./RenameFolder";
+import { byName, isTree, treeRows, type TreeRow } from "./tree";
 
 /** Quellen mit Anmeldung per OAuth (KONZEPT.md, Abschnitt 5): „Neu verbinden“ statt Passwort. */
 const OAUTH_KINDS = new Set(["notion", "miro", "teams"]);
@@ -102,11 +103,11 @@ export function SourcePopup(props: SourcePopupProps) {
     const needle = query.trim().toLowerCase();
     // Bäume (Postfach → Ordner) stehen in ihrer Ordnung, flache Listen nach Namen, Verschwundenes zuletzt.
     if (!needle && isTree(source.objects)) {
-      return treeRows(source.objects, (a, b) => Number(a.missing) - Number(b.missing) || a.name.localeCompare(b.name, "de"));
+      return treeRows(source.objects, (a, b) => Number(a.missing) - Number(b.missing) || byName(a, b));
     }
     return [...source.objects]
       .filter((object) => object.name.toLowerCase().includes(needle))
-      .sort((a, b) => Number(a.missing) - Number(b.missing) || a.name.localeCompare(b.name, "de"))
+      .sort((a, b) => Number(a.missing) - Number(b.missing) || byName(a, b))
       .map((object) => ({ object, depth: 0, label: object.name }));
   }, [source.objects, query]);
 
@@ -336,6 +337,7 @@ export function SourcePopup(props: SourcePopupProps) {
                   <span className="text" title={object.name}>
                     {label}
                   </span>
+                  {canEdit && canRename(object) && <RenameFolder object={object} />}
                   {object.ownerUserId && depth === 0 && <span className="dt-tag">persönlich</span>}
                   {object.missing && <span className="dt-tag">verschwunden</span>}
                 </span>

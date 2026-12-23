@@ -457,6 +457,81 @@ describe("✏️ bei Miro", () => {
   });
 });
 
+describe("Miro-Bereiche als Ordner", () => {
+  let sourceId = "";
+  const sync = () => api("anna", "POST", `/api/admin/sources/${sourceId}/sync`);
+  const board = (id: string) => providers.miro.boards.find((entry) => entry.id === id)!;
+
+  it("legt Bereiche über die Boards; eigene Stufen bleiben, nie eingestufte Boards erben", async () => {
+    const [source] = await sql<{ id: string }[]>`select id from sources where kind = 'miro'`;
+    sourceId = source!.id;
+    providers.miro.boards.push({ id: "board-3", name: "Ideen", items: [] }, { id: "board-4", name: "Lose", items: [] });
+    await sync();
+    expect((await objectsOf(sourceId)).Ideen).toMatchObject({ classification: "unclassified", parent_id: null });
+
+    for (const id of ["board-1", "board-2", "board-3"]) board(id).project = "30744573451234711";
+    await sync();
+    let objects = await objectsOf(sourceId);
+    // Vorläufiger Name aus der Kennung: Er verrät keine Titel gesperrter Boards.
+    const space = objects["Bereich 4711"]!;
+    expect(space).toMatchObject({ kind: "space", classification: "unclassified", parent_id: null });
+    expect(objects["Bereich 4711/Roadmap"]).toMatchObject({ classification: "internal", parent_id: space.id });
+    expect(objects["Bereich 4711/Personalplanung"]).toMatchObject({ classification: "blocked", parent_id: space.id });
+    expect(objects["Bereich 4711/Ideen"]).toMatchObject({ classification: "unclassified", parent_id: space.id });
+    expect(objects.Lose).toMatchObject({ parent_id: null });
+
+    await classify([space.id], "personal");
+    objects = await objectsOf(sourceId);
+    expect(objects["Bereich 4711/Ideen"]!.classification).toBe("personal");
+    expect(objects["Bereich 4711/Roadmap"]!.classification).toBe("internal");
+    expect(objects["Bereich 4711/Personalplanung"]!.classification).toBe("blocked");
+  });
+
+  it("benennt Bereiche dauerhaft um, aber keine Boards und keinen Namen doppelt", async () => {
+    let objects = await objectsOf(sourceId);
+    const space = objects["Bereich 4711"]!;
+    const rename = (id: string, name: string, who = "anna") => api(who, "PATCH", `/api/admin/objects/${id}`, { name });
+    expect((await rename(space.id, "Marketing", "ben")).status).toBe(403);
+    expect((await rename(objects.Lose!.id, "Neu")).status).toBe(400);
+    expect((await rename(space.id, "lose")).status).toBe(409);
+    expect((await rename(space.id, "  ")).status).toBe(400);
+    expect((await rename(space.id, "Marketing/Vertrieb")).json).toEqual({ name: "Marketing-Vertrieb" });
+    expect((await rename(space.id, "Marketing")).status).toBe(200);
+    const expected = ["Lose", "Marketing", "Marketing/Ideen", "Marketing/Personalplanung", "Marketing/Roadmap"];
+    expect(Object.keys(await objectsOf(sourceId)).sort()).toEqual(expected);
+
+    // Der Name übersteht Synchronisierung und Neu-Verbinden.
+    const started = await api("anna", "POST", `/api/admin/sources/${sourceId}/reconnect`);
+    const state = new URL(started.json.url as string).searchParams.get("state")!;
+    await api("anna", "GET", `/api/sources/oauth/callback?code=miro-code&state=${encodeURIComponent(state)}`);
+    objects = await objectsOf(sourceId);
+    expect(Object.keys(objects).sort()).toEqual(expected);
+    expect(objects.Marketing!.id).toBe(space.id);
+    expect(JSON.stringify(await listAudit(sql, { limit: 20 }))).toContain("object.renamed");
+  });
+
+  it("vererbt Rechte vom Bereich; die KI sieht Boards mit Bereich im Namen, den Bereich selbst nicht als Board", async () => {
+    const objects = await objectsOf(sourceId);
+    expect((await grant(people.ben!.id, objects.Marketing!.id, "read")).status).toBe(200);
+    const client = await mcpFor("ben");
+    const list = await client.callTool({ name: "miro_list_boards", arguments: {} });
+    expect(list.content).toHaveLength(2);
+    expect(text(list)).toContain("Marketing/Ideen");
+    expect(text(list)).toContain("Marketing/Roadmap");
+    expect(text(list)).not.toContain("Personalplanung");
+    expect((await client.callTool({ name: "miro_read_board", arguments: { board: "Marketing/Roadmap" } })).isError).toBeFalsy();
+    expect(text(await client.callTool({ name: "miro_read_board", arguments: { board: "Marketing" } }))).toContain("kein Board");
+  });
+
+  it("behält beim Herausnehmen aus dem Bereich die Stufe, aber nicht das geerbte Recht", async () => {
+    delete board("board-3").project;
+    await sync();
+    expect((await objectsOf(sourceId)).Ideen).toMatchObject({ classification: "personal", parent_id: null });
+    const client = await mcpFor("ben");
+    expect(text(await client.callTool({ name: "miro_list_boards", arguments: {} }))).not.toContain("Ideen");
+  });
+});
+
 describe("M10: Microsoft Teams", () => {
   it("meldet sich mit PKCE im Tenant an, übernimmt Teams und Kanäle und liest nur freigegebene Kanäle", async () => {
     const { authorize, callback } = await connect("teams", "ms-code", { tenant: "firma.onmicrosoft.com" });

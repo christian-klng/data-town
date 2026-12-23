@@ -5,7 +5,8 @@ import { z } from "zod";
 import { appendAuditTx } from "../../audit/audit.js";
 import { userLabel } from "../../auth/users.js";
 import { CONNECTORS, connectorFor } from "../../connectors/registry.js";
-import { CLASSIFICATIONS, LEVEL_RANK, type ActionLevel, type Classification } from "../../connectors/types.js";
+import { CLASSIFICATIONS, LEVEL_RANK, type ActionLevel, type Classification, type SourceKind } from "../../connectors/types.js";
+import { nameSegment } from "../../connectors/http.js";
 import { forgetCachedTokens } from "../../access/credentials.js";
 import { secondPersons } from "../../mcp/mcps.js";
 import { isSourceStopped } from "../../safety/emergency.js";
@@ -26,6 +27,7 @@ import {
   listObjects,
   listSources,
   personalObjectCount,
+  renameObject,
   syncSource,
 } from "../../sources/sources.js";
 import { baseUrl, firstIssue, requireRole, type AppDeps } from "../context.js";
@@ -342,6 +344,40 @@ export function registerSourceRoutes(app: FastifyInstance, deps: AppDeps): void 
       return changed;
     });
     return reply.send({ changed: changed.length });
+  });
+
+  /** Bereich benennen, dessen Namen der Anbieter nicht nennt (Miro). */
+  app.patch<{ Params: { id: string }; Body: unknown }>("/api/admin/objects/:id", async (request, reply) => {
+    const session = await requireRole(request, reply, deps, ["admin"]);
+    if (!session) return;
+    const parsed = z.object({ name: nameSchema }).safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid", message: firstIssue(parsed.error) });
+    const [object] = z.uuid().safeParse(request.params.id).success
+      ? await deps.sql<{ id: string; sourceId: string; externalId: string; name: string; kind: string; sourceKind: SourceKind; sourceName: string }[]>`
+          select o.id, o.source_id as "sourceId", o.external_id as "externalId", o.name, o.kind, s.kind as "sourceKind", s.name as "sourceName"
+          from source_objects o join sources s on s.id = o.source_id where o.id = ${request.params.id}`
+      : [];
+    if (!object) return reply.code(404).send({ error: "not_found", message: "Objekt nicht gefunden." });
+    if (!connectorFor(object.sourceKind).namedHere?.includes(object.kind)) {
+      return reply.code(400).send({ error: "invalid", message: "Dieses Objekt heißt wie in der Quelle und lässt sich hier nicht umbenennen." });
+    }
+    const name = nameSegment(parsed.data.name);
+    if (name === object.name) return reply.send({ name });
+    const renamed = await deps.sql.begin(async (tx) => {
+      if (!(await renameObject(tx, object, name))) return false;
+      await appendAuditTx(tx, {
+        category: "admin",
+        action: "object.renamed",
+        actorUserId: session.user.id,
+        actorLabel: userLabel(session.user),
+        targetType: "object",
+        targetId: object.id,
+        details: { source: object.sourceName, from: object.name, to: name },
+      });
+      return true;
+    });
+    if (!renamed) return reply.code(409).send({ error: "conflict", message: `„${name}“ gibt es in dieser Quelle schon.` });
+    return reply.send({ name });
   });
 
   // ---- GitHub App einrichten --------------------------------------------------------------------------------------
