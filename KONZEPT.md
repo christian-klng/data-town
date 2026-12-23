@@ -1,6 +1,6 @@
 # data-town – Konzept
 
-Stand: 18.12.2026 · Status: Überarbeitung des Rechtemodells bestätigt und in M3a umgesetzt (siehe 8, „Überarbeitung“); Nextcloud bearbeiten bestätigt und in M4b umgesetzt (siehe 8, „Nextcloud bearbeiten“); Dateien über kurzlebige Adressen bestätigt am 18.12.2026, für M4c; jeder Connector mit Objekten und OAuth-Quellen (Notion, Miro, MS Teams) bestätigt am 18.12.2026, für M10 (siehe 5); sonst Konzept vollständig, alle Grundsatzentscheidungen und die Einzelfragen zu M3, M4, M5, M6, M7 und zur MCP-Spezifikation 2026-07-28 bestätigt; Anonymisierung zurückgestellt
+Stand: 23.12.2026 · Status: v1 und die Erweiterungen bis M12 sind umgesetzt (siehe [UMSETZUNG.md](UMSETZUNG.md)). Noch nicht gebaut: der Wechsel des Hauptschlüssels (siehe 16) und die Punkte unter „Später“ (siehe 15).
 
 ## 1. Zweck und Abgrenzung
 
@@ -92,7 +92,7 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
 - IMAP kann keine Postfächer auflisten. Pro Person gibt es deshalb genau die Postfächer aus der Kontozuordnung, dazu die gemeinsamen, die der Admin anlegt.
 - In M4 nur für Mail. GitHub-Nutzer und Nextcloud-Konten folgen bei Bedarf.
 
-**OAuth-Quellen: Notion, Miro, MS Teams** (bestätigt am 18.12.2026, für M10):
+**OAuth-Quellen: Notion, Miro, MS Teams** (bestätigt am 18.12.2026, umgesetzt in M10):
 - **Grundsatz:** Auch hier legt der Admin in Data Town fest, was die KI darf, Objekt für Objekt. Die Freigabe beim Anbieter (bei Notion die geteilten Seiten, bei Miro das Team der App) ist nur das zweite Schloss.
 - **Zugang B:** ein Konto pro Quelle. Der Admin meldet sich beim Anbinden einmal per OAuth an. Die OAuth-App registriert der Kunde selbst (siehe 12), das Formular nennt die Rückleitungs-Adresse.
 - **Objekte:** bei Notion die geteilten Seiten und Datenbanken als Baum (Unterseiten erben, Einträge einer Datenbank gehören zur Datenbank), bei Miro die Boards, bei MS Teams die Teams mit ihren Kanälen.
@@ -593,7 +593,7 @@ Die App ist das wertvollste System, weil sie alle Zugänge hält. Deshalb:
 - **Selbst betrieben:** Die Instanz läuft auf dem Server des Kunden. Ihr liefert die Vorlage und Updates und habt keinen Zugriff auf Daten.
 
 - **Eine Instanz** besteht aus App, Hintergrundprozess, Datenbank und Tresor. Weitere Dienste braucht sie nicht, auch keinen Login-Dienst.
-- **Ein Vorlage-Paket** (Docker Compose bzw. Coolify-Vorlage) richtet eine neue Instanz in wenigen Minuten ein. Der Rest geschieht über einen Einrichtungsassistenten in der App: erster Admin mit zweitem Faktor, erste Quelle.
+- **Ein Vorlage-Paket** (Docker Compose bzw. Coolify-Vorlage) richtet eine neue Instanz in wenigen Minuten ein. Der Rest geschieht über einen Einrichtungsassistenten in der App: erster Admin mit zweitem Faktor, E-Mail-Versand (überspringbar). Die erste Quelle bindet der Admin danach im Stadtplan an.
 - **Ein Repo** enthält den Code und die Coolify-Vorlage (Ordner `deploy/`).
 - **Release:** Ein Versions-Tag lässt GitHub Actions ein Docker-Image mit fester Versionsnummer bauen und in die Registry legen.
 - **Updates bei betreuten Instanzen:** Dein Coolify folgt dem Repo, du spielst neue Versionen ein.
@@ -676,10 +676,10 @@ Leitlinie: so wenige Bausteine wie möglich, denn jeder Baustein muss in jeder K
 
 **Tresor:**
 - Jeder Zugang wird einzeln verschlüsselt (AES-256-GCM).
-- Der Hauptschlüssel kommt als Secret aus Coolify und liegt nie in der Datenbank. Er lässt sich wechseln.
+- Der Hauptschlüssel kommt als Secret aus Coolify und liegt nie in der Datenbank. Er soll sich wechseln lassen, das Format ist vorbereitet, die Funktion fehlt noch (siehe 16).
 
 **Log, das sich nicht nachträglich ändern lässt:**
-- Die App darf in die Log-Tabelle nur schreiben, nicht ändern oder löschen. Das stellen die Rechte in der Datenbank sicher.
+- Die App darf in die Log-Tabelle nur schreiben, nicht ändern oder löschen. Das stellt ein Trigger in der Datenbank sicher (siehe 10, „Löschfrist im Detail“).
 - Jeder Eintrag enthält einen Prüfwert des vorherigen Eintrags.
 - Nur der Löschfrist-Job entfernt ganze Monate, über eine eigene Datenbank-Funktion mit Vermerk (siehe 10, „Löschfrist im Detail“).
 
@@ -710,7 +710,7 @@ Leitlinie: so wenige Bausteine wie möglich, denn jeder Baustein muss in jeder K
 1. Netz und Token prüfen.
 2. Not-Aus prüfen.
 3. Arbeitszeit prüfen.
-4. Effektive Rechte laden (global ∩ Mitarbeiter ∩ MCP). Sie werden zwischengespeichert und bei jeder Änderung verworfen.
+4. Effektive Rechte laden (global ∩ Mitarbeiter ∩ MCP). Sie werden bei jeder Anfrage neu berechnet, Änderungen wirken so sofort.
 5. Schreiblimit prüfen, Menge (`limit`) begrenzen.
 6. Connector mit dem Zugang aus dem Tresor ausführen.
 7. 🔴-Objekte und nicht freigegebene Objekte aus dem Ergebnis entfernen, auf die erlaubte Menge kürzen.
@@ -793,14 +793,20 @@ Grundlage ist das UI-Konzept „Datenstadt“ (Konzept 6). Datenquellen erschein
 - Rollen: Admin, Prüfer, Mitarbeiter
 
 **Später:**
-- weitere ⚡-Aktionen (z.B. Senden über SMTP)
-- weitere Quellen: Notion, Miro, MS Teams (M10, siehe 5), WordPress; Gmail über die Mail-Quelle
-- eigene Regeln
+- weitere ⚡-Aktionen: Mails senden über SMTP, Freigabelinks in der Nextcloud (Einzelheiten offen, siehe 8)
+- ✏️ und ⚡ für Notion, Miro und MS Teams, einzeln (siehe 5)
+- weitere Quellen, z.B. WordPress
+- Bereich „ganze Quelle“, mit dem ersten Connector ohne Objekte (siehe 8)
+- Kontozuordnung für GitHub und Nextcloud, bei Bedarf (siehe 5)
+- eigene Regeln, Feiertage bei den Arbeitszeiten (siehe 9)
 - Anbindung externer Ticketsysteme
 - Anonymisierung live, pro Quelle schaltbar (Richtung bestätigt, siehe 10)
+- dunkles Thema (siehe 14)
+- Einrichtungsanleitung ohne Coolify (siehe 12)
 
 ## 16. Offene Punkte
 
+- **Wechsel des Hauptschlüssels:** zugesagt (siehe 13), noch nicht umgesetzt.
 - **Anonymisierung personenbezogener Daten in den Quellen:** Richtung bestätigt (siehe 10), Umsetzung zurückgestellt, bis die Oberfläche für die Mitsprache der Admins entworfen ist.
 
 Die Einzelfragen zu M7 sind am 13.12.2026 bestätigt: Backup vor Migrationen, Rollback und Wiederherstellung, „Update verfügbar“, Betreiber-Sicht und Einrichtungsanleitung (alle in 12). Die Einzelfragen zu M6 sind am 13.12.2026 bestätigt: Prüfer-Ansicht, eigenes Log, Löschfrist und Export (alle in 10). Die Einzelfragen zu M5 sind am 13.12.2026 bestätigt: Auswertung, Alarmregeln im Detail, Einstellen, Deaktivieren und Wiedereinschalten, Empfänger und Inhalt, E-Mail-Versand, SMS und Aufgabenliste (alle in 9). Die Einzelfragen zu M4 sind am 13.12.2026 bestätigt: Zugangsarten und Kontozuordnung (siehe 5), Mail- und Nextcloud-Objekte, Aktionen und Schreibziele (siehe 8, „Mail und Nextcloud“), Vererbung und Vorschläge (siehe 7), Gesundheitsampel (siehe 6). Die Einzelfragen zu M3 sind am 13.12.2026 bestätigt: ✏️ und ⚡ bei GitHub und die MCP-Ebene (siehe 8), die Sperrregeln (siehe 9), der Not-Aus (siehe 11). Die Reihenfolge der Umsetzung steht in [UMSETZUNG.md](UMSETZUNG.md).

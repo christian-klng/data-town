@@ -1,6 +1,6 @@
 # data-town – Umsetzung in Meilensteinen
 
-Stand: 18.12.2026 · Grundlage: [KONZEPT.md](KONZEPT.md)
+Stand: 23.12.2026 · Grundlage: [KONZEPT.md](KONZEPT.md)
 
 **Leitlinie:** so früh wie möglich ein echter Durchstich. Ein KI-Client liest über einen MCP echte Daten, und das wird geloggt. Danach wird in die Breite gebaut. Jeder Meilenstein endet mit etwas Testbarem.
 
