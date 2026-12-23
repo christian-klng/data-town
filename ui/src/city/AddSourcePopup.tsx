@@ -79,7 +79,7 @@ export function SourcePickerModal({ opened, onClose, onPick }: { opened: boolean
 /**
  * Assistent für die gewählte Quelle im Popup. Die Einstellung (Nur lesen oder Lesen + Entwürfe) gilt für die ganze
  * Quelle. ⚡ Ausführen wird erst danach im Quellen-Popup freigeschaltet, mit einer zweiten Person.
- * Notion, Miro und MS Teams melden sich per OAuth an. Notion geht bis ✏️, Miro und MS Teams nur bis 👁.
+ * Notion, Miro und MS Teams melden sich per OAuth an. Notion und Miro gehen bis ✏️, MS Teams hat 👁 und ⚡.
  */
 export function AddSourcePopup({
   type,
@@ -141,7 +141,7 @@ const OAUTH_GUIDES: Record<OAuthKind, { name: string; steps: ReactNode; idLabel:
     steps: (
       <>
         Unter <Anchor href="https://miro.com/app/settings/user-profile/apps" target="_blank" rel="noreferrer">Miro → Einstellungen → Apps</Anchor> eine App anlegen,
-        nur den Scope <code>boards:read</code> wählen, „Expire user authorization token“ einschalten und die Rückleitungs-Adresse eintragen. Beim Anmelden wählen
+        den Scope <code>boards:read</code> wählen (zum Schreiben auch <code>boards:write</code>), „Expire user authorization token“ einschalten und die Rückleitungs-Adresse eintragen. Beim Anmelden wählen
         Sie das Team.
       </>
     ),
@@ -154,7 +154,8 @@ const OAUTH_GUIDES: Record<OAuthKind, { name: string; steps: ReactNode; idLabel:
       <>
         Im <Anchor href="https://entra.microsoft.com" target="_blank" rel="noreferrer">Entra Admin Center</Anchor> eine App registrieren (Plattform „Web“ mit der
         Rückleitungs-Adresse), delegierte Berechtigungen <code>Team.ReadBasic.All</code>, <code>Channel.ReadBasic.All</code> und{" "}
-        <code>ChannelMessage.Read.All</code>. Für die Kanalnachrichten muss ein Admin des Tenants zustimmen.
+        <code>ChannelMessage.Read.All</code>. Für die Kanalnachrichten muss ein Admin des Tenants zustimmen. Zum Senden
+        zusätzlich <code>ChannelMessage.Send</code>.
       </>
     ),
   },

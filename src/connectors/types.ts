@@ -147,6 +147,11 @@ export interface OAuthProvider {
   tokenUrl(config: Record<string, unknown>): string;
   /** Scopes für die Anmeldeseite. Leer: Der Anbieter nimmt die Scopes aus den Einstellungen der App. */
   scopes: string[];
+  /**
+   * Zusätzliche Scopes fürs Schreiben. Verlangt werden sie erst, wenn die Quelle beim (Neu-)Verbinden mindestens auf
+   * dieser Stufe steht: Eine lesende Quelle bekommt kein Token, das schreiben kann.
+   */
+  writeScopes?: { level: ActionLevel; scopes: string[] };
   /** Weitere feste Parameter der Anmeldeseite (z.B. owner=user bei Notion). */
   authorizeParams?: Record<string, string>;
   /** Client-ID und Secret als HTTP Basic (Notion) oder im Formular. */

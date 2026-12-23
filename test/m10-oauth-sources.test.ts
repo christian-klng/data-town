@@ -40,12 +40,18 @@ async function api(who: string, method: string, path: string, body?: unknown) {
   return { status: response.status, json, location: response.headers.get("location") };
 }
 
+/** Zustimmung bei Microsoft: Code-Challenge und verlangte Scopes merken. */
+function consentAt(authorize: URL) {
+  providers.microsoft.challenge = authorize.searchParams.get("code_challenge");
+  providers.microsoft.granted = authorize.searchParams.get("scope")!.split(" ");
+}
+
 /** Anmeldung beim Anbieter: Start, „Zustimmen“ beim Anbieter (Code), Rückleitung. Liefert die Weiterleitung. */
 async function connect(kind: string, code: string, body: Record<string, unknown> = {}, who = "anna") {
   const started = await api(who, "POST", `/api/admin/sources/oauth/${kind}/start`, { name: kind, clientId: CLIENT.id, clientSecret: CLIENT.secret, ...body });
   expect(started.status).toBe(200);
   const authorize = new URL(started.json.url as string);
-  if (kind === "teams") providers.microsoft.challenge = authorize.searchParams.get("code_challenge");
+  if (kind === "teams") consentAt(authorize);
   const state = authorize.searchParams.get("state")!;
   const callback = await api(who, "GET", `/api/sources/oauth/callback?code=${code}&state=${encodeURIComponent(state)}`);
   return { authorize, callback };
@@ -100,8 +106,10 @@ beforeAll(async () => {
   );
   providers.miro.boards.push(
     { id: "board-1", name: "Roadmap", items: [
-      { id: "f1", type: "frame", data: { title: "Q1" } },
-      { id: "s1", type: "sticky_note", data: { content: "<p>Notion anbinden</p>" }, parent: { id: "f1" } },
+      { id: "f1", type: "frame", data: { title: "Q1" }, position: { x: 0, y: 0 }, geometry: { width: 800, height: 600 } },
+      { id: "s1", type: "sticky_note", data: { content: "<p>Notion anbinden</p>" }, parent: { id: "f1" }, position: { x: 400, y: 110 }, geometry: { width: 200, height: 200 } },
+      { id: "s3", type: "sticky_note", data: { content: "Zuerst" }, parent: { id: "f1" }, position: { x: 100, y: 100 }, geometry: { width: 200, height: 200 } },
+      { id: "i1", type: "image", data: {}, position: { x: 900, y: 50 } },
       { id: "t1", type: "text", data: { content: "Ziele &amp; Ideen" } },
     ] },
     { id: "board-2", name: "Personalplanung", items: [{ id: "s2", type: "sticky_note", data: { content: "Kündigung Ben" } }] },
@@ -368,8 +376,8 @@ describe("M10: Miro", () => {
     expect(Object.keys(objects).sort()).toEqual(["Personalplanung", "Roadmap"]);
     const [source] = await sql<{ config: { account: string } }[]>`select config from sources where id = ${sourceId}`;
     expect(source!.config.account).toBe("Design-Team");
-    // Miro ist nur lesend.
-    expect((await api("anna", "PUT", `/api/admin/sources/${sourceId}/access`, { level: "draft" })).status).toBe(400);
+    // Miro geht höchstens bis ✏️.
+    expect((await api("anna", "PUT", `/api/admin/sources/${sourceId}/access`, { level: "execute" })).status).toBe(400);
 
     await classify([objects.Roadmap!.id], "internal");
     await classify([objects.Personalplanung!.id], "blocked");
@@ -377,9 +385,75 @@ describe("M10: Miro", () => {
     const client = await mcpFor("ben");
     expect(text(await client.callTool({ name: "miro_list_boards", arguments: {} }))).not.toContain("Personalplanung");
     const board = text(await client.callTool({ name: "miro_read_board", arguments: { board: "Roadmap" } }));
-    expect(board).toContain("Notion anbinden (im Rahmen „Q1“)");
+    // Nach Rahmen gruppiert, mit Position und Größe, in Lesereihenfolge.
+    expect(board).toMatch(/Außerhalb von Rahmen.*Ziele & Ideen.*## Rahmen „Q1“ \(x 0, y 0, 800×600, Kennung f1\).*\[Notiz · x 100, y 100, 200×200\] Zuerst.*\[Notiz · x 400, y 110, 200×200\] Notion anbinden/);
+    expect(board).toContain("[Bild · x 900, y 50] (ohne Titel)");
     expect(board).toContain("Ziele & Ideen");
     expect((await client.callTool({ name: "miro_read_board", arguments: { board: "Personalplanung" } })).isError).toBe(true);
+  });
+});
+
+describe("✏️ bei Miro", () => {
+  let sourceId = "";
+  let client: Client;
+  const call = (name: string, args: Record<string, unknown>) => client.callTool({ name, arguments: args });
+  const roadmap = () => providers.miro.boards.find((board) => board.id === "board-1")!;
+
+  it("meldet einen fehlenden Scope als 🟡 und bietet das Schreiben dann nicht an", async () => {
+    const [source] = await sql<{ id: string }[]>`select id from sources where kind = 'miro'`;
+    sourceId = source!.id;
+    const objects = await objectsOf(sourceId);
+    expect((await api("anna", "PUT", `/api/admin/sources/${sourceId}/access`, { level: "draft" })).status).toBe(200);
+    expect((await grant(people.ben!.id, objects.Roadmap!.id, "draft")).status).toBe(200);
+    client = await mcpFor("ben", "read_draft");
+    const names = async () => (await client.listTools()).tools.map((tool) => tool.name).filter((name) => name.startsWith("miro_create"));
+    const health = async () => (await sql<{ health_status: string }[]>`select health_status from sources where id = ${sourceId}`)[0]!.health_status;
+    expect(await health()).toBe("yellow");
+    expect(await names()).toEqual([]);
+    providers.miro.scopes = ["boards:read", "boards:write"];
+    await api("anna", "POST", `/api/admin/sources/${sourceId}/sync`);
+    expect(await health()).toBe("green");
+    expect(await names()).toHaveLength(3);
+    // Fällt der Scope zwischen zwei Prüfungen weg, nennt die Meldung den Weg.
+    providers.miro.scopes = ["boards:read"];
+    expect(text(await call("miro_create_text", { board: "Roadmap", text: "x" }))).toContain("boards:write");
+    providers.miro.scopes = ["boards:read", "boards:write"];
+  });
+
+  it("legt Rahmen, Notizen und Text an, ohne etwas zu verdecken, mit Hinweis und ohne HTML der KI", async () => {
+    const before = structuredClone(roadmap().items);
+    expect((await call("miro_create_frame", { board: "Roadmap", title: "Ideen" })).isError).toBeFalsy();
+    const frame = roadmap().items.at(-1)!;
+    expect(frame.data.title).toContain("Ideen (Über Data Town erstellt für Ben Mitarbeiter");
+
+    const notes = Array.from({ length: 20 }, (_, index) => `Idee ${index} <b>&`);
+    expect((await call("miro_create_notes", { board: "Roadmap", notes, frame: frame.id })).isError).toBeFalsy();
+    const added = roadmap().items.filter((item) => item.parent?.id === frame.id);
+    expect(added).toHaveLength(20);
+    expect(added[0]!.data.content).toMatch(/^<p>Idee 0 &lt;b&gt;&amp;<\/p><p>Über Data Town erstellt für Ben/);
+    expect(new Set(added.map((item) => `${item.position!.x}/${item.position!.y}`)).size).toBe(20);
+
+    expect((await call("miro_create_text", { board: "Roadmap", text: "Zeile 1\nZeile 2" })).isError).toBeFalsy();
+    expect(roadmap().items.at(-1)!.position!.x).toBeGreaterThan(frame.position!.x + frame.geometry!.width! / 2);
+    expect(text(await call("miro_read_board", { board: "Roadmap" }))).toContain("Idee 0 <b>&");
+    expect(roadmap().items.slice(0, before.length)).toEqual(before);
+  });
+
+  it("schreibt nichts bei vollem oder unbekanntem Rahmen, zu vielen Notizen und gesperrten Boards", async () => {
+    const before = providers.miro.writes.length;
+    const frame = roadmap().items.find((item) => item.data.title?.startsWith("Ideen"))!;
+    for (const args of [
+      { board: "Roadmap", notes: ["x"], frame: frame.id },
+      { board: "Roadmap", notes: ["x"], frame: "Gibt es nicht" },
+      { board: "Roadmap", notes: Array.from({ length: 21 }, () => "x") },
+      { board: "Personalplanung", notes: ["x"] },
+    ]) {
+      expect((await call("miro_create_notes", args)).isError).toBe(true);
+    }
+    expect(providers.miro.writes).toHaveLength(before);
+    const log = JSON.stringify(await listAudit(sql, { limit: 200 }));
+    expect(log).toContain("item:neu-");
+    expect(log).not.toContain("Idee 0");
   });
 });
 
@@ -410,6 +484,70 @@ describe("M10: Microsoft Teams", () => {
 
     providers.microsoft.consent = false;
     expect(text(await client.callTool({ name: "teams_read_messages", arguments: { channel: "Vertrieb/Allgemein" } }))).toContain("ChannelMessage.Read.All");
+    providers.microsoft.consent = true;
+  });
+
+  it("⚡: sendet erst nach Freischalten und Neu-Verbinden, mit Fußzeile und ohne Erwähnungen", async () => {
+    const [source] = await sql<{ id: string }[]>`select id from sources where kind = 'teams'`;
+    const sourceId = source!.id;
+    const objects = await objectsOf(sourceId);
+    // Lesende Quelle: kein Senderecht verlangt. Auch Anmeldungen ohne gespeicherte Scopes erneuern sich weiter.
+    expect(providers.microsoft.granted).not.toContain("ChannelMessage.Send");
+    const { scopes, ...old } = await credentialsOf(sourceId);
+    expect(scopes).toContain("ChannelMessage.Read.All");
+    await sql`update sources set credentials_enc = ${deps.vault.encrypt(JSON.stringify(old))} where id = ${sourceId}`;
+
+    // Bei der Quelle gibt ein zweiter Admin ⚡ frei.
+    await person("paula", "admin", "Paula Admin");
+    expect((await api("anna", "PUT", `/api/admin/sources/${sourceId}/access`, { level: "execute" })).json).toMatchObject({ pending: true });
+    expect((await api("paula", "POST", `/api/admin/sources/${sourceId}/access/approve`)).status).toBe(200);
+    expect((await grant(people.ben!.id, objects.Vertrieb!.id, "execute")).status).toBe(200);
+
+    const created = await api("anna", "POST", "/api/admin/mcps", { userId: people.ben!.id, name: "KI sendet", template: "read_draft_execute" });
+    const mcpId = (created.json.mcp as { id: string }).id;
+    expect((await api("paula", "POST", `/api/admin/mcps/${mcpId}/approve`)).status).toBe(200);
+    const { client } = await connectMcp(new URL(`${base}/mcp/${mcpId}`), async (requestId) => {
+      const decision = await api("ben", "POST", `/api/oauth/requests/${requestId}/decision`, { approve: true });
+      return decision.json.redirectTo as string;
+    });
+    const call = (name: string, args: Record<string, unknown>) => client.callTool({ name, arguments: args });
+    const sendTools = async () => (await client.listTools()).tools.map((tool) => tool.name).filter((name) => /send|reply/.test(name)).sort();
+
+    // Noch mit der alten Anmeldung: Die Erneuerung klappt, das Senden nicht.
+    await expireToken(sourceId);
+    const early = await call("teams_send_message", { channel: "Vertrieb/Allgemein", text: "x" });
+    expect(text(early)).toContain("ChannelMessage.Send");
+    await api("anna", "POST", `/api/admin/sources/${sourceId}/sync`);
+    const [state] = await sql<{ health_status: string }[]>`select health_status from sources where id = ${sourceId}`;
+    expect(state!.health_status).toBe("yellow");
+    expect(await sendTools()).toEqual([]);
+
+    const started = await api("anna", "POST", `/api/admin/sources/${sourceId}/reconnect`);
+    const authorize = new URL(started.json.url as string);
+    consentAt(authorize);
+    expect(providers.microsoft.granted).toContain("ChannelMessage.Send");
+    await api("anna", "GET", `/api/sources/oauth/callback?code=ms-code&state=${encodeURIComponent(authorize.searchParams.get("state")!)}`);
+    expect(await sendTools()).toEqual(["teams_reply", "teams_send_message"]);
+    await expireToken(sourceId);
+
+    const sent = await call("teams_send_message", { channel: "Vertrieb/Allgemein", text: 'Hallo <at id="0">Mia</at>\nsiehe https://a.test/x?a=1&b=2.' });
+    expect(sent.isError).toBeFalsy();
+    const html = providers.microsoft.sent.at(-1)!.html;
+    expect(html).toContain("Hallo &lt;at id=&quot;0&quot;&gt;Mia&lt;/at&gt;<br>siehe ");
+    expect(html).toContain('<a href="https://a.test/x?a=1&amp;b=2">https://a.test/x?a=1&amp;b=2</a>.');
+    expect(html).toContain("Über Data Town erstellt für Ben Mitarbeiter");
+    expect((await credentialsOf(sourceId)).scopes).toContain("ChannelMessage.Send");
+
+    expect((await call("teams_reply", { channel: "Vertrieb/Allgemein", message: "message:m1", text: "Danke" })).isError).toBeFalsy();
+    expect(providers.microsoft.sent.at(-1)!.path).toContain("/messages/m1/replies");
+    const count = providers.microsoft.sent.length;
+    expect((await call("teams_reply", { channel: "Vertrieb/Allgemein", message: "m2", text: "x" })).isError).toBe(true);
+    expect((await call("teams_send_message", { channel: "Vertrieb/Betriebsrat", text: "x" })).isError).toBe(true);
+    expect((await call("teams_send_message", { channel: "Vertrieb", text: "x" })).isError).toBe(true);
+    expect(providers.microsoft.sent).toHaveLength(count);
+    const log = JSON.stringify(await listAudit(sql, { limit: 300 }));
+    expect(log).toContain("message:gesendet-1");
+    expect(log).not.toContain("Danke");
   });
 
   it("hält die Log-Kette unversehrt", async () => {

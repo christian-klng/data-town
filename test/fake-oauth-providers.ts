@@ -48,18 +48,30 @@ export interface NotionItem {
   schema?: Record<string, { type: string; [key: string]: unknown }>;
 }
 
+interface MiroItem {
+  id: string;
+  type: string;
+  data: Record<string, string>;
+  parent?: { id: string };
+  position?: { x: number; y: number };
+  geometry?: { width?: number; height?: number };
+}
+
 export interface FakeProviders {
   fetch: typeof fetch;
   requests: string[];
   /** `canInsert`: Fähigkeit „Inhalte einfügen“. `writes`: Inhalt jeder Schreibanfrage. */
   notion: { tokens: TokenStore; items: NotionItem[]; canInsert: boolean; writes: { method: string; path: string; body: Record<string, unknown> }[] };
-  miro: { tokens: TokenStore; boards: { id: string; name: string; items: { id: string; type: string; data: Record<string, string>; parent?: { id: string } }[] }[] };
+  miro: { tokens: TokenStore; scopes: string[]; writes: { path: string; body: unknown }[]; boards: { id: string; name: string; items: MiroItem[] }[] };
   microsoft: {
     tokens: TokenStore;
     /** Code-Challenge aus der Anmeldeseite, damit der Token-Endpunkt den Verifier prüfen kann. */
     challenge: string | null;
     tenants: string[];
     consent: boolean;
+    /** Scopes der letzten Anmeldung. Eine Erneuerung darf nicht mehr verlangen. */
+    granted: string[];
+    sent: { path: string; html: string }[];
     teams: { id: string; displayName: string; channels: { id: string; displayName: string; messages: { id: string; author: string; html: string }[] }[] }[];
   };
 }
@@ -83,8 +95,8 @@ export function startFakeProviders(): FakeProviders {
     fetch: undefined as unknown as typeof fetch,
     requests,
     notion: { tokens: new TokenStore(), items: [], canInsert: true, writes: [] },
-    miro: { tokens: new TokenStore(), boards: [] },
-    microsoft: { tokens: new TokenStore(), challenge: null, tenants: [], consent: true, teams: [] },
+    miro: { tokens: new TokenStore(), scopes: ["boards:read"], writes: [], boards: [] },
+    microsoft: { tokens: new TokenStore(), challenge: null, tenants: [], consent: true, granted: [], sent: [], teams: [] },
   };
 
   const notionItem = (item: NotionItem) =>
@@ -193,10 +205,25 @@ export function startFakeProviders(): FakeProviders {
       return grant ? json({ access_token: grant.access, refresh_token: grant.refresh, expires_in: 3599 }) : json({ error: "invalid_grant" }, 400);
     }
     if (!fake.miro.tokens.valid(bearer(init))) return json({ status: 401 }, 401);
-    if (path === "/v1/oauth-token") return json({ team: { id: "team-1", name: "Design-Team" }, user: { name: "Anna" }, scopes: ["boards:read"] });
+    if (path === "/v1/oauth-token") return json({ team: { id: "team-1", name: "Design-Team" }, user: { name: "Anna" }, scopes: fake.miro.scopes });
     if (path === "/v2/boards") {
       const offset = Number(url.searchParams.get("offset") ?? 0);
       return json({ data: fake.miro.boards.slice(offset, offset + 50).map((board) => ({ id: board.id, name: board.name, viewLink: `https://miro.com/app/board/${board.id}` })), total: fake.miro.boards.length });
+    }
+    const create = init?.method === "POST" ? path.match(/^\/v2\/boards\/([^/]+)\/(items\/bulk|texts|frames)$/) : null;
+    if (create) {
+      if (!fake.miro.scopes.includes("boards:write")) return json({ status: 403 }, 403);
+      const board = fake.miro.boards.find((entry) => entry.id === decodeURIComponent(create[1]!));
+      if (!board) return json({ status: 404 }, 404);
+      const body = JSON.parse(String(init!.body)) as MiroItem | MiroItem[];
+      fake.miro.writes.push({ path, body });
+      if (Array.isArray(body) && body.length > 20) return json({ status: 400 }, 400);
+      const added = (Array.isArray(body) ? body : [{ ...body, type: create[2] === "texts" ? "text" : "frame" }]).map((item, index) => ({
+        ...item,
+        id: `neu-${fake.miro.writes.length}-${index}`,
+      }));
+      board.items.push(...added);
+      return json(Array.isArray(body) ? { data: added } : added[0], 201);
     }
     const items = path.match(/^\/v2\/boards\/([^/]+)\/items$/);
     if (items) {
@@ -218,6 +245,9 @@ export function startFakeProviders(): FakeProviders {
         const grant = fake.microsoft.tokens.issue("ms");
         return json({ access_token: grant.access, refresh_token: grant.refresh, expires_in: 3600 });
       }
+      if ((body.scope ?? "").split(" ").some((scope) => !fake.microsoft.granted.includes(scope))) {
+        return json({ error: "invalid_grant", error_description: "scope" }, 400);
+      }
       const grant = fake.microsoft.tokens.refresh(body.refresh_token ?? "", "ms");
       return grant ? json({ access_token: grant.access, refresh_token: grant.refresh, expires_in: 3600 }) : json({ error: "invalid_grant" }, 400);
     }
@@ -229,6 +259,17 @@ export function startFakeProviders(): FakeProviders {
     if (channels) {
       const team = fake.microsoft.teams.find((entry) => entry.id === decodeURIComponent(channels[1]!));
       return json({ value: (team?.channels ?? []).map((channel) => ({ id: channel.id, displayName: channel.displayName })) });
+    }
+    const post = init?.method === "POST" ? path.match(/^\/teams\/([^/]+)\/channels\/([^/]+)\/messages(?:\/([^/]+)\/replies)?$/) : null;
+    if (post) {
+      if (!fake.microsoft.granted.includes("ChannelMessage.Send")) return json({ error: { code: "Forbidden" } }, 403);
+      const channel = fake.microsoft.teams.flatMap((team) => team.channels).find((entry) => entry.id === decodeURIComponent(post[2]!));
+      if (post[3] && !channel?.messages.some((message) => message.id === post[3])) return json({ error: { code: "NotFound" } }, 404);
+      const html = (JSON.parse(String(init!.body)) as { body: { content: string } }).body.content;
+      fake.microsoft.sent.push({ path, html });
+      const id = `gesendet-${fake.microsoft.sent.length}`;
+      if (!post[3]) channel!.messages.unshift({ id, author: "Anna Admin", html });
+      return json({ id, webUrl: `https://teams.microsoft.com/l/message/${id}` }, 201);
     }
     const messages = path.match(/^\/teams\/([^/]+)\/channels\/([^/]+)\/messages$/);
     if (messages) {

@@ -8,7 +8,7 @@ const TIMEOUT_MS = 20_000;
 export async function bearerJson<T>(
   ctx: ConnectorContext,
   url: string,
-  init: { method?: string; body?: unknown; headers?: Record<string, string>; forbidden?: string; invalid?: (detail: string) => string } = {},
+  init: { method?: string; body?: unknown; headers?: Record<string, string>; forbidden?: string; notFound?: string; invalid?: (detail: string) => string } = {},
 ): Promise<T> {
   const token = await ctx.credentials.accessToken!();
   let response: Response;
@@ -32,7 +32,7 @@ export async function bearerJson<T>(
   if (response.status === 400 && init.invalid) throw new UserFacingError(init.invalid(detail));
   if (response.status === 401) throw new AccessError(`Der Anbieter lehnt den Zugang ab. ${RECONNECT_HINT}`);
   if (response.status === 403) throw new UserFacingError(init.forbidden ?? "Der Anbieter verweigert diesen Zugriff.");
-  if (response.status === 404) throw new UserFacingError("Beim Anbieter nicht gefunden.");
+  if (response.status === 404) throw new UserFacingError(init.notFound ?? "Beim Anbieter nicht gefunden.");
   if (response.status === 429) throw new UserFacingError("Der Anbieter bremst gerade (zu viele Anfragen). Bitte gleich noch einmal versuchen.");
   throw new Error(`Der Anbieter antwortet mit HTTP ${response.status}${detail ? `: ${detail.slice(0, 200)}` : ""}.`);
 }
@@ -51,6 +51,11 @@ export function htmlToText(html: string): string {
     .replace(/&amp;/g, "&")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+}
+
+/** Text der KI für HTML-Felder (Miro, Teams): Auszeichnungen, auch Erwähnungen, bleiben sichtbarer Text. */
+export function escapeHtml(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
 /** Objektnamen sind Pfade („Eltern/Kind“). Ein Schrägstrich im Titel wird deshalb ersetzt. */

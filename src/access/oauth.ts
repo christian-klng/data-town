@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { AccessError, type OAuthProvider } from "../connectors/types.js";
+import { AccessError, levelAllows, type ActionLevel, type OAuthProvider } from "../connectors/types.js";
 
 /**
  * OAuth für Quellen (KONZEPT.md, Abschnitt 5, „Zugangs-Modul“): Anmeldung mit Code (und PKCE, wo der Anbieter es kann),
@@ -13,6 +13,14 @@ export interface OAuthCredentials {
   refreshToken?: string;
   /** Ablauf des Access-Tokens (ISO). Fehlt er, läuft das Token nicht von selbst ab. */
   expiresAt?: string;
+  /** Bei der Anmeldung verlangte Scopes. Fehlen sie (Anmeldung vor 0.8.3), gelten die Scopes zum Lesen. */
+  scopes?: string[];
+}
+
+/** Scopes für eine Anmeldung auf dieser Stufe der Quelle. */
+export function scopesFor(provider: OAuthProvider, level: ActionLevel): string[] {
+  const write = provider.writeScopes;
+  return write && levelAllows(level, write.level) ? [...provider.scopes, ...write.scopes] : provider.scopes;
 }
 
 /** So lange vor Ablauf wird erneuert. */
@@ -33,14 +41,14 @@ export function pkcePair(): { verifier: string; challenge: string } {
 export function authorizeUrl(
   provider: OAuthProvider,
   config: Record<string, unknown>,
-  input: { clientId: string; redirectUri: string; state: string; codeChallenge?: string },
+  input: { clientId: string; redirectUri: string; state: string; scopes: string[]; codeChallenge?: string },
 ): string {
   const url = new URL(provider.authorizeUrl(config));
   url.searchParams.set("client_id", input.clientId);
   url.searchParams.set("response_type", "code");
   url.searchParams.set("redirect_uri", input.redirectUri);
   url.searchParams.set("state", input.state);
-  if (provider.scopes.length) url.searchParams.set("scope", provider.scopes.join(" "));
+  if (input.scopes.length) url.searchParams.set("scope", input.scopes.join(" "));
   if (input.codeChallenge) {
     url.searchParams.set("code_challenge", input.codeChallenge);
     url.searchParams.set("code_challenge_method", "S256");
@@ -64,7 +72,6 @@ async function tokenRequest(
     body.client_id = client.clientId;
     body.client_secret = client.clientSecret;
   }
-  if (provider.scopes.length && params.grant_type === "refresh_token") body.scope = provider.scopes.join(" ");
   const json = provider.tokenFormat === "json";
   headers["content-type"] = json ? "application/json" : "application/x-www-form-urlencoded";
   let response: Response;
@@ -128,8 +135,14 @@ export async function refreshCredentials(
 ): Promise<OAuthCredentials> {
   if (!credentials.refreshToken) throw new AccessError(`Die Anmeldung beim Anbieter ist abgelaufen. ${RECONNECT_HINT}`);
   try {
-    const data = await tokenRequest(fetcher, provider, config, credentials, { grant_type: "refresh_token", refresh_token: credentials.refreshToken });
-    return fromToken(credentials, data, credentials.refreshToken);
+    // Nie mehr verlangen als bei der Anmeldung, sonst lehnt der Anbieter die Erneuerung ab.
+    const scopes = credentials.scopes ?? provider.scopes;
+    const data = await tokenRequest(fetcher, provider, config, credentials, {
+      grant_type: "refresh_token",
+      refresh_token: credentials.refreshToken,
+      ...(scopes.length ? { scope: scopes.join(" ") } : {}),
+    });
+    return { ...fromToken(credentials, data, credentials.refreshToken), ...(credentials.scopes ? { scopes: credentials.scopes } : {}) };
   } catch (error) {
     if (error instanceof AccessError) throw new AccessError(`${error.message} ${RECONNECT_HINT}`);
     throw error;

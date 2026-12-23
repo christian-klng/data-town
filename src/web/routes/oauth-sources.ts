@@ -2,11 +2,11 @@ import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { encryptCredentials, forgetCachedTokens } from "../../access/credentials.js";
-import { authorizeUrl, exchangeCode, pkcePair, type OAuthCredentials } from "../../access/oauth.js";
+import { authorizeUrl, exchangeCode, pkcePair, scopesFor, type OAuthCredentials } from "../../access/oauth.js";
 import { appendAuditTx } from "../../audit/audit.js";
 import { userLabel } from "../../auth/users.js";
 import { CONNECTORS, connectorFor } from "../../connectors/registry.js";
-import type { SourceKind } from "../../connectors/types.js";
+import type { ActionLevel, SourceKind } from "../../connectors/types.js";
 import { randomToken, sha256Hex } from "../../crypto/tokens.js";
 import { createSource, errorMessage, getSource, syncSource } from "../../sources/sources.js";
 import { baseUrl, firstIssue, requireRole, type AppDeps } from "../context.js";
@@ -44,6 +44,7 @@ interface PendingSecrets {
   clientId: string;
   clientSecret: string;
   verifier?: string;
+  scopes?: string[];
 }
 
 export function registerOAuthSourceRoutes(app: FastifyInstance, deps: AppDeps): void {
@@ -53,19 +54,20 @@ export function registerOAuthSourceRoutes(app: FastifyInstance, deps: AppDeps): 
   /** Pending anlegen und die Adresse der Anmeldeseite liefern. */
   const begin = async (
     userId: string,
-    input: { sourceId: string; kind: SourceKind; name: string; config: Record<string, unknown>; secrets: PendingSecrets; reconnect: boolean },
+    input: { sourceId: string; kind: SourceKind; name: string; config: Record<string, unknown>; secrets: PendingSecrets; accessLevel: ActionLevel; reconnect: boolean },
     redirect: string,
   ): Promise<string> => {
     const provider = connectorFor(input.kind).oauth!;
     const state = randomToken(24);
     const pkce = provider.pkce ? pkcePair() : null;
+    const scopes = scopesFor(provider, input.accessLevel);
     await deps.sql`delete from oauth_source_states where expires_at < now()`;
     await deps.sql`
       insert into oauth_source_states (state_hash, user_id, source_id, kind, source_name, config, secrets_enc, reconnect, expires_at)
       values (${sha256Hex(state)}, ${userId}, ${input.sourceId}, ${input.kind}, ${input.name}, ${deps.sql.json(input.config as never)},
-        ${encryptCredentials(deps.vault, { ...input.secrets, ...(pkce ? { verifier: pkce.verifier } : {}) })}, ${input.reconnect},
+        ${encryptCredentials(deps.vault, { ...input.secrets, scopes, ...(pkce ? { verifier: pkce.verifier } : {}) })}, ${input.reconnect},
         now() + make_interval(mins => ${STATE_MINUTES}))`;
-    return authorizeUrl(provider, input.config, { clientId: input.secrets.clientId, redirectUri: redirect, state, codeChallenge: pkce?.challenge });
+    return authorizeUrl(provider, input.config, { clientId: input.secrets.clientId, redirectUri: redirect, state, scopes, codeChallenge: pkce?.challenge });
   };
 
   /** Rückleitungs-Adresse, die der Admin in seiner OAuth-App beim Anbieter einträgt. */
@@ -85,7 +87,7 @@ export function registerOAuthSourceRoutes(app: FastifyInstance, deps: AppDeps): 
     const config = kind === "teams" ? { tenant: tenant ?? "organizations" } : {};
     const url = await begin(
       session.user.id,
-      { sourceId: randomUUID(), kind, name, config, secrets: { clientId, clientSecret }, reconnect: false },
+      { sourceId: randomUUID(), kind, name, config, secrets: { clientId, clientSecret }, accessLevel: "read", reconnect: false },
       redirectUri(request),
     );
     return reply.send({ url });
@@ -107,6 +109,7 @@ export function registerOAuthSourceRoutes(app: FastifyInstance, deps: AppDeps): 
         name: source.name,
         config: source.config,
         secrets: { clientId: stored.clientId, clientSecret: stored.clientSecret },
+        accessLevel: source.accessLevel,
         reconnect: true,
       },
       redirectUri(request),
@@ -147,7 +150,7 @@ export function registerOAuthSourceRoutes(app: FastifyInstance, deps: AppDeps): 
           redirectUri: redirectUri(request),
           codeVerifier: secrets.verifier,
         });
-        credentials = exchanged.credentials;
+        credentials = { ...exchanged.credentials, ...(secrets.scopes?.length ? { scopes: secrets.scopes } : {}) };
         account = await provider.describe(fetcher, credentials.accessToken, exchanged.token);
       } catch (err) {
         return fail(errorMessage(err));

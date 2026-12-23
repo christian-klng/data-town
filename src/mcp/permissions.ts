@@ -301,6 +301,7 @@ export async function effectiveRights(
       }
       if (!levelAllows(source.access_level, level)) return block("quelle", SOURCE_LEVEL_REASON[source.access_level]);
       if (!area.level || !levelAllows(area.level, level)) return block("bereich", areaReason(area.level));
+      if (!connector.actions.some((action) => action.level === level)) return block("quelle", "Quelle hat keine Aktion dieser Stufe");
       const usable = connector.actions.filter((action) => action.level === level && !area.disabledActions.includes(action.id));
       if (usable.length === 0) return block("bereich", "alle Aktionen dieser Stufe im Bereich abgeschaltet");
       if (!granted || !levelAllows(granted, level)) return block("person", "nicht vergeben");
