@@ -1,6 +1,6 @@
 import type { AnySql } from "../auth/users.js";
 import { connectorFor } from "../connectors/registry.js";
-import { LEVEL_RANK, type ActionLevel, type SourceKind } from "../connectors/types.js";
+import { LEVEL_RANK, type ActionLevel, type Classification, type SourceKind } from "../connectors/types.js";
 
 /**
  * Rechte pro Bereich (KONZEPT.md, Abschnitt 8, „Überarbeitung“). Ein Bereich ist ein Objekt der Quelle: Ordner,
@@ -109,12 +109,19 @@ export interface AreaCapabilities {
   executeReason: string | null;
 }
 
-/** Schalter der Admin-Ebene: Die Einstufung sperrt hier nicht, sie wirkt zusätzlich. */
+/** Einstufung schlägt Rechte: Grund, warum sich ein Objekt auf keiner Ebene freigeben lässt, oder null. */
+export function classificationReason(classification: Classification): string | null {
+  if (classification === "unclassified") return "erst einstufen";
+  if (classification === "blocked") return "gesperrt, für die KI unsichtbar";
+  return null;
+}
+
+/** Schalter der Admin-Ebene. Einschränken geht immer, erlauben nur, was eingestuft und nicht gesperrt ist. */
 export function areaCapabilities(
-  object: { missingSince: string | null; metadata: Record<string, unknown>; kind: string },
+  object: { classification: Classification; missingSince: string | null; metadata: Record<string, unknown>; kind: string },
   source: { kind: SourceKind; accessLevel: ActionLevel },
 ): AreaCapabilities {
-  const readReason = object.missingSince ? "in der Quelle verschwunden" : null;
+  const readReason = object.missingSince ? "in der Quelle verschwunden" : classificationReason(object.classification);
   const targetProblem = connectorFor(source.kind).writeTargetProblem?.(object) ?? null;
   const writeReason = readReason ?? targetProblem ?? (LEVEL_RANK[source.accessLevel] < LEVEL_RANK.draft ? "Quelle nur lesend" : null);
   const executeReason = writeReason ?? (source.accessLevel !== "execute" ? "Quelle erlaubt kein Ausführen" : null);

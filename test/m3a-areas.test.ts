@@ -222,6 +222,14 @@ describe("M3a: Rechte pro Bereich", () => {
     );
   });
 
+  it("Einstufung schlägt Rechte: Ein gesperrter Bereich lässt sich nicht erlauben, nur einschränken", async () => {
+    const refused = await area("acme/gehaelter", { level: "read" });
+    expect(refused.status).toBe(400);
+    expect(refused.json.message).toContain("gesperrt");
+    expect((await area("acme/gehaelter", { level: "none" })).status).toBe(200);
+    expect((await area("acme/gehaelter", { level: "inherit" })).status).toBe(200);
+  });
+
   it("protokolliert jede Änderung, die Kette bleibt gültig", async () => {
     const rows = await sql<{ details: Record<string, unknown> }[]>`select details from audit_log where action = 'area.limit_changed' order by id`;
     expect(rows.length).toBeGreaterThanOrEqual(6);

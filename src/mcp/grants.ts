@@ -1,6 +1,7 @@
 import type { AnySql } from "../auth/users.js";
 import { connectorFor } from "../connectors/registry.js";
 import { levelAllows, type ActionLevel, type Classification, type SourceKind } from "../connectors/types.js";
+import { classificationReason } from "./limits.js";
 
 /**
  * Rechte pro Person auf Objekte (Mitarbeiter-Ebene). Standardmäßig gesperrt: Was hier nicht steht, sieht kein MCP
@@ -85,13 +86,7 @@ export function objectCapabilities(
 ): Capabilities {
   const readReason = object.missingSince
     ? "in der Quelle verschwunden"
-    : object.classification === "unclassified"
-      ? "erst einstufen"
-      : object.classification === "blocked"
-        ? "gesperrt, für die KI unsichtbar"
-        : !area.level
-          ? "im Bereich nicht erlaubt"
-          : null;
+    : (classificationReason(object.classification) ?? (area.level ? null : "im Bereich nicht erlaubt"));
   const canRead = readReason === null;
   const targetProblem = connectorFor(source.kind).writeTargetProblem?.(object) ?? null;
   const writeReason = !canRead

@@ -13,6 +13,7 @@ import {
   type McpTemplate,
   type WorkingHours,
 } from "../api";
+import { classificationLock } from "./lock";
 import { InfoLabel, LEVEL_RANK, LevelIcon, nextLevel, RightToggle, ToggleHeads, type ToggleState } from "./parts";
 import { treeRows } from "./tree";
 
@@ -304,8 +305,9 @@ function McpAreas({
             const mcp = mcpLevelOf(object.id, parents, value);
             const shown = Math.min(rankOf(person), rankOf(mcp.level));
             const current: ActionLevel | null = shown === 0 ? null : (["read", "draft", "execute"] as const)[shown - 1]!;
+            const lock = classificationLock(object);
             const state = (target: ActionLevel): ToggleState =>
-              shown >= LEVEL_RANK[target] ? "on" : rankOf(person) >= LEVEL_RANK[target] ? "off" : "na";
+              lock ? "na" : shown >= LEVEL_RANK[target] ? "on" : rankOf(person) >= LEVEL_RANK[target] ? "off" : "na";
             return (
               <div key={object.id} className={`dt-area-row${depth > 0 ? " child" : ""}`} style={depth > 0 ? ({ "--depth": depth } as React.CSSProperties) : undefined}>
                 <span className="dt-area-name">
@@ -339,7 +341,7 @@ function McpAreas({
                       objectName={object.name}
                       state={state(target)}
                       inherited={!mcp.own && mcp.level !== "all"}
-                      reason="Die Person hat dieses Recht nicht"
+                      reason={lock ?? "Die Person hat dieses Recht nicht"}
                       disabled={false}
                       onToggle={() => onChange({ ...value, [object.id]: nextLevel(current, target) ?? "none" })}
                     />

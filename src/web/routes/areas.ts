@@ -3,7 +3,7 @@ import { z } from "zod";
 import { appendAuditTx } from "../../audit/audit.js";
 import { userLabel } from "../../auth/users.js";
 import { connectorFor } from "../../connectors/registry.js";
-import { LEVEL_RANK, type ActionLevel, type SourceKind } from "../../connectors/types.js";
+import { LEVEL_RANK, type ActionLevel, type Classification, type SourceKind } from "../../connectors/types.js";
 import { areaCapabilities, loadAreaLimits, type AreaLevel } from "../../mcp/limits.js";
 import { firstIssue, requireRole, type AppDeps } from "../context.js";
 
@@ -26,6 +26,7 @@ interface ObjectInfo {
   id: string;
   name: string;
   kind: string;
+  classification: Classification;
   metadata: Record<string, unknown>;
   missing_since: Date | null;
   source_id: string;
@@ -43,7 +44,7 @@ export function registerAreaRoutes(app: FastifyInstance, deps: AppDeps): void {
     if (!parsed.success) return reply.code(400).send({ error: "invalid", message: firstIssue(parsed.error) });
 
     const [object] = await deps.sql<ObjectInfo[]>`
-      select o.id, o.name, o.kind, o.metadata, o.missing_since, o.source_id, s.name as source_name, s.kind as source_kind, s.access_level
+      select o.id, o.name, o.kind, o.classification, o.metadata, o.missing_since, o.source_id, s.name as source_name, s.kind as source_kind, s.access_level
       from source_objects o join sources s on s.id = o.source_id where o.id = ${request.params.id}`;
     if (!object) return reply.code(404).send({ error: "not_found", message: "Bereich nicht gefunden." });
 
@@ -55,7 +56,7 @@ export function registerAreaRoutes(app: FastifyInstance, deps: AppDeps): void {
     const level = parsed.data.level;
     if (level !== "inherit" && level !== "none") {
       const caps = areaCapabilities(
-        { missingSince: object.missing_since?.toISOString() ?? null, metadata: object.metadata, kind: object.kind },
+        { classification: object.classification, missingSince: object.missing_since?.toISOString() ?? null, metadata: object.metadata, kind: object.kind },
         { kind: object.source_kind, accessLevel: object.access_level },
       );
       if (!caps.canRead) return reply.code(400).send({ error: "not_available", message: `Nicht möglich (${caps.readReason}).` });

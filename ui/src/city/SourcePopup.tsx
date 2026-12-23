@@ -32,6 +32,7 @@ import {
 import { EndStopModal, StartStopModal } from "../components/StopDialogs";
 import { HEALTH_COLORS, sourceIcon } from "./CityMap";
 import { LEVEL_RANK, LevelIcon, nextLevel, reasonFor, RightToggle, ToggleHeads, toggleStates, type ToggleState } from "./parts";
+import { classificationLock, sourceLock } from "./lock";
 import { isTree, treeRows, type TreeRow } from "./tree";
 
 /** Quellen mit Anmeldung per OAuth (KONZEPT.md, Abschnitt 5): „Neu verbinden“ statt Passwort. */
@@ -355,7 +356,7 @@ export function SourcePopup(props: SourcePopupProps) {
                         objectName={object.name}
                         state={states[target]}
                         inherited={grant?.inherited ?? false}
-                        reason={reasonFor(object, target)}
+                        reason={reasonFor(object, target, level)}
                         disabled={!canEdit || props.busy}
                         onToggle={() => props.onSetGrant(object.id, nextLevel(level, target))}
                       />
@@ -474,16 +475,18 @@ function HealthStatus({ source, canEdit }: { source: CitySource; canEdit: boolea
 function GlobalToggles({ source, canEdit, busy, onSet }: { source: CitySource; canEdit: boolean; busy: boolean; onSet: (level: ActionLevel) => void }) {
   const rank = LEVEL_RANK[source.accessLevel];
   const max = source.maxAccessLevel ?? "execute";
-  const state = (target: ActionLevel): ToggleState => (rank >= LEVEL_RANK[target] ? "on" : LEVEL_RANK[target] <= LEVEL_RANK[max] ? "off" : "na");
+  const lock = sourceLock(source.objects);
+  const state = (target: ActionLevel): ToggleState =>
+    lock ? "na" : rank >= LEVEL_RANK[target] ? "on" : LEVEL_RANK[target] <= LEVEL_RANK[max] ? "off" : "na";
   return (
-    <span className="dt-toggles" style={{ gap: 4 }} title={ACCESS_LABELS[source.accessLevel]}>
+    <span className="dt-toggles" style={{ gap: 4 }} title={lock ? undefined : ACCESS_LABELS[source.accessLevel]}>
       {(["read", "draft", "execute"] as const).map((target) => (
         <RightToggle
           key={target}
           level={target}
           objectName="Global"
           state={state(target)}
-          reason={`Diese Quelle geht höchstens bis „${ACCESS_LABELS[max]}“`}
+          reason={lock ?? `Diese Quelle geht höchstens bis „${ACCESS_LABELS[max]}“`}
           disabled={!canEdit || busy || (target === "read" && rank === 1)}
           onToggle={() => {
             const next = nextLevel(source.accessLevel, target) ?? "read";
@@ -514,7 +517,8 @@ function AreaToggles({
   const rank = area.level ? LEVEL_RANK[area.level] : 0;
   const possible = { read: area.canRead, draft: area.canWrite, execute: area.canExecute };
   const reasons = { read: area.readReason, draft: area.writeReason, execute: area.executeReason };
-  const state = (target: ActionLevel): ToggleState => (rank >= LEVEL_RANK[target] ? "on" : possible[target] ? "off" : "na");
+  const locked = classificationLock(object) !== null;
+  const state = (target: ActionLevel): ToggleState => (locked ? "na" : rank >= LEVEL_RANK[target] ? "on" : possible[target] ? "off" : "na");
   const inheritedLabel = area.inheritedFrom === "source" ? "wie die Quelle" : "wie der Ordner darüber";
   return (
     <span className="dt-toggles" style={{ gap: 4 }}>
@@ -565,7 +569,8 @@ function AreaActions({
   onSet: (disabledActions: string[]) => void;
 }) {
   const area = object.area!;
-  const rank = area.level ? LEVEL_RANK[area.level] : 0;
+  const lock = classificationLock(object);
+  const rank = !lock && area.level ? LEVEL_RANK[area.level] : 0;
   const disabled = new Set(area.disabledActions);
   return (
     <div className="dt-area-actions" style={{ paddingLeft: 12 + depth * 16 }}>
@@ -575,7 +580,7 @@ function AreaActions({
         const open = rank >= LEVEL_RANK[level];
         return (
           <div key={level} className="dt-area-actions-row">
-            <span style={{ color: "var(--dt-muted)", paddingTop: 2 }} title={open ? undefined : "Stufe im Bereich aus"}>
+            <span style={{ color: "var(--dt-muted)", paddingTop: 2 }} title={open ? undefined : (lock ?? "Stufe im Bereich aus")}>
               <LevelIcon level={level} size={13} />
             </span>
             <span style={{ display: "flex", flexWrap: "wrap", gap: "4px 12px" }}>

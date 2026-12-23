@@ -1,6 +1,7 @@
 import { Tooltip } from "@mantine/core";
 import { IconBolt, IconCheck, IconEye, IconInfoCircle, IconPencil, IconX } from "@tabler/icons-react";
 import { CLASSIFICATION_HINTS, CLASSIFICATION_LABELS, CLASSIFICATIONS, type ActionLevel, type Classification, type CityObject } from "../api";
+import { classificationLock, lockReason } from "./lock";
 
 /** Kleine Bausteine der Stadt-Oberfläche: Einstufungspunkte, Rechte-Schalter, Anteilsbalken. */
 
@@ -189,9 +190,10 @@ export function ToggleHeads({ trailing = false }: { trailing?: boolean }) {
 
 /**
  * Zustand der drei Schalter für ein Objekt. Ein vergebenes Recht bleibt sichtbar (und lässt sich ausschalten),
- * auch wenn es gerade nicht wirkt.
+ * auch wenn es gerade nicht wirkt. Ausnahme: Die Einstufung schlägt Rechte, dann ist kein Schalter bedienbar.
  */
 export function toggleStates(object: CityObject, level: ActionLevel | null): Record<ActionLevel, ToggleState> {
+  if (classificationLock(object)) return { read: "na", draft: "na", execute: "na" };
   const rank = level ? LEVEL_RANK[level] : 0;
   const state = (target: ActionLevel, possible: boolean): ToggleState =>
     rank >= LEVEL_RANK[target] ? "on" : possible ? "off" : "na";
@@ -215,7 +217,9 @@ export function nextLevel(current: ActionLevel | null, clicked: ActionLevel): Ac
 
 export const LEVEL_RANK: Record<ActionLevel, number> = { read: 1, draft: 2, execute: 3 };
 
-export function reasonFor(object: CityObject, level: ActionLevel): string | null {
+export function reasonFor(object: CityObject, level: ActionLevel, granted: ActionLevel | null = null): string | null {
+  const lock = object.missing ? null : lockReason(object, granted !== null && LEVEL_RANK[granted] >= LEVEL_RANK[level]);
+  if (lock) return lock;
   return level === "read" ? object.readReason : level === "draft" ? object.writeReason : object.executeReason;
 }
 
