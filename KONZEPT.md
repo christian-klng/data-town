@@ -528,7 +528,6 @@ Pro Quelle hält die App einen technischen Zugang im Tresor. Dieser Zugang ist *
   6. Regeln: Sperr- und Alarmregeln mit Werten und allen Abweichungen pro MCP.
   7. Besondere Vorgänge im Zeitraum der Löschfrist: Freigaben und Rechte ohne zweite Person (die markierten), Not-Aus, automatische Sperren, Freischaltungen von ⚡.
 - **Benachrichtigung der Prüfer:** nur per E-Mail, wenn sie handeln müssen oder eine Kontrolle umgangen wurde: „Wartet auf Ihre Freigabe“ (wenn es keinen zweiten Admin gibt) und „Freigabe ohne zweite Person“ (wenn etwas markiert freigegeben wurde). Alarm-Mails bekommen sie nicht.
-- **Persönliche Ordner:** Prüfer bekommen keine Namen von Ordnern in persönlichen Postfächern, auch nicht über die Schnittstelle. Sie sehen nur „Postfach von ‹Person›: 12 Ordner, 2 Ausnahmen (1× 🔴)“. Admins brauchen die Namen für die Ausnahmen.
 
 **Export** (bestätigt am 13.12.2026):
 - **Protokoll** (Admins und Prüfer): Knopf „Exportieren“ auf der Protokoll-Seite, mit den aktuellen Filtern und einem Zeitraum. Zwei Formate:

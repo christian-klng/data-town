@@ -325,14 +325,6 @@ export function SourcePopup(props: SourcePopupProps) {
                     {label}
                   </span>
                   {object.ownerUserId && depth === 0 && <span className="dt-tag">persönlich</span>}
-                  {object.personalSummary && (
-                    <Tooltip label="Die Namen der Ordner in persönlichen Postfächern sehen nur Admins (für die Ausnahmen)." withArrow multiline w={240}>
-                      <span className="dt-tag">
-                        {object.personalSummary.folders} Ordner, {object.personalSummary.exceptions}{" "}
-                        {object.personalSummary.exceptions === 1 ? "Ausnahme" : "Ausnahmen"}
-                      </span>
-                    </Tooltip>
-                  )}
                   {object.missing && <span className="dt-tag">verschwunden</span>}
                 </span>
                 {areaMode && object.area && (

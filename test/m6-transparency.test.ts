@@ -290,7 +290,6 @@ describe("M6: Mein Protokoll, Export, Prüfbericht", () => {
   let miaMcp = "";
   let sourceId = "";
   let benMailbox = "";
-  let privatFolder = "";
 
   beforeAll(async () => {
     await resetDatabase(sql);
@@ -309,10 +308,9 @@ describe("M6: Mein Protokoll, Export, Prüfbericht", () => {
       insert into source_objects (source_id, external_id, kind, name, classification, owner_user_id)
       values (${sourceId}, 'mbx:ben', 'mailbox', 'ben@firma.test', 'personal', ${people.ben!.id}) returning id`;
     benMailbox = mailbox!.id;
-    const [privat] = await sql<{ id: string }[]>`
+    await sql`
       insert into source_objects (source_id, external_id, kind, name, classification, owner_user_id, parent_id)
-      values (${sourceId}, 'mbx:ben/Privat', 'folder', 'Privat-Arztbriefe', 'blocked', ${people.ben!.id}, ${benMailbox}) returning id`;
-    privatFolder = privat!.id;
+      values (${sourceId}, 'mbx:ben/Privat', 'folder', 'Privat-Arztbriefe', 'blocked', ${people.ben!.id}, ${benMailbox})`;
     await sql`
       insert into source_objects (source_id, external_id, kind, name, classification, classification_inherited, owner_user_id, parent_id)
       values (${sourceId}, 'mbx:ben/INBOX', 'folder', 'INBOX', 'personal', true, ${people.ben!.id}, ${benMailbox})`;
@@ -449,24 +447,14 @@ describe("M6: Mein Protokoll, Export, Prüfbericht", () => {
     expect(report.rules.alarms).toHaveLength(4);
     expect(report.rules.blocking.map((rule) => rule.label)).toContain("Löschfrist des Protokolls");
     expect(report.events.map((event) => event.action)).toEqual(expect.arrayContaining(["emergency.started", "emergency.ended"]));
-    expect(JSON.stringify(report)).not.toContain("Privat-Arztbriefe");
   });
 
-  it("Prüfer bekommen keine Namen von Ordnern in persönlichen Postfächern, Admins schon", async () => {
-    const asReviewer = await call("paula", "GET", "/api/city");
-    expect(JSON.stringify(asReviewer.json)).not.toContain("Privat-Arztbriefe");
-    const objects = (asReviewer.json.sources as { objects: { id: string; personalSummary?: unknown }[] }[])[0]!.objects;
-    expect(objects.find((object) => object.id === benMailbox)!.personalSummary).toEqual({ folders: 2, exceptions: 1, blocked: 1 });
-    expect(objects.some((object) => object.id === privatFolder)).toBe(false);
-
-    const effective = await call("paula", "GET", `/api/mcps/${benMcp}/effective`);
-    expect(JSON.stringify(effective.json)).not.toContain("Privat-Arztbriefe");
-    expect(JSON.stringify(effective.json)).not.toContain("INBOX");
-    expect(effective.json.hiddenPersonalFolders).toBe(2);
-
-    const asAdmin = await call("anna", "GET", "/api/city");
-    expect(JSON.stringify(asAdmin.json)).toContain("Privat-Arztbriefe");
-    expect((await call("anna", "GET", `/api/mcps/${benMcp}/effective`)).json.hiddenPersonalFolders).toBe(0);
+  it("Prüfer sehen die Namen von Ordnern in persönlichen Postfächern wie Admins, andere Mitarbeiter nicht", async () => {
+    for (const who of ["paula", "anna"]) {
+      expect(JSON.stringify((await call(who, "GET", "/api/city")).json)).toContain("Privat-Arztbriefe");
+      expect(JSON.stringify((await call(who, "GET", `/api/mcps/${benMcp}/effective`)).json)).toContain("INBOX");
+    }
+    expect(JSON.stringify((await call("mia", "GET", "/api/city")).json)).not.toContain("Privat-Arztbriefe");
     // Ben selbst sieht sein Postfach weiterhin.
     expect(JSON.stringify((await call("ben", "GET", `/api/mcps/${benMcp}/effective`)).json)).toContain("INBOX");
   });

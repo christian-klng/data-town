@@ -171,8 +171,6 @@ export interface CityObject {
   parentId: string | null;
   /** Persönliches Postfach (und seine Ordner): gehört dieser Person. */
   ownerUserId: string | null;
-  /** Nur für Prüfer, am persönlichen Postfach: Die Ordner darin kommen ohne Namen, nur gezählt. */
-  personalSummary?: { folders: number; exceptions: number; blocked: number };
   classification: Classification;
   /** Einstufung vom Elternobjekt geerbt, nicht selbst gesetzt. */
   inherited: boolean;
@@ -435,8 +433,6 @@ export interface EffectiveRights {
   mcp: { id: string; name: string; status: McpStatus; templateLabel: string };
   stop: { scope: string } | null;
   inactive: boolean;
-  /** Nur für Prüfer: so viele Ordner in persönlichen Postfächern stehen ohne Namen nicht in der Liste. */
-  hiddenPersonalFolders: number;
   objects: { objectId: string; object: string; source: string; classification: Classification; read: EffectiveCell; draft: EffectiveCell; execute: EffectiveCell }[];
   tools: { name: string; title: string; level: ActionLevel; levelLabel: string; action: string; source: string }[];
   rules: { maxRecords: number; maxWritesPerHour: number; workingHours: string[]; timezone: string; allowedNetworks: string[] };

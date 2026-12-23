@@ -559,12 +559,7 @@ export function registerMcpAdminRoutes(app: FastifyInstance, deps: AppDeps): voi
       stop: rights.stop,
       // Ein MCP, der nicht aktiv ist, verbindet sich gar nicht erst.
       inactive: mcp.status !== "active",
-      // Prüfer sehen keine Namen von Ordnern in persönlichen Postfächern (KONZEPT.md, Abschnitt 10).
-      hiddenPersonalFolders:
-        session.user.role === "pruefer" ? rights.objects.filter((entry) => entry.object.ownerUserId && entry.object.parentId).length : 0,
-      objects: rights.objects
-        .filter((entry) => session.user.role !== "pruefer" || !(entry.object.ownerUserId && entry.object.parentId))
-        .map((entry) => ({
+      objects: rights.objects.map((entry) => ({
         objectId: entry.object.id,
         object: entry.object.name,
         source: entry.sourceName,

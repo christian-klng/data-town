@@ -11,7 +11,7 @@ import { getRetention, type RetentionView } from "./retention.js";
 
 /**
  * Prüfbericht (KONZEPT.md, Abschnitt 10, „Prüfer-Ansicht“): eine Gesamtsicht zum Prüfen am Stück, nur lesend und
- * druckbar. Für Prüfer und Admins. Namen von Ordnern in persönlichen Postfächern kommen nicht vor.
+ * druckbar. Für Prüfer und Admins.
  */
 
 const ACCESS_LABELS: Record<ActionLevel, string> = {

@@ -204,7 +204,7 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
 - **Auf Coolify:** am 13.12.2026 zusammen mit M5 Update von 0.5.0 auf 0.6.0, erfolgreich (CI und Release grün).
 - **Noch offen:**
   - Test mit echtem Dovecot und echter Nextcloud (Profil `testenv` in `dev/docker-compose.yml`). Dafür fehlt in der Dovecot-Konfiguration noch der Master-User; danach mit Claude: eigenes Postfach lesen, Antwort als Entwurf, nichts senden,
-  - Admins und Prüfer bekommen über `/api/city` die Namen persönlicher Ordner, weil der Admin darauf Ausnahmen setzt; die Oberfläche zeigt sie nur mit gewählter Person. Ob Prüfer sie überhaupt sehen sollen, klärt M6,
+  - Admins und Prüfer bekommen über `/api/city` die Namen persönlicher Ordner, weil der Admin darauf Ausnahmen setzt; die Oberfläche zeigt sie nur mit gewählter Person. Auch Prüfer sehen sie (entschieden am 23.12.2026),
   - unverschlüsselte Verbindung (nur lokale Testserver) gibt es nur über die Schnittstelle, nicht im Assistenten,
   - Senden (SMTP) und ⚡ bei Nextcloud kommen später.
 
@@ -260,7 +260,7 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
   - „Mein Protokoll“ (`GET /api/my/audit`, alle Rollen): eigene Anmeldungen, Verbindungen und Aufrufe der eigenen MCPs mit Parametern (auch gelöschter MCPs), Änderungen an Konto und Rechten mit dem Namen des Admins, Alarme, Sperren, globaler Not-Aus. Nichts über andere Personen und keine internen Systemeinträge. Filter nach Art, MCP und Zeitraum,
   - Export als CSV (Semikolon, UTF-8 mit BOM für Excel, Zeit in der Zeitzone der Instanz, Formeln entschärft) und als JSON mit Prüfwerten, die sich außerhalb nachrechnen lassen. Gestreamt, Stand zum Zeitpunkt des Klicks. Jeder Export steht im Protokoll (wer, welcher Filter, wie viele Einträge). Ganzes Protokoll für Admins und Prüfer (`GET /api/audit/export`), eigenes für alle (`GET /api/my/audit/export`),
   - Prüfbericht (`GET /api/report`, Admins und Prüfer): Stand mit Prüfkette und Löschfrist, Quellen, Einstufung, Rechte als Anteil pro Person und Quelle, MCPs mit Vorlage und Freigabe, Sperr- und Alarmregeln mit Abweichungen pro MCP, besondere Vorgänge (ohne zweite Person, ⚡, Not-Aus, automatische Sperren, Löschfrist),
-  - Prüfer sehen in persönlichen Postfächern keine Ordnernamen: Stadtplan, Objekte und effektive Rechte zeigen am Postfach nur „N Ordner, M Ausnahmen (k× 🔴)“,
+  - ~~Prüfer sehen in persönlichen Postfächern keine Ordnernamen~~: am 23.12.2026 zurückgenommen, Prüfer sehen die Namen wie Admins,
   - weitere Schnittstellen: `GET /api/retention`, `PUT /api/admin/retention`, `POST /api/admin/retention/approve|discard`.
 - **Erledigt (Oberfläche):**
   - neue Seite „Prüfbericht“ für Admins und Prüfer, druckbar (Drucken → PDF, Navigation ausgeblendet),
@@ -275,7 +275,6 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
 - **Auf Coolify:** am 14.12.2026 zusammen mit M7 Update von 0.6.0 auf 0.7.0, erfolgreich (Migration 0009, siehe M7).
 - **Noch offen:**
   - Der Druck des Prüfberichts ist nur über die Druck-Stile gebaut, nicht in der Druckvorschau geprüft,
-  - Einträge im Protokoll selbst (z.B. „Recht geändert“, „Werkzeug-Aufruf“ mit Parametern) können weiterhin Namen von Ordnern in persönlichen Postfächern enthalten. Prüfer sehen sie dort. Ausgeblendet sind sie nur in Stadtplan, Objekten und effektiven Rechten,
   - Migration 0009 baut die Protokoll-Tabelle beim Update einmal um. Bei sehr großen Protokollen dauert das Update entsprechend länger.
 
 ## M7 – Betrieb und Pilot (M)
