@@ -2,8 +2,6 @@
 
 Zentrale Steuerung, was KI über MCP aus den Datenquellen eines Unternehmens lesen und schreiben darf, mit lückenlosem Log.
 
-- **Was gebaut wird:** [KONZEPT.md](KONZEPT.md)
-- **In welcher Reihenfolge:** [UMSETZUNG.md](UMSETZUNG.md)
 - **Eine Instanz einrichten und betreiben:** [deploy/EINRICHTUNG.md](deploy/EINRICHTUNG.md)
 
 Stand: **M1 (Login und Grundgerüst)**. Eigene Konten mit Einladungslink, Passwort und zweitem Faktor (Authenticator-App, für Admins Pflicht), Rollen, Einrichtungsassistent und ein manipulationssicheres Log. Ein externer Login-Dienst ist nicht nötig. Datenquellen und MCP folgen ab M2.

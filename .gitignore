@@ -9,3 +9,6 @@ coverage/
 
 # Lokale Claude-Code-Einstellungen (Startkonfiguration für den Testserver)
 .claude/
+
+# Interne Dokumente (Konzept, Umsetzungsplan), nicht öffentlich
+intern/
