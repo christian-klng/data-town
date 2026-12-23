@@ -35,7 +35,7 @@ export function createPgTools(databaseUrl: string, options: { binDir?: string } 
         ["--dbname", env.PGDATABASE ?? "", "--single-transaction", "--exit-on-error", "--no-password"],
         env,
       );
-      await settle(child.done, pipeline(createReadStream(file), child.process.stdin), drain(child.process.stdout));
+      await settle(child.done, feed(file, child.process.stdin), drain(child.process.stdout));
     },
 
     async schemaVersionOf(file) {
@@ -43,7 +43,7 @@ export function createPgTools(databaseUrl: string, options: { binDir?: string } 
       const child = run(bin("pg_restore"), ["--data-only", "--table=schema_migrations", "--file=-"], env);
       const chunks: Buffer[] = [];
       child.process.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
-      await settle(child.done, pipeline(createReadStream(file), child.process.stdin));
+      await settle(child.done, feed(file, child.process.stdin));
       return parseSchemaVersion(Buffer.concat(chunks).toString("utf8"));
     },
   };
@@ -109,6 +109,20 @@ async function settle(done: Promise<void>, ...streams: Promise<unknown>[]): Prom
   const [processResult, ...streamResults] = await Promise.allSettled([done, ...streams]);
   if (processResult?.status === "rejected") throw processResult.reason;
   for (const result of streamResults) if (result.status === "rejected") throw result.reason;
+}
+
+/**
+ * Übergibt die Datei an stdin. pg_restore darf fertig sein, bevor es alles gelesen hat (z.B. weil es nur eine Tabelle
+ * braucht), dann schließt stdin vorzeitig. Das ist kein Fehler: Ob es geklappt hat, sagt der Exit-Code. Fehler beim
+ * Lesen der Datei zählen weiter.
+ */
+async function feed(file: string, stdin: NodeJS.WritableStream): Promise<void> {
+  try {
+    await pipeline(createReadStream(file), stdin);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code ?? "";
+    if (!["ERR_STREAM_PREMATURE_CLOSE", "EPIPE", "ECONNRESET"].includes(code)) throw error;
+  }
 }
 
 async function drain(stream: NodeJS.ReadableStream): Promise<void> {
