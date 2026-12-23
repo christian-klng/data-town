@@ -1,4 +1,5 @@
 import { loadConfig } from "./config.js";
+import { rotateMasterKey } from "./crypto/rotate.js";
 import { createVault } from "./crypto/vault.js";
 import { createDb, type Sql } from "./db/client.js";
 import { createLogger, type Logger } from "./logger.js";
@@ -79,6 +80,9 @@ async function main(): Promise<void> {
       restore: config.DATA_TOWN_RESTORE,
     });
     logger.info({ schemaVersion, newlyApplied: applied.length, backup, restored }, "Datenbank bereit");
+    if (config.DATA_TOWN_MASTER_KEY_OLD) {
+      await rotateMasterKey({ sql, logger, vault, previous: createVault(config.DATA_TOWN_MASTER_KEY_OLD) });
+    }
 
     if (role === "web") {
       const app = buildServer({ sql, config, logger, vault });

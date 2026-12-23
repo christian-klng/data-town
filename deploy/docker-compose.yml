@@ -9,11 +9,13 @@
 #   SERVICE_USER_POSTGRES       Datenbanknutzer
 #   SERVICE_PASSWORD_POSTGRES   Datenbankpasswort
 #   SERVICE_PASSWORD_64_MASTERKEY  Hauptschlüssel für gespeicherte Geheimnisse (z.B. Schlüssel des zweiten Faktors).
-#                                  Nie ändern und gesondert sichern: Ohne ihn sind diese Geheimnisse verloren.
+#                                  Gesondert sichern: Ohne ihn sind diese Geheimnisse verloren.
+#                                  Nur zusammen mit DATA_TOWN_MASTER_KEY_OLD ändern.
 #
 # Optional:
 #   PUBLIC_URL         öffentliche Adresse, z.B. https://data-town.firma.de (sonst aus der Anfrage ermittelt)
 #   DATA_TOWN_RESTORE  Name einer Backup-Datei aus /backups: wird beim nächsten Start eingespielt (Rollback)
+#   DATA_TOWN_MASTER_KEY_OLD  nur beim Wechsel des Hauptschlüssels: der bisherige Wert, danach wieder leeren
 #   UPDATE_CHECK       false schaltet die tägliche Abfrage „Update verfügbar“ bei GitHub ab
 #   DATA_TOWN_MANAGED  true bei betreuten Instanzen (Updates spielt der Betreiber ein)
 #
@@ -36,6 +38,7 @@ services:
       - SERVICE_FQDN_WEB_3000
       - DATABASE_URL=postgres://${SERVICE_USER_POSTGRES}:${SERVICE_PASSWORD_POSTGRES}@postgres:5432/${POSTGRES_DB:-data_town}
       - DATA_TOWN_MASTER_KEY=${SERVICE_PASSWORD_64_MASTERKEY}
+      - DATA_TOWN_MASTER_KEY_OLD=${DATA_TOWN_MASTER_KEY_OLD:-}
       - PUBLIC_URL=${PUBLIC_URL:-}
       - LOG_LEVEL=${LOG_LEVEL:-info}
       - DATA_TOWN_RESTORE=${DATA_TOWN_RESTORE:-}
@@ -64,6 +67,7 @@ services:
     environment:
       - DATABASE_URL=postgres://${SERVICE_USER_POSTGRES}:${SERVICE_PASSWORD_POSTGRES}@postgres:5432/${POSTGRES_DB:-data_town}
       - DATA_TOWN_MASTER_KEY=${SERVICE_PASSWORD_64_MASTERKEY}
+      - DATA_TOWN_MASTER_KEY_OLD=${DATA_TOWN_MASTER_KEY_OLD:-}
       - LOG_LEVEL=${LOG_LEVEL:-info}
       - DATA_TOWN_RESTORE=${DATA_TOWN_RESTORE:-}
       - UPDATE_CHECK=${UPDATE_CHECK:-true}

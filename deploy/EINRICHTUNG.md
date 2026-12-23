@@ -61,7 +61,7 @@ Was Data Town darf, ist bei der Quelle selbst schon auf das Nötigste beschränk
    | `DATA_TOWN_IMAGE` | `ghcr.io/christian-klng/data-town` |
    | `DATA_TOWN_VERSION` | die aktuelle Version, z.B. `0.7.0` (die neueste steht unter [Releases](https://github.com/christian-klng/data-town/releases)). Nie `latest`. |
 
-   Datenbanknutzer, Datenbankpasswort, Hauptschlüssel und eine vorläufige Domain erzeugt Coolify selbst (Variablen, die mit `SERVICE_` beginnen). Diese Werte nicht ändern.
+   Datenbanknutzer, Datenbankpasswort, Hauptschlüssel und eine vorläufige Domain erzeugt Coolify selbst (Variablen, die mit `SERVICE_` beginnen). Diese Werte nicht ändern (den Hauptschlüssel nur wie in 8 beschrieben).
 
    Die übrigen Variablen sind freiwillig:
 
@@ -89,7 +89,7 @@ Data Town verschlüsselt alle Zugangsdaten zu Ihren Quellen, die Schlüssel des 
 
 1. In Coolify unter **Environment Variables** den Wert von `SERVICE_PASSWORD_64_MASTERKEY` kopieren.
 2. Getrennt von den Backups aufbewahren, z.B. im Passwort-Manager der IT oder ausgedruckt im Tresor.
-3. **Nie ändern.** Mit einem anderen Schlüssel kann Data Town gespeicherte Geheimnisse nicht mehr lesen. Die Quellen müssten neu angebunden werden, und alle Nutzer müssten ihren zweiten Faktor neu einrichten.
+3. **Nie einfach ändern**, sondern nur wie unter [Hauptschlüssel wechseln](#hauptschlüssel-wechseln) beschrieben. Mit einem anderen Schlüssel kann Data Town gespeicherte Geheimnisse nicht mehr lesen. Die Quellen müssten neu angebunden werden, und alle Nutzer müssten ihren zweiten Faktor neu einrichten.
 
 Ein Backup ohne diesen Schlüssel ist nur zum Teil brauchbar.
 
@@ -199,6 +199,27 @@ Derselbe Weg stellt auch ohne Versionswechsel einen früheren Stand her: Nur `DA
 
 **Wichtig:** Alles, was zwischen Update und Rollback in Data Town geändert wurde (Rechte, Einstufungen, neue Nutzer), ist danach nicht mehr in der laufenden Datenbank. Es steht nur noch in der Datei `…_vor-wiederherstellung_….dump`.
 
+### Hauptschlüssel wechseln
+
+Nötig, wenn der Schlüssel in falsche Hände geraten sein könnte oder jemand mit Zugriff auf Coolify das Unternehmen verlässt.
+
+1. Einen neuen Schlüssel erzeugen und wie in Abschnitt 3 sichern:
+
+   ```bash
+   openssl rand -hex 32
+   ```
+
+2. In Coolify setzen:
+   - `DATA_TOWN_MASTER_KEY_OLD` auf den **bisherigen** Wert von `SERVICE_PASSWORD_64_MASTERKEY`,
+   - `SERVICE_PASSWORD_64_MASTERKEY` auf den **neuen** Schlüssel.
+3. **Deploy**. Beim Start verschlüsselt Data Town alle gespeicherten Geheimnisse neu. Im Log von `web` oder `worker` steht `Hauptschlüssel gewechselt`, im Protokoll ebenfalls. Passt ein Eintrag zu keinem der beiden Schlüssel, startet Data Town nicht und ändert nichts.
+4. Prüfen, ob die Anmeldung mit zweitem Faktor klappt und die Quellen 🟢 sind.
+5. `DATA_TOWN_MASTER_KEY_OLD` leeren und noch einmal **Deploy**.
+
+**Den alten Schlüssel aufbewahren,** solange es Backups aus der Zeit davor gibt: Sie sind noch mit ihm verschlüsselt. Wird ein solches Backup eingespielt, beim selben Deploy `DATA_TOWN_MASTER_KEY_OLD` auf den alten Schlüssel setzen.
+
+**Nach einem echten Vorfall** reicht der Wechsel nicht. Wer den alten Schlüssel und eine alte Kopie der Datenbank hat, kann die damaligen Zugänge weiter lesen. Dann auch die Zugänge bei den Quellen erneuern und den zweiten Faktor neu einrichten.
+
 ### Notweg: Rollback auf eine Version vor 0.7.0
 
 Versionen vor 0.7.0 kennen `DATA_TOWN_RESTORE` noch nicht. Für sie geht es über das Terminal des Datenbank-Containers.
@@ -239,6 +260,7 @@ Versionen vor 0.7.0 kennen `DATA_TOWN_RESTORE` noch nicht. Für sie geht es übe
 | `/health` meldet `degraded` | Der Dienst `worker` läuft nicht oder hat sich seit über 90 Sekunden nicht gemeldet. In Coolify seine Logs ansehen und ihn neu starten. |
 | `web` startet nicht: „Die Datenbank ist neuer als die App“ | Die Version wurde zurückgesetzt, ohne ein Backup einzuspielen. Siehe 8, Rollback. Die Fehlermeldung listet die Backups auf. |
 | `web` startet nicht: „Backup … fehlgeschlagen“ | Vor einem Update konnte kein Backup angelegt werden, z.B. weil die Platte voll ist. Die Datenbank ist unverändert. Platz schaffen, erneut ausrollen. Bis dahin läuft die alte Version weiter, wenn Sie `DATA_TOWN_VERSION` zurücksetzen. |
+| Nach dem Ändern des Hauptschlüssels klappen zweiter Faktor und Quellen nicht mehr | `DATA_TOWN_MASTER_KEY_OLD` fehlt. Den bisherigen Schlüssel dort eintragen und neu ausrollen (siehe 8). |
 | `web` startet nicht: „DATA_TOWN_MASTER_KEY fehlt“ | Die Variable `SERVICE_PASSWORD_64_MASTERKEY` wurde gelöscht. Den gesicherten Wert wieder eintragen (siehe 3). |
 | Quelle bleibt rot | Im Quellen-Popup unter „Zustand“ steht, welche Prüfung fehlschlägt: nicht erreichbar (Firewall, Adresse), Zugang ungültig (Passwort, App-Passwort widerrufen), mehr Rechte als vorgesehen (z.B. Nextcloud-Konto ist Admin). |
 | „Data Town ist nur über HTTPS erreichbar“ (403) | Beim Dienst `web` steht die Domain mit `http://`. In Coolify auf `https://` ändern und neu ausrollen. Steht ein weiterer Proxy oder ein CDN davor, muss auch dessen Verbindung zu Coolify über HTTPS laufen. |

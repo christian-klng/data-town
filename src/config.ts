@@ -14,6 +14,10 @@ const configSchema = z.object({
   DATA_TOWN_MASTER_KEY: z
     .string({ error: "DATA_TOWN_MASTER_KEY fehlt" })
     .min(32, "DATA_TOWN_MASTER_KEY muss mindestens 32 Zeichen lang sein"),
+  /** Bisheriger Hauptschlüssel, nur beim Wechsel gesetzt: Beim Start wird alles auf DATA_TOWN_MASTER_KEY umgeschlüsselt. */
+  DATA_TOWN_MASTER_KEY_OLD: emptyAsDefault(
+    z.string().min(32, "DATA_TOWN_MASTER_KEY_OLD muss mindestens 32 Zeichen lang sein").optional(),
+  ),
   /** Öffentliche Adresse der Instanz, z.B. https://data-town.firma.de. Ohne Angabe aus der Anfrage abgeleitet. http nur für localhost. */
   PUBLIC_URL: z
     .url()

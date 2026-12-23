@@ -99,7 +99,8 @@ Alle Zugangsdaten in `dev/` sind reine Testwerte für die lokale Umgebung.
 | `APP_VERSION` | nein | `dev` | wird beim Image-Build gesetzt |
 | `LOG_LEVEL` | nein | `info` | `fatal` … `trace`, `silent` |
 | `WORKER_HEARTBEAT_SECONDS` | nein | `30` | Takt des Worker-Lebenszeichens |
-| `DATA_TOWN_MASTER_KEY` | ja | – | Hauptschlüssel des Tresors, mindestens 32 Zeichen. **Nie ändern, gesondert sichern.** |
+| `DATA_TOWN_MASTER_KEY` | ja | – | Hauptschlüssel des Tresors, mindestens 32 Zeichen. **Gesondert sichern, nur zusammen mit `DATA_TOWN_MASTER_KEY_OLD` ändern.** |
+| `DATA_TOWN_MASTER_KEY_OLD` | nein | – | nur beim Wechsel des Hauptschlüssels: der bisherige Wert. Beim Start wird alles auf den neuen umgeschlüsselt, danach entfernen. |
 | `PUBLIC_URL` | nein | aus der Anfrage | öffentliche Adresse, z.B. `https://data-town.firma.de`. `http://` startet nur mit localhost. |
 | `SESSION_HOURS` | nein | `12` | maximale Dauer einer Anmeldung (nach 2 Stunden ohne Aktivität endet sie früher) |
 | `BACKUP_DIR` | nein | im Image `/backups`, sonst keins | Verzeichnis für Backups vor Migrationen. Ohne Angabe (nur bei der Entwicklung) wird ohne Backup migriert. |

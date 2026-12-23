@@ -44,5 +44,7 @@ describe("loadConfig", () => {
   it("lehnt ungültige Werte ab", () => {
     expect(() => loadConfig({ ...base, PORT: "abc" })).toThrow(/PORT/);
     expect(() => loadConfig({ ...base, DATA_TOWN_MASTER_KEY: "zu-kurz" })).toThrow(/32 Zeichen/);
+    expect(() => loadConfig({ ...base, DATA_TOWN_MASTER_KEY_OLD: "zu-kurz" })).toThrow(/DATA_TOWN_MASTER_KEY_OLD/);
+    expect(loadConfig({ ...base, DATA_TOWN_MASTER_KEY_OLD: "" }).DATA_TOWN_MASTER_KEY_OLD).toBeUndefined();
   });
 });

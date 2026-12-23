@@ -1,6 +1,6 @@
 # data-town – Konzept
 
-Stand: 23.12.2026 · Status: v1 und die Erweiterungen bis M12 sind umgesetzt (siehe [UMSETZUNG.md](UMSETZUNG.md)). Noch nicht gebaut: der Wechsel des Hauptschlüssels (siehe 16) und die Punkte unter „Später“ (siehe 15).
+Stand: 23.12.2026 · Status: v1 und die Erweiterungen bis M12 sind umgesetzt (siehe [UMSETZUNG.md](UMSETZUNG.md)). Noch nicht gebaut: die Punkte unter „Später“ (siehe 15).
 
 ## 1. Zweck und Abgrenzung
 
@@ -676,7 +676,7 @@ Leitlinie: so wenige Bausteine wie möglich, denn jeder Baustein muss in jeder K
 
 **Tresor:**
 - Jeder Zugang wird einzeln verschlüsselt (AES-256-GCM).
-- Der Hauptschlüssel kommt als Secret aus Coolify und liegt nie in der Datenbank. Er soll sich wechseln lassen, das Format ist vorbereitet, die Funktion fehlt noch (siehe 16).
+- Der Hauptschlüssel kommt als Secret aus Coolify und liegt nie in der Datenbank. Er lässt sich wechseln (23.12.2026): neuen Schlüssel eintragen, den bisherigen vorübergehend als `DATA_TOWN_MASTER_KEY_OLD`. Beim Start wird alles in einem Schritt neu verschlüsselt, der Wechsel steht im Log.
 
 **Log, das sich nicht nachträglich ändern lässt:**
 - Die App darf in die Log-Tabelle nur schreiben, nicht ändern oder löschen. Das stellt ein Trigger in der Datenbank sicher (siehe 10, „Löschfrist im Detail“).
@@ -806,7 +806,6 @@ Grundlage ist das UI-Konzept „Datenstadt“ (Konzept 6). Datenquellen erschein
 
 ## 16. Offene Punkte
 
-- **Wechsel des Hauptschlüssels:** zugesagt (siehe 13), noch nicht umgesetzt.
 - **Anonymisierung personenbezogener Daten in den Quellen:** Richtung bestätigt (siehe 10), Umsetzung zurückgestellt, bis die Oberfläche für die Mitsprache der Admins entworfen ist.
 
 Die Einzelfragen zu M7 sind am 13.12.2026 bestätigt: Backup vor Migrationen, Rollback und Wiederherstellung, „Update verfügbar“, Betreiber-Sicht und Einrichtungsanleitung (alle in 12). Die Einzelfragen zu M6 sind am 13.12.2026 bestätigt: Prüfer-Ansicht, eigenes Log, Löschfrist und Export (alle in 10). Die Einzelfragen zu M5 sind am 13.12.2026 bestätigt: Auswertung, Alarmregeln im Detail, Einstellen, Deaktivieren und Wiedereinschalten, Empfänger und Inhalt, E-Mail-Versand, SMS und Aufgabenliste (alle in 9). Die Einzelfragen zu M4 sind am 13.12.2026 bestätigt: Zugangsarten und Kontozuordnung (siehe 5), Mail- und Nextcloud-Objekte, Aktionen und Schreibziele (siehe 8, „Mail und Nextcloud“), Vererbung und Vorschläge (siehe 7), Gesundheitsampel (siehe 6). Die Einzelfragen zu M3 sind am 13.12.2026 bestätigt: ✏️ und ⚡ bei GitHub und die MCP-Ebene (siehe 8), die Sperrregeln (siehe 9), der Not-Aus (siehe 11). Die Reihenfolge der Umsetzung steht in [UMSETZUNG.md](UMSETZUNG.md).

@@ -90,6 +90,7 @@ export const ACTION_LABELS: Record<string, string> = {
   "audit.month_deleted": "Monat nach Löschfrist gelöscht",
   "audit.exported": "Protokoll exportiert",
   "system.restore": "Backup eingespielt",
+  "system.master_key_changed": "Hauptschlüssel gewechselt",
   "retention.requested": "Änderung der Löschfrist vorgeschlagen",
   "retention.changed": "Löschfrist geändert",
   "retention.approved": "Löschfrist-Änderung zugestimmt",
@@ -193,6 +194,8 @@ export function describeAudit(entry: AuditTextEntry): string {
       return "erster Admin mit zweitem Faktor";
     case "system.restore":
       return `${String(d.file ?? "")} mit Version ${String(d.appVersion ?? "")}${typeof d.safetyBackup === "string" ? `, vorheriger Stand in ${d.safetyBackup}` : ""}`;
+    case "system.master_key_changed":
+      return `${String(d.entries ?? "")} Einträge im Tresor neu verschlüsselt`;
     case "account.password_set":
       return typeof d.via === "string" ? `über ${d.via}` : "";
     case "object.classified":

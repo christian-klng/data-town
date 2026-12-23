@@ -68,7 +68,7 @@ Die Aufwände sind relativ zueinander gemeint (S/M/L), nicht in Wochen.
   - Am 13.12.2026 mit 0.4.0 über HTTPS eingerichtet: Einrichtungscode, erster Admin mit zweitem Faktor, Login (siehe M2).
 - **Noch offen:**
   - ein Nutzer per Einladung auf der Coolify-Instanz,
-  - Wechsel des Hauptschlüssels (das Format ist dafür vorbereitet, die Funktion kommt später),
+  - ~~Wechsel des Hauptschlüssels~~ am 23.12.2026 umgesetzt (`src/crypto/rotate.ts`, beim Start mit `DATA_TOWN_MASTER_KEY_OLD`), Test auf Coolify steht noch aus,
   - Einladungen und Passwort-Reset per E-Mail, sobald die App E-Mails verschicken kann.
 
 ## M2 – Erster Durchstich (L)
