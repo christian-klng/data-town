@@ -175,6 +175,8 @@ export interface ConnectorContext {
   actor?: { label: string; mcp: string };
   /** Sperrregel „höchstens X Datensätze pro Abfrage“, für Listen innerhalb eines Dokuments (z.B. Verzeichnisse). */
   maxRecords?: number;
+  /** Zeitzone der Instanz (Einstellung der Arbeitszeiten), für Termine. */
+  timezone?: string;
   /** Kontozuordnung der Quelle. */
   accounts: AccountAccess;
   /**
@@ -276,6 +278,16 @@ export interface ActionDefinition {
   level: ActionLevel;
   /** Nicht Teil der Vorlage „Nur lesen“, z.B. „Anhang lesen“ bei Mail. */
   excludedFromReadOnly?: boolean;
+  /**
+   * Nur für diese Objektarten, z.B. Kalender in der Nextcloud. Ohne Angabe für alle. Ein Werkzeug findet, prüft und
+   * ändert nur Objekte dieser Arten: Ein Ordner und ein Kalender dürfen gleich heißen.
+   */
+  objectKinds?: readonly string[];
+}
+
+/** Passt die Aktion zu dieser Objektart? */
+export function actionFits(action: Pick<ActionDefinition, "objectKinds">, kind: string): boolean {
+  return !action.objectKinds || action.objectKinds.includes(kind);
 }
 
 /** Fügt an einen Text, den die KI schreibt, die Kennzeichnung an, wer es veranlasst hat (KONZEPT.md, Abschnitt 8). */

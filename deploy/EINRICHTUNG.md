@@ -45,7 +45,7 @@ Klären Sie diese Punkte, bevor Sie anfangen. Die Quellen müssen nicht alle am 
 | Quelle | Wer | Was |
 |---|---|---|
 | **Mailserver (IMAP)** | Mail-Admin | **Entweder** einen Master-User einrichten (z.B. bei eigenem Dovecot), mit dem Data Town im Namen der Mitarbeiter auf deren Postfach zugreift, **oder** jeder Mitarbeiter legt später selbst ein App-Passwort in Data Town ab (üblich bei gehostetem Mail). Data Town kann nicht senden, nur Entwürfe ablegen. |
-| **Nextcloud** | **Nextcloud-Nutzer** | Ein Konto **ohne Admin-Rechte** wählen: ein eigenes für Data Town, z.B. `data-town`, oder ein bestehendes. Als dieses Konto ein App-Passwort erzeugen (Persönliche Einstellungen → Sicherheit). Data Town übernimmt alle Ordner, die das Konto sieht (eigene und mit ihm geteilte), zunächst gesperrt. Was die KI lesen darf, stufen Sie danach in Data Town ein. |
+| **Nextcloud** | **Nextcloud-Nutzer** | Ein Konto **ohne Admin-Rechte** wählen: ein eigenes für Data Town, z.B. `data-town`, oder ein bestehendes. Als dieses Konto ein App-Passwort erzeugen (Persönliche Einstellungen → Sicherheit). Data Town übernimmt alle Ordner und Kalender, die das Konto sieht (eigene und mit ihm geteilte), zunächst gesperrt. Was die KI lesen darf, stufen Sie danach in Data Town ein. |
 | **GitHub** | **Owner der Organisation** | Data Town legt beim Anbinden eine GitHub App an (ein Klick). Ein Owner muss sie danach in der Organisation installieren und die Repos auswählen. Damit KI Pull Requests anlegen darf, muss der Standard-Branch geschützt sein (Branch protection). |
 
 Was Data Town darf, ist bei der Quelle selbst schon auf das Nötigste beschränkt. Die Regeln in Data Town kommen obendrauf.
@@ -137,7 +137,8 @@ Danach bekommt jede Person im Personen-Popup Rechte pro Objekt: 👁 lesen, ✏�
 
 **Nextcloud**
 - Typ „Nextcloud“, Name, Adresse der Nextcloud, Nextcloud-Konto (Nutzer-ID oder E-Mail) und dessen App-Passwort.
-- Alle Ordner des Kontos erscheinen als ⬜ nicht eingestuft. Erst nach dem Einstufen kann die KI sie lesen.
+- Alle Ordner und Kalender des Kontos erscheinen als ⬜ nicht eingestuft. Erst nach dem Einstufen und mit einem Recht kann die KI sie lesen.
+- **Kalender:** Kalender von Kollegen in der Nextcloud mit dem Konto teilen. Zum Lesen genügt Leserecht, zum Anlegen (✏️), Ändern und Löschen (⚡, mit zweiter Person) braucht das Konto Schreibrecht. Gelöschtes landet im Papierkorb der Nextcloud. Serientermine und Termine mit Teilnehmern kann die KI nur lesen. Als „privat“ markierte Termine sieht die KI nie, „vertrauliche“ nur als „Belegt“. Einladungen verschickt Data Town nicht. Geburtstagskalender, Aufgabenlisten und abonnierte Kalender werden nicht übernommen.
 - Die Ampel wird rot, wenn das Konto Nextcloud-Admin ist.
 
 **GitHub**

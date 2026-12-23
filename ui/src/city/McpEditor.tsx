@@ -13,6 +13,7 @@ import {
   type McpTemplate,
   type WorkingHours,
 } from "../api";
+import { KindIcon } from "./KindIcon";
 import { classificationLock } from "./lock";
 import { InfoLabel, LEVEL_RANK, LevelIcon, nextLevel, RightToggle, ToggleHeads, type ToggleState } from "./parts";
 import { byName, treeRows } from "./tree";
@@ -311,6 +312,7 @@ function McpAreas({
             return (
               <div key={object.id} className={`dt-area-row${depth > 0 ? " child" : ""}`} style={depth > 0 ? ({ "--depth": depth } as React.CSSProperties) : undefined}>
                 <span className="dt-area-name">
+                  <KindIcon object={object} />
                   <span className="text" title={object.name}>
                     {label}
                   </span>

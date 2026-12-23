@@ -216,6 +216,8 @@ export interface CatalogAction {
   level: ActionLevel;
   /** In der ganzen Quelle nicht möglich (z.B. Versionen in der Nextcloud aus), mit Grund. */
   unavailable: string | null;
+  /** Nur für diese Objektarten (z.B. Kalender), null = für alle. */
+  objectKinds: string[] | null;
 }
 
 /** Stufen einer Aktion: 👁 Lesen, ✏️ Schreiben (Entwurf), ⚡ Ausführen. */

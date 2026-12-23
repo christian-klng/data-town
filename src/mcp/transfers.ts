@@ -131,15 +131,15 @@ export async function redeemTransfer(
   }
   const connector = connectorFor(source.kind);
   const action = connector.actions.find((candidate) => candidate.id === row.action_id);
-  const object = await resolveObject(deps, rights, source.kind, "path", row.path);
+  const object = action ? await resolveObject(deps, rights, source.kind, action, "path", row.path) : null;
   const cell = action && object && object.sourceId === source.id ? actionCellFor(rights, object.id, action) : null;
   if (object && object.sourceId === source.id) Object.assign(details, { object: object.name, objectId: object.id, classification: object.classification });
-  if (!connector.transfer || !cell?.allowed) {
+  if (!connector.transfer || !action || !cell?.allowed) {
     await log("blocked", { reason: cell?.blockedBy === "not_aus" ? "emergency_stop" : "not_allowed", blockedBy: cell?.blockedBy ?? null });
     throw new TransferError(403, cell?.blockedBy === "not_aus" ? STOP_MESSAGE : "Dafür fehlt inzwischen das Recht.");
   }
 
-  const ctx = await pipelineContext(deps, rights, source, { user, mcp });
+  const ctx = await pipelineContext(deps, rights, source, { user, mcp }, action);
   const request: TransferRequest = {
     kind: row.kind,
     path: row.path,

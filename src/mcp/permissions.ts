@@ -1,6 +1,7 @@
 import type { AnySql } from "../auth/users.js";
 import { CONNECTORS, connectorFor } from "../connectors/registry.js";
 import {
+  actionFits,
   ACTION_LEVELS,
   levelAllows,
   LEVEL_RANK,
@@ -301,7 +302,7 @@ export async function effectiveRights(
       if (!levelAllows(source.access_level, level)) return block("quelle", SOURCE_LEVEL_REASON[source.access_level]);
       if (!area.level || !levelAllows(area.level, level)) return block("bereich", areaReason(area.level));
       if (!connector.actions.some((action) => action.level === level)) return block("quelle", "Quelle hat keine Aktion dieser Stufe");
-      const usable = connector.actions.filter((action) => action.level === level && !area.disabledActions.includes(action.id));
+      const usable = connector.actions.filter((action) => action.level === level && actionFits(action, object.kind) && !area.disabledActions.includes(action.id));
       if (usable.length === 0) return block("bereich", "alle Aktionen dieser Stufe im Bereich abgeschaltet");
       if (!granted || !levelAllows(granted, level)) return block("person", "nicht vergeben");
       if (!usable.some((action) => templateAllows(input.scope, source, action))) return block("vorlage", "Vorlage erlaubt es nicht");
@@ -341,6 +342,7 @@ export async function effectiveRights(
       const allowedIn = ofKind.filter((source) => templateAllows(input.scope, source, action));
       if (allowedIn.length === 0) continue;
       const works = (entry: EffectiveObject) =>
+        actionFits(action, entry.object.kind) &&
         entry.offerable[action.level] &&
         !entry.disabledActions.includes(action.id) &&
         !(action.id in entry.unavailableActions) &&
@@ -363,6 +365,7 @@ export function cellFor(rights: EffectiveRights, objectId: string, level: Action
 export function actionCellFor(rights: EffectiveRights, objectId: string, action: ActionDefinition): Cell | null {
   const entry = rights.objects.find((candidate) => candidate.object.id === objectId);
   if (!entry) return null;
+  if (!actionFits(action, entry.object.kind)) return { allowed: false, blockedBy: "quelle", reason: `„${action.label}“ gibt es hier nicht` };
   const cell = entry[action.level];
   if (!cell.allowed) return cell;
   const unavailable = entry.unavailableActions[action.id];

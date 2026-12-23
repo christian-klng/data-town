@@ -6,11 +6,13 @@ import { userLabel, type User } from "../auth/users.js";
 import { LOGO_PNG_BASE64 } from "./logo.js";
 import {
   AccessError,
+  actionFits,
   type SourceInfo,
   CLASSIFICATION_LABELS,
   LEVEL_LABELS,
   RELEASABLE,
   UserFacingError,
+  type ActionDefinition,
   type ActionLevel,
   type ConnectorDocument,
   type Document,
@@ -170,7 +172,7 @@ async function runTool(
     const value = args[extra.param];
     if (value === undefined || value === null || value === "") continue;
     const name = String(value);
-    const object = await resolveObject(deps, rights, connector.kind, tool.objectMatch, name);
+    const object = await resolveObject(deps, rights, connector.kind, action, tool.objectMatch, name);
     const cell = object ? cellFor(rights, object.id, extra.level) : null;
     if (!object || !cell || !cell.allowed) {
       const visible = object && cellFor(rights, object.id, "read")?.allowed;
@@ -193,7 +195,7 @@ async function runTool(
   let targets: { object: SourceObject; extra?: Record<string, SourceObject> } | { objects: SourceObject[] };
   if (tool.objectParam) {
     const name = String(args[tool.objectParam] ?? "");
-    const object = await resolveObject(deps, rights, connector.kind, tool.objectMatch, name);
+    const object = await resolveObject(deps, rights, connector.kind, action, tool.objectMatch, name);
     const read = object ? cellFor(rights, object.id, "read") : null;
     if (!object || !read || (!read.allowed && read.blockedBy !== "not_aus")) {
       const released = object && !object.missingSince && RELEASABLE.includes(object.classification);
@@ -265,9 +267,10 @@ async function runTool(
       const source = await sourceInfo(deps.sql, sourceId);
       if (!source) continue;
       const ctx = {
-        ...(await pipelineContext(deps, rights, source, call)),
+        ...(await pipelineContext(deps, rights, source, call, action)),
         maxRecords: rules.maxRecords,
-        structureChanged: (change: StructureChange) => applyStructureChange(deps.sql, sourceId, change),
+        timezone: rules.timezone,
+        structureChanged: (change: StructureChange) => applyStructureChange(deps.sql, sourceId, change, action.objectKinds),
         issueTransfer: (request: TransferRequest) =>
           createTransfer(deps.sql, { grantId: call.grant.grantId, sourceId, actionId: action.id, request, baseUrl: call.baseUrl ?? "" }),
       };
@@ -320,24 +323,25 @@ async function runTool(
  * Kontext für den Connector in der Pipeline: wer handelt und welche Objekte die Person lesen darf (damit z.B. ein
  * 🔴-Unterordner beim Auflisten fehlt).
  */
-export async function pipelineContext(deps: SourceDeps, rights: EffectiveRights, source: SourceInfo, call: Pick<McpCall, "user" | "mcp">) {
+export async function pipelineContext(deps: SourceDeps, rights: EffectiveRights, source: SourceInfo, call: Pick<McpCall, "user" | "mcp">, action: ActionDefinition) {
   const readable = new Set(rights.objects.filter((entry) => entry.read.allowed).map((entry) => entry.object.id));
-  const all = await deps.sql<{ id: string; name: string }[]>`select id, name from source_objects where source_id = ${source.id}`;
+  const all = await deps.sql<{ id: string; name: string; kind: string }[]>`select id, name, kind from source_objects where source_id = ${source.id}`;
   return {
     ...connectorContext(deps, source),
     actor: { label: userLabel(call.user), mcp: call.mcp.name },
-    knownObjects: all.map((row) => ({ name: row.name, readable: readable.has(row.id) })),
+    knownObjects: all.filter((row) => actionFits(action, row.kind)).map((row) => ({ name: row.name, readable: readable.has(row.id) })),
   };
 }
 
 /**
- * Objekt zu einem Namen aus den Eingaben. Bei "path" das tiefste bekannte Objekt über dem Pfad. Unter mehreren
+ * Objekt zu einem Namen aus den Eingaben, nur unter den Arten, zu denen die Aktion passt. Bei "path" das tiefste bekannte Objekt über dem Pfad. Unter mehreren
  * gleichnamigen (z.B. zwei Quellen derselben Art) zählt das erste, das die Person lesen darf.
  */
 export async function resolveObject(
   deps: Pick<SourceDeps, "sql">,
   rights: EffectiveRights,
   kind: SourceKind,
+  action: ActionDefinition,
   match: ToolDefinition["objectMatch"],
   name: string,
 ): Promise<SourceObject | null> {
@@ -347,7 +351,7 @@ export async function resolveObject(
     const parts = clean.split("/").filter(Boolean);
     for (let length = parts.length - 1; length > 0; length -= 1) names.push(parts.slice(0, length).join("/"));
   }
-  const candidates = await findObjectCandidates(deps.sql, kind, names);
+  const candidates = (await findObjectCandidates(deps.sql, kind, names)).filter((candidate) => actionFits(action, candidate.kind));
   if (candidates.length === 0) return null;
   // Der genaueste Name gewinnt, damit ein 🔴-Unterordner nicht über sein Elternobjekt erreichbar ist.
   const best = candidates[0]!.name.toLowerCase();

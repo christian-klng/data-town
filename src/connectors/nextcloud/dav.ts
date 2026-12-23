@@ -30,6 +30,7 @@ export interface XmlNode {
   local: string;
   children: XmlNode[];
   text: string;
+  attributes: Record<string, string>;
 }
 
 function decodeEntities(value: string): string {
@@ -43,6 +44,8 @@ function decodeEntities(value: string): string {
     .replace(/&amp;/g, "&");
 }
 
+export const EVENT_CHANGED = "Der Termin wurde inzwischen geändert. Bitte neu lesen und mit der neuen Version erneut versuchen.";
+
 /** Fehler einer Änderung in Worten, die die KI sehen darf. */
 function changeError(status: number, path: string, verb: string): Error {
   if (status === 412) return new UserFacingError(`${path} wurde inzwischen geändert. Bitte die Datei neu lesen und mit der neuen Version erneut versuchen.`);
@@ -53,8 +56,15 @@ function changeError(status: number, path: string, verb: string): Error {
   return new Error(`Nextcloud antwortet mit ${status} beim ${verb === "ändern" ? "Ändern" : verb === "löschen" ? "Löschen" : "Verschieben"}.`);
 }
 
+function eventError(status: number, verb: string): Error {
+  if (status === 412) return new UserFacingError(EVENT_CHANGED);
+  if (status === 403) return new UserFacingError(`Die Nextcloud erlaubt dem Konto nicht, diesen Termin zu ${verb}.`);
+  if (status === 404) return new UserFacingError("Termin nicht gefunden, oder das Konto darf ihn nicht ändern.");
+  return new Error(`Nextcloud antwortet mit ${status} beim ${verb === "ändern" ? "Ändern" : "Löschen"} des Termins.`);
+}
+
 export function parseXml(xml: string): XmlNode {
-  const root: XmlNode = { name: "#root", local: "#root", children: [], text: "" };
+  const root: XmlNode = { name: "#root", local: "#root", children: [], text: "", attributes: {} };
   const stack: XmlNode[] = [root];
   const pattern = /<!\[CDATA\[([\s\S]*?)\]\]>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!DOCTYPE[^>]*>|<\/([^\s>]+)\s*>|<([^\s>/!?]+)([^>]*?)(\/?)>|([^<]+)/g;
   for (const match of xml.matchAll(pattern)) {
@@ -64,7 +74,8 @@ export function parseXml(xml: string): XmlNode {
       if (stack.length > 1) stack.pop();
     } else if (match[3] !== undefined) {
       const name = match[3];
-      const node: XmlNode = { name, local: name.includes(":") ? name.slice(name.indexOf(":") + 1) : name, children: [], text: "" };
+      const node: XmlNode = { name, local: name.includes(":") ? name.slice(name.indexOf(":") + 1) : name, children: [], text: "", attributes: {} };
+      for (const attribute of (match[4] ?? "").matchAll(/([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) node.attributes[attribute[1]!] = decodeEntities(attribute[2] ?? attribute[3] ?? "");
       top.children.push(node);
       if (!match[5]) stack.push(node);
     } else if (match[6] !== undefined) top.text += decodeEntities(match[6]);
@@ -107,6 +118,18 @@ export interface DavEntry {
   publicLink: boolean;
 }
 
+export interface DavCalendar {
+  /** Letztes Stück der Adresse, z.B. "team_shared_by_anna". Bleibt beim Umbenennen. */
+  uri: string;
+  name: string;
+  /** Das Konto darf Termine anlegen. */
+  writable: boolean;
+  /** Von jemand anderem mit dem Konto geteilt. */
+  shared: boolean;
+  /** Per öffentlichem Link veröffentlicht. */
+  publicLink: boolean;
+}
+
 /** Was die Nextcloud kann (Capabilities): Versionen, Papierkorb, Labels für Versionen. */
 export interface NextcloudCapabilities {
   versioning: boolean;
@@ -125,6 +148,12 @@ const SHARE_TYPE_LINK = "3";
 
 const PROPS = `<d:prop><d:resourcetype/><d:getcontentlength/><d:getlastmodified/><d:getcontenttype/><oc:permissions/><oc:fileid/><oc:size/><d:getetag/></d:prop>`;
 const NS = `xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns"`;
+
+const CAL_NS = `xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:cs="http://calendarserver.org/ns/"`;
+/** Von der Nextcloud aus den Kontakten erzeugt. */
+const BIRTHDAY_CALENDAR = "contact_birthdays";
+/** Zeitpunkt für CalDAV, z.B. 20270112T090000Z. */
+const icalStamp = (at: Date) => at.toISOString().replace(/[-:]|\.\d+/g, "");
 
 export function encodePath(path: string): string {
   return path
@@ -346,6 +375,133 @@ export class NextcloudDav {
     const response = await this.request("DELETE", `${await this.filesRoot()}${encodePath(clean)}`);
     if (response.status === 204 || response.status === 200) return;
     throw changeError(response.status, clean, "löschen");
+  }
+
+  // ---- Kalender (CalDAV) ----
+
+  private async calendarUrl(calendar = "", event = ""): Promise<string> {
+    const root = `${this.base}/remote.php/dav/calendars/${encodeURIComponent(await this.userId())}/`;
+    return `${root}${calendar ? `${encodeURIComponent(calendar)}/` : ""}${encodeURIComponent(event)}`;
+  }
+
+  /**
+   * Kalender des Kontos, eigene und geteilte. Ohne den automatischen Geburtstagskalender, reine Aufgabenlisten und
+   * Kalender im Papierkorb. Abonnierte Kalender meldet die Nextcloud als eigene Art, sie fallen damit auch weg.
+   */
+  async calendars(): Promise<DavCalendar[]> {
+    const url = await this.calendarUrl();
+    const response = await this.request("PROPFIND", url, {
+      body: `<?xml version="1.0"?><d:propfind ${NS} ${CAL_NS}><d:prop><d:displayname/><d:resourcetype/><d:current-user-privilege-set/><c:supported-calendar-component-set/><cs:publish-url/><oc:owner-principal/></d:prop></d:propfind>`,
+      headers: { depth: "1", "content-type": "application/xml; charset=utf-8" },
+    });
+    if (response.status !== 207) throw new Error(`Nextcloud antwortet mit ${response.status} auf die Kalender.`);
+    const owner = `principals/users/${await this.userId()}`;
+    const result: DavCalendar[] = [];
+    for (const { uri, prop } of this.properties(await response.text())) {
+      const type = child(prop, "resourcetype");
+      if (!uri || !child(type, "calendar") || child(type, "deleted-calendar") || uri === BIRTHDAY_CALENDAR) continue;
+      const components = child(prop, "supported-calendar-component-set")?.children.filter((node) => node.local === "comp") ?? [];
+      if (components.length && !components.some((node) => node.attributes.name?.toUpperCase() === "VEVENT")) continue;
+      const privileges = (child(prop, "current-user-privilege-set")?.children ?? []).flatMap((node) => node.children.map((entry) => entry.local));
+      const ownerPrincipal = child(prop, "owner-principal")?.text.trim();
+      result.push({
+        uri,
+        name: child(prop, "displayname")?.text.trim() || uri,
+        writable: privileges.some((privilege) => privilege === "bind" || privilege === "write" || privilege === "all"),
+        shared: Boolean(ownerPrincipal && ownerPrincipal !== owner),
+        publicLink: Boolean(child(prop, "publish-url")),
+      });
+    }
+    return result;
+  }
+
+  /** Angaben je Antwort, dazu das letzte Stück ihrer Adresse. */
+  private properties(xml: string): { uri: string; prop: XmlNode | undefined }[] {
+    return all(parseXml(xml), "response").map((response) => {
+      const href = child(response, "href")?.text.trim() ?? "";
+      const ok = all(response, "propstat").find((propstat) => /\s200\s/.test(` ${child(propstat, "status")?.text ?? ""} `));
+      return { uri: decodeURIComponent(href.replace(/\/+$/, "").split("/").pop() ?? ""), prop: child(ok, "prop") };
+    });
+  }
+
+  private async calendarReport(calendar: string, body: string): Promise<{ uri: string; data: string; etag: string | null }[]> {
+    const response = await this.request("REPORT", await this.calendarUrl(calendar), {
+      body: `<?xml version="1.0"?>${body}`,
+      headers: { depth: "1", "content-type": "application/xml; charset=utf-8" },
+    });
+    if (response.status === 404) throw new UserFacingError("Der Kalender ist in der Nextcloud nicht mehr da.");
+    if (response.status !== 207) throw new Error(`Nextcloud antwortet mit ${response.status} auf die Termine.`);
+    return this.properties(await response.text()).flatMap(({ uri, prop }) => {
+      const data = child(prop, "calendar-data")?.text;
+      return data ? [{ uri, data, etag: cleanEtag(child(prop, "getetag")?.text) }] : [];
+    });
+  }
+
+  /** Termine in einem Zeitraum als iCalendar. Serien sind aufgelöst (`expand`), Zeiten stehen in UTC. */
+  async queryEvents(calendar: string, from: Date, to: Date): Promise<{ uri: string; data: string }[]> {
+    const range = `start="${icalStamp(from)}" end="${icalStamp(to)}"`;
+    return this.calendarReport(
+      calendar,
+      `<c:calendar-query ${NS} ${CAL_NS}><d:prop><c:calendar-data><c:expand ${range}/></c:calendar-data></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"><c:time-range ${range}/></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>`,
+    );
+  }
+
+  /** Ein Eintrag, aufgelöst für den Zeitraum, oder null. */
+  async readEvent(calendar: string, event: string, from: Date, to: Date): Promise<{ data: string; etag: string | null } | null> {
+    const href = new URL(await this.calendarUrl(calendar, event)).pathname.replace(/&/g, "&amp;");
+    const [found] = await this.calendarReport(
+      calendar,
+      `<c:calendar-multiget ${NS} ${CAL_NS}><d:prop><d:getetag/><c:calendar-data><c:expand start="${icalStamp(from)}" end="${icalStamp(to)}"/></c:calendar-data></d:prop><d:href>${href}</d:href></c:calendar-multiget>`,
+    );
+    return found ?? null;
+  }
+
+  /** Legt einen Termin an, nie überschreibend. */
+  async createEvent(calendar: string, event: string, data: string): Promise<void> {
+    const response = await this.request("PUT", await this.calendarUrl(calendar, event), {
+      body: data,
+      headers: { "content-type": "text/calendar; charset=utf-8", "if-none-match": "*" },
+    });
+    if (response.status === 201 || response.status === 204) return;
+    // Bei fehlendem Schreibrecht antwortet die Nextcloud mit 403 oder 404.
+    if (response.status === 403 || response.status === 404) throw new UserFacingError("Die Nextcloud erlaubt dem Konto nicht, in diesem Kalender Termine anzulegen.");
+    throw new Error(`Nextcloud antwortet mit ${response.status} beim Anlegen des Termins.`);
+  }
+
+  /** Ein Eintrag, wie er gespeichert ist (Serien nicht aufgelöst), oder null. */
+  async rawEvent(calendar: string, event: string): Promise<{ data: string; etag: string | null } | null> {
+    const response = await this.request("GET", await this.calendarUrl(calendar, event));
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error(`Nextcloud antwortet mit ${response.status} auf den Termin.`);
+    return { data: await response.text(), etag: cleanEtag(response.headers.get("etag")) };
+  }
+
+  /** Ersetzt einen Termin, nur wenn er noch diese Version hat. Liefert die neue Version, wenn die Nextcloud sie meldet. */
+  async replaceEvent(calendar: string, event: string, data: string, etag: string): Promise<string | null> {
+    const response = await this.request("PUT", await this.calendarUrl(calendar, event), {
+      body: data,
+      headers: { "content-type": "text/calendar; charset=utf-8", "if-match": `"${etag}"` },
+    });
+    if (response.ok) return cleanEtag(response.headers.get("etag"));
+    throw eventError(response.status, "ändern");
+  }
+
+  /** Löscht einen Termin in den Papierkorb, nur wenn er noch diese Version hat. Ob es einen gibt, sagt `calendarTrash`. */
+  async deleteEvent(calendar: string, event: string, etag: string): Promise<void> {
+    const response = await this.request("DELETE", await this.calendarUrl(calendar, event), { headers: { "if-match": `"${etag}"` } });
+    if (!response.ok) throw eventError(response.status, "löschen");
+  }
+
+  /** Hat die Nextcloud einen Papierkorb für Termine? Aufbewahrung 0 heißt: Gelöschtes ist sofort weg. */
+  async calendarTrash(): Promise<boolean> {
+    const response = await this.request("PROPFIND", `${await this.calendarUrl("trashbin")}`, {
+      body: `<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:n="http://nextcloud.com/ns"><d:prop><n:trash-bin-retention-duration/></d:prop></d:propfind>`,
+      headers: { depth: "0", "content-type": "application/xml; charset=utf-8" },
+    });
+    if (response.status === 404) return false;
+    if (response.status !== 207) throw new Error(`Nextcloud antwortet mit ${response.status} auf den Papierkorb der Kalender.`);
+    const [found] = this.properties(await response.text());
+    return Number(child(found?.prop, "trash-bin-retention-duration")?.text.trim() || 0) > 0;
   }
 
   /** Capabilities der Nextcloud (OCS). Fehlt eine Angabe, gilt sie als aus. */

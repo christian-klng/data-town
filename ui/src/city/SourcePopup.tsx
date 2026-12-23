@@ -35,6 +35,7 @@ import { InfoLabel, LEVEL_RANK, LevelIcon, nextLevel, reasonFor, RightToggle, To
 import { classificationLock, nothingClassified, sourceLock } from "./lock";
 import { SourceClassify } from "./SourceClassify";
 import { canRename, RenameFolder } from "./RenameFolder";
+import { KindIcon } from "./KindIcon";
 import { byName, isTree, treeRows, type TreeRow } from "./tree";
 
 /** Quellen mit Anmeldung per OAuth (KONZEPT.md, Abschnitt 5): „Neu verbinden“ statt Passwort. */
@@ -341,6 +342,7 @@ export function SourcePopup(props: SourcePopupProps) {
                 style={{ opacity: greyed ? 0.45 : 1, ...(depth > 0 ? ({ "--depth": depth } as React.CSSProperties) : {}) }}
               >
                 <span className="dt-area-name">
+                  <KindIcon object={object} />
                   <span className="text" title={object.name}>
                     {label}
                   </span>
@@ -583,7 +585,7 @@ function AreaActions({
   return (
     <div className="dt-area-actions" style={{ paddingLeft: 12 + depth * 16 }}>
       {(["read", "draft", "execute"] as const).map((level) => {
-        const actions = source.actions.filter((action) => action.level === level);
+        const actions = source.actions.filter((action) => action.level === level && (!action.objectKinds || action.objectKinds.includes(object.kind)));
         if (actions.length === 0) return null;
         const open = rank >= LEVEL_RANK[level];
         return (

@@ -36,10 +36,14 @@ function leaf(name: string): string {
   return (parts[parts.length - 1] ?? name).toLowerCase();
 }
 
-/** Vorschlag für den Namen oder null. Geprüft wird nur das letzte Stück des Pfads. */
-export function suggestClassification(name: string): Classification | null {
+/**
+ * Vorschlag für den Namen oder null. Geprüft wird nur das letzte Stück des Pfads. Kalender sind immer mindestens 🟡,
+ * weil Termine Namen und Teilnehmer enthalten.
+ */
+export function suggestClassification(name: string, kind?: string): Classification | null {
   const value = leaf(name);
   if (BLOCKED_TERMS.some((term) => value.includes(term))) return "blocked";
+  if (kind === "calendar") return "personal";
   if (PERSONAL_TERMS.some((term) => value.includes(term))) return "personal";
   return null;
 }

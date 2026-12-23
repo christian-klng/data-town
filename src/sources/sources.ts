@@ -178,7 +178,7 @@ export interface SourceObjectDetails extends SourceObject {
 }
 
 function toObject(row: ObjectRow): SourceObjectDetails {
-  const suggestion = suggestClassification(row.name);
+  const suggestion = suggestClassification(row.name, row.kind);
   return {
     id: row.id,
     sourceId: row.source_id,
@@ -195,7 +195,7 @@ function toObject(row: ObjectRow): SourceObjectDetails {
     inherited: row.classification_inherited,
     // Ein Vorschlag nur, solange niemand selbst entschieden hat und er strenger ist als die jetzige Stufe.
     suggestion:
-      suggestion && (row.classification_inherited || row.classification === "unclassified") && STRICTNESS[suggestion] > STRICTNESS[row.classification]
+      suggestion && (row.classification === "unclassified" || (row.classification_inherited && STRICTNESS[suggestion] > STRICTNESS[row.classification]))
         ? suggestion
         : null,
     looserThanParent: false,
@@ -295,21 +295,23 @@ export async function propagateClassification(tx: AnySql, sourceId: string): Pro
  * - move/rename: neuer Pfad für das Objekt und alles darunter. Beim Verschieben bekommt es das Elternobjekt am neuen
  *   Ort und behält seine Einstufung als eigene. Rechte direkt darauf bleiben, geerbte kommen vom neuen Ort.
  * - delete: das Objekt und alles darunter gilt als verschwunden.
+ * `kinds`: nur Objekte dieser Arten, damit ein gleichnamiger Kalender unberührt bleibt.
  * Pfade werden genau verglichen (wie in der Quelle), nicht mit LIKE, damit % und _ in Namen nichts anrichten.
  */
-export async function applyStructureChange(sql: Sql, sourceId: string, change: StructureChange): Promise<void> {
+export async function applyStructureChange(sql: Sql, sourceId: string, change: StructureChange, kinds?: readonly string[]): Promise<void> {
   await sql.begin(async (tx) => {
+    const ofKind = kinds ? tx`and kind in ${tx([...kinds])}` : tx``;
     if (change.kind === "delete") {
       await tx`
         update source_objects set missing_since = now()
         where source_id = ${sourceId} and missing_since is null
-          and (name = ${change.path} or left(name, ${change.path.length + 1}) = ${`${change.path}/`})`;
+          and (name = ${change.path} or left(name, ${change.path.length + 1}) = ${`${change.path}/`}) ${ofKind}`;
       return;
     }
     const { from, to } = change;
     const affected = await tx<{ id: string; name: string; classification_inherited: boolean }[]>`
       select id, name, classification_inherited from source_objects
-      where source_id = ${sourceId} and (name = ${from} or left(name, ${from.length + 1}) = ${`${from}/`})`;
+      where source_id = ${sourceId} and (name = ${from} or left(name, ${from.length + 1}) = ${`${from}/`}) ${ofKind}`;
     for (const row of affected) {
       const name = `${to}${row.name.slice(from.length)}`;
       await tx`
@@ -320,7 +322,7 @@ export async function applyStructureChange(sql: Sql, sourceId: string, change: S
     if (change.kind !== "move" || !moved) return;
     const ids = new Set(affected.map((row) => row.id));
     const candidates = await tx<{ id: string; name: string }[]>`
-      select id, name from source_objects where source_id = ${sourceId} and missing_since is null`;
+      select id, name from source_objects where source_id = ${sourceId} and missing_since is null ${ofKind}`;
     const parent = candidates
       .filter((row) => !ids.has(row.id) && to.startsWith(`${row.name}/`))
       .sort((a, b) => b.name.length - a.name.length)[0];
@@ -553,7 +555,7 @@ export async function syncSource(
             if (!previous) {
               fresh.add(object.externalId);
               note("added", object.name, owner !== null);
-              const suggestion = suggestClassification(object.name);
+              const suggestion = suggestClassification(object.name, object.kind);
               if (suggestion && owner === null) result.suggestions.push({ name: object.name, suggestion });
             } else if (previous.missing_since) note("reappeared", object.name, owner !== null);
             const [row] = await tx<{ id: string }[]>`

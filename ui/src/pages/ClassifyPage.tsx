@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, ApiError, CLASSIFICATION_LABELS, CLASSIFICATIONS, formatRelative, type Classification, type CityObject, type CitySource, type Me } from "../api";
 import { planBulk, type BulkPlan, type ClassifyValue } from "../city/classify";
 import { sourceIcon } from "../city/CityMap";
+import { KindIcon } from "../city/KindIcon";
 import { ClassBadges, ClassDot, InfoLabel } from "../city/parts";
 import { canRename, RenameFolder } from "../city/RenameFolder";
 import { byName, treeRows } from "../city/tree";
@@ -235,6 +236,7 @@ export function ClassifyPage({ me }: { me: Me }) {
             const owner = depth === 0 ? ownerNames.get(object.ownerUserId ?? "") : undefined;
             const text = (
               <>
+                <KindIcon object={object} />
                 <span className="dt-class-name">{label}</span>
                 {owner && <span className="dt-tag">{owner}</span>}
                 {below.length > 0 && !expanded && (
@@ -267,7 +269,7 @@ export function ClassifyPage({ me }: { me: Me }) {
                     type="button"
                     className="dt-suggest"
                     disabled={!canEdit || busy}
-                    title={`Der Name deutet auf ${CLASSIFICATION_LABELS[object.suggestion]} hin.${canEdit ? " Klicken zum Übernehmen." : ""}`}
+                    title={`${object.kind === "calendar" && object.suggestion === "personal" ? "Termine enthalten oft Namen und Teilnehmer." : `Der Name deutet auf ${CLASSIFICATION_LABELS[object.suggestion]} hin.`}${canEdit ? " Klicken zum Übernehmen." : ""}`}
                     onClick={() => classifyObject(object, label, object.suggestion!)}
                   >
                     <ClassDot value={object.suggestion} />

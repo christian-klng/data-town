@@ -17,6 +17,7 @@ import {
   type ToolDefinition,
   type ToolTarget,
 } from "../types.js";
+import { CALENDAR_KIND, CALENDAR_PREFIX, calendarActions, calendarCheck, calendarObjects, calendarTrashCheck, calendarTools, type CalendarMeta } from "./calendar.js";
 import { cleanPath, cleanEtag, httpsCertificate, NextcloudDav, nextcloudConfig, type DavEntry, type NextcloudCapabilities } from "./dav.js";
 
 /**
@@ -31,9 +32,12 @@ import { cleanPath, cleanEtag, httpsCertificate, NextcloudDav, nextcloudConfig, 
  *   Hochladen über eine kurzlebige Adresse gehört zu „Datei anlegen“ (neue Datei) bzw. „Datei bearbeiten“ (ersetzen),
  * - ⚡ Datei oder Ordner verschieben (✏️ am Ziel, nie lockerer eingestuft), Datei oder Ordner löschen (nur mit
  *   Papierkorb). Geteilte Ordner anderer werden nie verschoben oder gelöscht.
+ * Kalender sind eigene Objekte mit eigenen Aktionen (calendar.ts).
  * Zusätzlich gilt, was die Nextcloud pro Eintrag erlaubt (W ändern, N umbenennen, V verschieben, D löschen,
  * C Datei anlegen, K Ordner anlegen).
  */
+/** Objektart der Datei- und Ordner-Aktionen. Kalender stehen in calendar.ts. */
+const FOLDER = ["folder"];
 const MAX_DEPTH = 3;
 const MAX_OBJECTS = 2000;
 const MAX_READ_BYTES = 5 * 1024 * 1024;
@@ -147,6 +151,7 @@ async function healthCheck(ctx: ConnectorContext): Promise<HealthCheck[]> {
       : { id: "folders", label: "Ordner", status: "yellow", message: "Das Konto hat noch keine Ordner, weder eigene noch geteilte." },
   );
 
+  checks.push(await calendarCheck(dav), await calendarTrashCheck(ctx, dav));
   checks.push(...(await capabilityChecks(ctx, dav)));
   checks.push({ id: "expiry", label: "Ablauf", status: "green", message: "Das App-Passwort läuft nicht ab." });
   return checks;
@@ -196,7 +201,7 @@ async function capabilityChecks(ctx: ConnectorContext, dav: NextcloudDav): Promi
   ];
 }
 
-async function listObjects(ctx: ConnectorContext): Promise<DiscoveredObject[]> {
+async function listObjects(ctx: ConnectorContext): Promise<DiscoveredObject[] | { objects: DiscoveredObject[]; keepUnder: string[] }> {
   const dav = new NextcloudDav(ctx);
   const objects: DiscoveredObject[] = [];
   const root = await dav.list("", { shareTypes: true });
@@ -217,7 +222,13 @@ async function listObjects(ctx: ConnectorContext): Promise<DiscoveredObject[]> {
     const { children } = await dav.list(entry.path, { shareTypes: true });
     for (const next of children) if (next.isDir) queue.push({ entry: next, parent: externalId, depth: depth + 1 });
   }
-  return objects;
+  try {
+    return [...objects, ...calendarObjects(await dav.calendars())];
+  } catch (error) {
+    // Ordner laufen weiter, kein Kalender gilt deshalb als verschwunden. Den Grund zeigt der Zustand.
+    ctx.logger.warn({ err: error }, "Kalender nicht lesbar");
+    return { objects, keepUnder: [CALENDAR_PREFIX] };
+  }
 }
 
 // ---- Werkzeuge ---------------------------------------------------------------------------------------------------
@@ -836,24 +847,26 @@ export const nextcloudConnector: Connector = {
   kind: "nextcloud",
   label: "Nextcloud",
   actions: [
-    { id: "folders.list", label: "Ordner auflisten", level: "read" },
-    { id: "files.list", label: "Dateien auflisten", level: "read" },
-    { id: "files.search", label: "Dateien suchen", level: "read" },
-    { id: "files.read", label: "Datei lesen", level: "read" },
-    { id: "files.download", label: "Datei herunterladen", level: "read" },
-    { id: "files.create", label: "Datei anlegen", level: "draft" },
-    { id: "files.edit", label: "Datei bearbeiten", level: "draft" },
-    { id: "files.rename", label: "Datei umbenennen", level: "draft" },
-    { id: "folders.create", label: "Ordner anlegen", level: "draft" },
-    { id: "folders.rename", label: "Ordner umbenennen", level: "draft" },
-    { id: "files.move", label: "Datei oder Ordner verschieben", level: "execute" },
-    { id: "files.delete", label: "Datei oder Ordner löschen", level: "execute" },
+    { id: "folders.list", label: "Ordner auflisten", level: "read", objectKinds: FOLDER },
+    { id: "files.list", label: "Dateien auflisten", level: "read", objectKinds: FOLDER },
+    { id: "files.search", label: "Dateien suchen", level: "read", objectKinds: FOLDER },
+    { id: "files.read", label: "Datei lesen", level: "read", objectKinds: FOLDER },
+    { id: "files.download", label: "Datei herunterladen", level: "read", objectKinds: FOLDER },
+    { id: "files.create", label: "Datei anlegen", level: "draft", objectKinds: FOLDER },
+    { id: "files.edit", label: "Datei bearbeiten", level: "draft", objectKinds: FOLDER },
+    { id: "files.rename", label: "Datei umbenennen", level: "draft", objectKinds: FOLDER },
+    { id: "folders.create", label: "Ordner anlegen", level: "draft", objectKinds: FOLDER },
+    { id: "folders.rename", label: "Ordner umbenennen", level: "draft", objectKinds: FOLDER },
+    { id: "files.move", label: "Datei oder Ordner verschieben", level: "execute", objectKinds: FOLDER },
+    { id: "files.delete", label: "Datei oder Ordner löschen", level: "execute", objectKinds: FOLDER },
+    ...calendarActions,
   ],
-  tools: [...readTools, ...transferTools, ...writeTools, ...editTools, ...executeTools],
+  tools: [...readTools, ...transferTools, ...writeTools, ...editTools, ...executeTools, ...calendarTools],
   transfer,
   healthCheck,
   listObjects,
   writeTargetProblem(object) {
+    if (object.kind === CALENDAR_KIND) return (object.metadata as Partial<CalendarMeta>).writable ? null : "in der Nextcloud nur lesend geteilt";
     // Schreibziel ist jeder Ordner, in dem das Konto Dateien anlegen darf (KONZEPT.md, Abschnitt 8, „Überarbeitung“).
     const permissions = (object.metadata as Partial<FolderMeta>).permissions ?? "";
     return permissions !== "" && !canCreate(permissions) ? "in der Nextcloud nur lesbar" : null;

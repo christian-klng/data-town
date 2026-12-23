@@ -130,6 +130,7 @@ export function registerCityRoutes(app: FastifyInstance, deps: AppDeps): void {
           label: action.label,
           level: action.level,
           unavailable: unavailableActions(source.healthChecks)[action.id] ?? null,
+          objectKinds: action.objectKinds ?? null,
         })),
         mode: source.kind === "imap" ? ((source.config as { mode?: string }).mode ?? "master") : null,
         accounts: connectorFor(source.kind).verifyAccount ? sourceAccounts : null,

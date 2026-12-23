@@ -21,7 +21,7 @@ const TYPES: SourceTypeInfo[] = [
   { type: "imap", label: "Mail (IMAP)", hint: "Eigener oder gehosteter Mailserver", color: "#5F6672", icon: (size) => <IconMail size={size} stroke={1.8} /> },
   { type: "teams", label: "Microsoft Teams", hint: "Kanäle und Nachrichten", color: "#5059C9", icon: (size) => <IconBrandTeams size={size} stroke={1.8} /> },
   { type: "miro", label: "Miro", hint: "Boards", color: "#E6B400", icon: (size) => <IconLayoutBoard size={size} stroke={1.8} /> },
-  { type: "nextcloud", label: "Nextcloud", hint: "Ordner und Dateien", color: "#0082C9", icon: (size) => <IconCloud size={size} stroke={1.8} /> },
+  { type: "nextcloud", label: "Nextcloud", hint: "Dateien und Kalender", color: "#0082C9", icon: (size) => <IconCloud size={size} stroke={1.8} /> },
   { type: "notion", label: "Notion", hint: "Seiten und Datenbanken", color: "#111111", icon: (size) => <IconBrandNotion size={size} stroke={1.8} /> },
 ];
 export const SOURCE_TYPES = [...TYPES].sort((a, b) => a.label.localeCompare(b.label, "de"));

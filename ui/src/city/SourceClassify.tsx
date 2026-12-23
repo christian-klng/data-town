@@ -21,7 +21,7 @@ export function SourceClassify({ source, canEdit }: { source: CitySource; canEdi
     const plan = planBulk(objects, value);
     // Alle Objekte haben einen strengeren Vorschlag: nicht pauschal darüber hinweggehen.
     if (plan.overwrites) {
-      notifications.show({ color: "orange", message: `${source.name}: Die Namen deuten auf eine strengere Stufe hin. Bitte einzeln einstufen.` });
+      notifications.show({ color: "orange", message: `${source.name}: Vorgeschlagen ist eine strengere Stufe. Bitte einzeln einstufen.` });
       openPage();
     } else void runPlan(source.name, value, plan);
   };
@@ -36,7 +36,7 @@ export function SourceClassify({ source, canEdit }: { source: CitySource; canEdi
       )}
       {canEdit && suggested.length > 0 && (
         <Text size="xs" c="dimmed">
-          Besser einzeln einstufen, der Name deutet auf eine strengere Stufe hin: {objectNames(suggested)}.
+          Besser einzeln einstufen, Data Town schlägt eine Stufe vor: {objectNames(suggested)}.
         </Text>
       )}
       <Button size="xs" variant="default" leftSection={<IconTags size={14} />} onClick={openPage} title={canEdit ? "Ordner und Objekte einzeln einstufen" : undefined}>

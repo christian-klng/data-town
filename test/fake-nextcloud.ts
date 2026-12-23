@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 
@@ -29,6 +30,25 @@ export interface FakeNode {
   label?: string;
 }
 
+interface FakeInstance {
+  start: string;
+  end: string;
+  lines: string[];
+}
+
+export interface FakeCalendar {
+  name: string;
+  /** Besitzer, z.B. "anna". Ohne Angabe gehört der Kalender dem Konto. */
+  owner?: string;
+  writable: boolean;
+  components?: string[];
+  /** Art, wie die Nextcloud sie meldet: normal, abonniert oder im Papierkorb. */
+  type?: "calendar" | "subscribed" | "deleted";
+  published?: boolean;
+  /** Datei → aufgelöste Termine (VEVENT-Zeilen). Serien haben mehrere. */
+  events: Map<string, FakeInstance[]>;
+}
+
 export interface FakeNextcloud {
   url: string;
   state: {
@@ -41,6 +61,12 @@ export interface FakeNextcloud {
     locked: Set<string>;
     /** Gelöschte Einträge im Papierkorb. */
     trash: { path: string; node: FakeNode }[];
+    calendars: Map<string, FakeCalendar>;
+    /** Kalender antworten mit 500. */
+    calendarsBroken: boolean;
+    /** Papierkorb für Termine; aus: Aufbewahrung 0. */
+    calendarTrash: boolean;
+    deletedEvents: string[];
   };
   /** Methode und Pfad aller Anfragen. */
   requests: string[];
@@ -74,6 +100,10 @@ export async function startFakeNextcloud(): Promise<FakeNextcloud> {
     capabilities: { versioning: true, undelete: true, versionLabeling: true },
     locked: new Set(),
     trash: [],
+    calendars: new Map(),
+    calendarsBroken: false,
+    calendarTrash: true,
+    deletedEvents: [],
   };
   const requests: string[] = [];
   // Änderungszeit in ganzen Sekunden, jede Änderung eine Sekunde später (die Versionen heißen danach).
@@ -195,6 +225,77 @@ ${withShares ? `<oc:share-types>${(node.shareTypes ?? []).map((type) => `<oc:sha
           .filter(([path]) => path.split("/").pop()!.toLowerCase().includes(needle))
           .slice(0, limit);
         return send(207, multistatus(hits.map(([path, node]) => propResponse(path, node))), { "content-type": "application/xml" });
+      }
+
+      const calendarRoot = `/remote.php/dav/calendars/${NC_USER}/`;
+      if (url.pathname.startsWith(calendarRoot)) {
+        if (state.calendarsBroken) return send(500);
+        const [uri, event] = url.pathname.slice(calendarRoot.length).split("/").map(decodeURIComponent);
+        const xml = { "content-type": "application/xml; charset=utf-8" };
+        const answer = (path: string, prop: string) => `<d:response><d:href>${escapeXml(path)}</d:href><d:propstat><d:prop>${prop}</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`;
+        const wrap = (parts: string[]) =>
+          multistatus(parts).replace("<d:multistatus ", '<d:multistatus xmlns:cal="urn:ietf:params:xml:ns:caldav" xmlns:cs="http://calendarserver.org/ns/" ');
+        if (request.method === "PROPFIND" && !uri) {
+          const parts = [...state.calendars].map(([name, calendar]) => {
+            const type = calendar.type ?? "calendar";
+            const kind = { calendar: "<cal:calendar/>", subscribed: "<cs:subscribed/>", deleted: "<cal:calendar/><nc:deleted-calendar/>" }[type];
+            return answer(
+              `${calendarRoot}${encodeURIComponent(name)}/`,
+              `<d:displayname>${escapeXml(calendar.name)}</d:displayname><d:resourcetype><d:collection/>${kind}</d:resourcetype>
+<d:current-user-privilege-set><d:privilege><d:read/></d:privilege>${calendar.writable ? "<d:privilege><d:bind/></d:privilege>" : "<d:privilege><d:write-properties/></d:privilege>"}</d:current-user-privilege-set>
+<cal:supported-calendar-component-set>${(calendar.components ?? ["VEVENT", "VTODO"]).map((entry) => `<cal:comp name="${entry}"/>`).join("")}</cal:supported-calendar-component-set>
+<oc:owner-principal>principals/users/${calendar.owner ?? NC_USER}</oc:owner-principal>${calendar.published ? "<cs:publish-url><d:href>https://x.test/p</d:href></cs:publish-url>" : ""}`,
+            );
+          });
+          return send(207, wrap([answer(calendarRoot, "<d:resourcetype><d:collection/></d:resourcetype>"), ...parts, answer(`${calendarRoot}inbox/`, "<d:resourcetype><d:collection/><cal:schedule-inbox/></d:resourcetype>")]), xml);
+        }
+        if (request.method === "PROPFIND" && uri === "trashbin") {
+          return send(207, wrap([answer(url.pathname, `<n:trash-bin-retention-duration xmlns:n="http://nextcloud.com/ns">${state.calendarTrash ? 2592000 : 0}</n:trash-bin-retention-duration>`)]), xml);
+        }
+        const calendar = state.calendars.get(uri ?? "");
+        const icsOf = (instances: FakeInstance[]) => ["BEGIN:VCALENDAR", "VERSION:2.0", ...instances.flatMap((hit) => ["BEGIN:VEVENT", ...hit.lines, "END:VEVENT"]), "END:VCALENDAR", ""].join("\r\n");
+        const eventEtag = (instances: FakeInstance[]) => createHash("md5").update(icsOf(instances)).digest("hex");
+        if (!calendar) return send(404);
+        if (request.method === "REPORT") {
+          const query = body.toString("utf8");
+          const range = /<c:expand start="([^"]+)" end="([^"]+)"/.exec(query);
+          if (!range) return send(400);
+          const only = /<d:href>([^<]+)<\/d:href>/.exec(query)?.[1];
+          const parts: string[] = [];
+          for (const [file, instances] of calendar.events) {
+            if (only && decodeURIComponent(only.split("/").pop()!) !== file) continue;
+            const hits = instances.filter((instance) => instance.start < range[2]! && instance.end > range[1]!);
+            if (!hits.length) continue;
+            parts.push(answer(`${calendarRoot}${encodeURIComponent(uri!)}/${encodeURIComponent(file)}`, `<d:getetag>&quot;${eventEtag(instances)}&quot;</d:getetag><cal:calendar-data>${escapeXml(icsOf(hits)).replace(/\r/g, "&#13;")}</cal:calendar-data>`));
+          }
+          return send(207, wrap(parts), xml);
+        }
+        const stored = event ? calendar.events.get(event) : undefined;
+        if (request.method === "GET" && event) {
+          return stored ? send(200, icsOf(stored), { "content-type": "text/calendar", etag: `"${eventEtag(stored)}"` }) : send(404);
+        }
+        const ifMatch = request.headers["if-match"];
+        if (ifMatch !== undefined && (!stored || ifMatch !== `"${eventEtag(stored)}"`)) return send(412);
+        if (request.method === "DELETE" && event && stored) {
+          calendar.events.delete(event);
+          if (state.calendarTrash) state.deletedEvents.push(event);
+          return send(204);
+        }
+        if (request.method === "PUT" && event) {
+          if (!calendar.writable) return send(404);
+          if (calendar.events.has(event) && request.headers["if-none-match"] === "*") return send(412);
+          const lines = body.toString("utf8").replace(/\r\n[ \t]/g, "").split("\r\n");
+          const inner = lines.slice(lines.indexOf("BEGIN:VEVENT") + 1, lines.lastIndexOf("END:VEVENT"));
+          const time = (name: string) => {
+            const value = inner.find((line) => line.startsWith(name))!.split(":").pop()!;
+            return value.length === 8 ? `${value}T000000Z` : value;
+          };
+          // Zeiten mit Zeitzone rechnet der Nachbau nicht um: Sie sind unverändert, also gilt die bisherige Zeit.
+          const at = (name: "DTSTART" | "DTEND", before?: string) => (before && inner.some((line) => line.startsWith(`${name};TZID=`)) ? before : time(name));
+          calendar.events.set(event, [{ start: at("DTSTART", stored?.[0]?.start), end: at("DTEND", stored?.[0]?.end), lines: inner }]);
+          return send(201);
+        }
+        return send(405);
       }
 
       if (!url.pathname.startsWith(root) && `${url.pathname}/` !== root) return send(404, "Not found");
