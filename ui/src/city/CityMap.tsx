@@ -44,7 +44,7 @@ export interface CityMapProps {
 export function CityMap(props: CityMapProps) {
   const { sources, residents, selectedSourceId, selectedPersonId, access } = props;
   const layout = useMemo(() => cityLayout(sources.length, residents.length), [sources.length, residents.length]);
-  const heights = useMemo(() => sources.map((source) => officeHeight(source.objectTotal ?? source.objects.length)), [sources]);
+  const heights = useMemo(() => sources.map((source) => officeHeight(source.objects.length)), [sources]);
   const frame = useMemo(() => frameOf(layout, heights), [layout, heights]);
   const { P, pts, bbox } = useMemo(() => projector(frame), [frame]);
 

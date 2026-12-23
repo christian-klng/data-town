@@ -26,7 +26,6 @@ import {
   getSource,
   listObjects,
   listSources,
-  personalObjectCount,
   renameObject,
   syncSource,
 } from "../../sources/sources.js";
@@ -104,12 +103,7 @@ export function registerSourceRoutes(app: FastifyInstance, deps: AppDeps): void 
     if (!z.uuid().safeParse(request.params.id).success) return reply.code(404).send({ error: "not_found" });
     const source = await getSource(deps.sql, request.params.id);
     if (!source) return reply.code(404).send({ error: "not_found", message: "Quelle nicht gefunden." });
-    // Persönliche Postfächer stehen hier nur als Anzahl (KONZEPT.md, Abschnitt 8).
-    return reply.send({
-      source,
-      objects: await listObjects(deps.sql, source.id, "shared"),
-      personalCount: await personalObjectCount(deps.sql, source.id),
-    });
+    return reply.send({ source, objects: await listObjects(deps.sql, source.id) });
   });
 
   app.patch<{ Params: { id: string }; Body: unknown }>("/api/admin/sources/:id", async (request, reply) => {

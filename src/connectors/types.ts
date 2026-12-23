@@ -91,7 +91,7 @@ export interface SourceObject {
   missingSince: string | null;
   /** Elternobjekt (Postfach → Ordner), null bei obersten Objekten. */
   parentId?: string | null;
-  /** Person, der das Objekt gehört (persönliches Postfach). Rechte darauf kann nur sie bekommen. */
+  /** Person, deren Postfach das ist (Kontozuordnung). Sagt nichts darüber, wer Rechte darauf hat. */
   ownerUserId?: string | null;
 }
 
@@ -108,10 +108,8 @@ export interface DiscoveredObject {
    * Bereich bekommen). Eine eigene Stufe bleibt.
    */
   inheritIfUnclassified?: boolean;
-  /** Person, der das Objekt gehört (persönliches Postfach und seine Ordner). */
+  /** Person, deren Postfach das ist, auch an seinen Ordnern (Kontozuordnung). */
   ownerUserId?: string | null;
-  /** Stufe für ein neues oberstes Objekt, z.B. 🟡 für ein persönliches Postfach. Sonst ⬜. */
-  initialClassification?: Classification;
 }
 
 /** Konto einer Person (oder gemeinsames Konto) in einer Quelle, aus der Kontozuordnung. */

@@ -2,6 +2,7 @@ import { Alert, Badge, Button, Card, Group, Loader, PasswordInput, Stack, Text, 
 import { notifications } from "@mantine/notifications";
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError, formatDateTime, type Me, type MyAccount } from "../api";
+import { InfoLabel } from "../city/parts";
 import { PasswordFields, passwordFieldsProblem } from "../components/PasswordFields";
 import { RecoveryCodes } from "../components/RecoveryCodes";
 import { TotpSetup } from "../components/TotpSetup";
@@ -224,6 +225,9 @@ const CHECK_TEXT: Record<MyAccount["checkStatus"], string> = {
   missing: "fehlt",
 };
 
+/** Bevor jemand sein Postfach anbindet, soll klar sein, wer darüber entscheidet. */
+const SHARING_HELP = "Ein Admin legt fest, welche Ordner eine KI nutzen darf. Er kann das Postfach auch für Kollegen freigeben.";
+
 /**
  * Eigenes Postfach in Mail-Quellen. Beim Master-User nur zur Ansicht; bei „App-Passwort pro Person“ hinterlegt
  * jede Person ihr App-Passwort hier selbst. Es liegt verschlüsselt im Tresor, ein Admin kann es widerrufen.
@@ -290,10 +294,12 @@ function MailboxCard() {
                 Ein Admin hat die Zuordnung Ihres Postfachs entfernt. Bei Fragen bitte an einen Admin wenden.
               </Text>
             ) : account.mode === "master" ? (
-              <Text size="sm" c="dimmed">
-                {account.login
-                  ? `Ihr Postfach ist zugeordnet (${account.origin === "manual" ? "von einem Admin" : "über Ihre E-Mail-Adresse"}). Welche Ordner eine KI nutzen darf, legt ein Admin fest.`
-                  : "Ihr Postfach ist noch nicht zugeordnet. Das geschieht über Ihre E-Mail-Adresse beim nächsten Abgleich oder durch einen Admin."}
+              <Text component="div" size="sm" c="dimmed">
+                {account.login ? (
+                  <InfoLabel info={SHARING_HELP}>Ihr Postfach ist zugeordnet ({account.origin === "manual" ? "von einem Admin" : "über Ihre E-Mail-Adresse"}).</InfoLabel>
+                ) : (
+                  "Ihr Postfach ist noch nicht zugeordnet. Das geschieht über Ihre E-Mail-Adresse beim nächsten Abgleich oder durch einen Admin."
+                )}
               </Text>
             ) : (
               <form
@@ -315,7 +321,7 @@ function MailboxCard() {
                   )}
                   <Group align="flex-end" gap="xs">
                     <PasswordInput
-                      label={account.hasSecret ? "Neues App-Passwort" : "App-Passwort"}
+                      label={<InfoLabel info={SHARING_HELP}>{account.hasSecret ? "Neues App-Passwort" : "App-Passwort"}</InfoLabel>}
                       value={passwords[account.sourceId] ?? ""}
                       onChange={(event) => {
                         const value = event.currentTarget.value;

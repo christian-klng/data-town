@@ -102,7 +102,7 @@ export function ReportPage() {
       <Group justify="space-between" align="flex-start">
         <Text size="sm" c="dimmed" maw={720}>
           Gesamtsicht für Betriebsrat und Datenschutz: Quellen, Einstufung, Rechte, MCPs, Regeln und besondere Vorgänge. Nur lesend. Zum Ablegen über
-          „Drucken“ als PDF speichern. Ordner in persönlichen Postfächern stehen hier nicht mit Namen.
+          „Drucken“ als PDF speichern. Ordner in Postfächern von Personen stehen hier nicht mit Namen.
         </Text>
         <Button className="dt-no-print" variant="default" leftSection={<IconPrinter size={15} />} onClick={() => window.print()}>
           Drucken
@@ -196,7 +196,7 @@ export function ReportPage() {
                 </Table.Th>
               ))}
               <Table.Th>verschwunden</Table.Th>
-              <Table.Th>persönliche Postfächer</Table.Th>
+              <Table.Th>Postfächer von Personen</Table.Th>
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
@@ -217,7 +217,7 @@ export function ReportPage() {
       <Section
         n={4}
         title="Rechte"
-        hint="Pro Person und Quelle: auf wie vielen vergebbaren Objekten die Person lesen (👁), schreiben (✏️) und ausführen (⚡) darf. Vergebbar sind eingestufte Objekte und nur das eigene persönliche Postfach."
+        hint="Pro Person und Quelle: auf wie vielen vergebbaren Objekten die Person lesen (👁), schreiben (✏️) und ausführen (⚡) darf. Vergebbar sind eingestufte Objekte."
       >
         <Table verticalSpacing={4} fz="sm">
           <Table.Thead>

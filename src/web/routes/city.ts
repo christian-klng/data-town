@@ -64,7 +64,7 @@ export function registerCityRoutes(app: FastifyInstance, deps: AppDeps): void {
     ]);
     // Objekte aller Quellen einmal laden; geerbte Rechte gelten wie eigene (Recht auf einen Ordner gilt darunter).
     const objectsBySource = new Map(
-      await Promise.all(sources.map(async (source) => [source.id, await listObjects(deps.sql, source.id, full ? "all" : { userId: viewer.id })] as const)),
+      await Promise.all(sources.map(async (source) => [source.id, await listObjects(deps.sql, source.id)] as const)),
     );
     const grants = expandGrants(ownGrants, [...objectsBySource.values()].flat());
     const stopView = (stop: (typeof stops)[number] | undefined) =>

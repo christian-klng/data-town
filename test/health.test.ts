@@ -26,7 +26,7 @@ describe("GET /health", () => {
     expect(response.json()).toMatchObject({
       status: "degraded",
       version: "1.2.3-test",
-      database: { ok: true, schemaVersion: 15 },
+      database: { ok: true, schemaVersion: 16 },
       worker: { ok: false, lastSeen: null },
     });
   });

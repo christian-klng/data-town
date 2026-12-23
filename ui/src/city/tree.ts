@@ -1,16 +1,6 @@
-import type { CityObject, CitySource } from "../api";
+import type { CityObject } from "../api";
 
-/**
- * Objekte als Baum (Postfach → Ordner, Nextcloud-Ordner → Unterordner) und die Sicht auf persönliche Postfächer:
- * Ohne gewählte Person stehen sie nur als Anzahl da, mit Person nur ihre eigenen (KONZEPT.md, Abschnitt 8).
- */
-
-export function viewSource(source: CitySource, personId: string | null): CitySource {
-  if (!source.objects.some((object) => object.ownerUserId)) return source;
-  const objects = source.objects.filter((object) => !object.ownerUserId || object.ownerUserId === personId);
-  const hiddenPersonal = source.objects.filter((object) => object.ownerUserId && object.ownerUserId !== personId && !object.parentId && !object.missing).length;
-  return { ...source, objects, hiddenPersonal, objectTotal: source.objects.length };
-}
+/** Objekte als Baum (Postfach → Ordner, Nextcloud-Ordner → Unterordner). */
 
 export interface TreeRow {
   object: CityObject;

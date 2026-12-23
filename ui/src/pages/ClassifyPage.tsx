@@ -45,11 +45,12 @@ export function ClassifyPage({ me }: { me: Me }) {
     if (loaded && linkedId) document.getElementById(`quelle-${linkedId}`)?.scrollIntoView({ block: "start" });
   }, [loaded, linkedId]);
 
-  // Persönliche Postfächer stehen hier nur als Anzahl (KONZEPT.md, Abschnitt 8).
   const sources = useMemo(
-    () => (city?.sources ?? []).map((source) => ({ ...source, objects: source.objects.filter((object) => !object.ownerUserId && !object.missing) })),
+    () => (city?.sources ?? []).map((source) => ({ ...source, objects: source.objects.filter((object) => !object.missing) })),
     [city],
   );
+  /** Namen der Personen, denen ein Postfach zugeordnet ist. */
+  const ownerNames = useMemo(() => new Map((city?.residents ?? []).map((resident) => [resident.id, resident.name])), [city]);
   const needle = query.trim().toLowerCase();
   const filtering = filter !== "all" || needle !== "";
 
@@ -87,11 +88,6 @@ export function ClassifyPage({ me }: { me: Me }) {
     return result;
   }, [sources]);
 
-  const personalCount = (city?.sources ?? []).reduce(
-    (sum, source) => sum + source.objects.filter((object) => object.ownerUserId && !object.parentId && !object.missing).length,
-    0,
-  );
-
   if (error && !city) return <Alert color="red">{error}</Alert>;
   if (!city) return <Loader />;
 
@@ -103,8 +99,8 @@ export function ClassifyPage({ me }: { me: Me }) {
   const sync = async (source: CitySource) => {
     setSyncing((current) => new Set(current).add(source.id));
     try {
-      const { result } = await api.post<{ result: { added?: string[]; error?: string | null } }>(`/api/admin/sources/${source.id}/sync`);
-      const added = result.added?.length ?? 0;
+      const { result } = await api.post<{ result: { addedCount?: number; error?: string | null } }>(`/api/admin/sources/${source.id}/sync`);
+      const added = result.addedCount ?? 0;
       if (result.error) notifications.show({ color: "red", message: `${source.name}: Synchronisierung fehlgeschlagen. ${result.error}` });
       else notifications.show({ color: "brand", message: `${source.name} synchronisiert${added > 0 ? `, ${count(added, "neues Objekt", "neue Objekte")}` : ""}.` });
     } catch (err) {
@@ -236,9 +232,11 @@ export function ClassifyPage({ me }: { me: Me }) {
             const expanded = isOpen(object.id, false);
             if (below.length > 0 && !expanded) hiddenBelow = depth;
             const suggestionsBelow = expanded ? 0 : below.filter((row) => row.object.suggestion).length;
+            const owner = depth === 0 ? ownerNames.get(object.ownerUserId ?? "") : undefined;
             const text = (
               <>
                 <span className="dt-class-name">{label}</span>
+                {owner && <span className="dt-tag">{owner}</span>}
                 {below.length > 0 && !expanded && (
                   <span className="dt-tag">
                     {below.length}{suggestionsBelow > 0 && ` · ${count(suggestionsBelow, "Vorschlag", "Vorschläge")}`}
@@ -294,13 +292,6 @@ export function ClassifyPage({ me }: { me: Me }) {
         }
       })}
       {groups.length === 0 && <Text c="dimmed">{counts.all ? "Nichts gefunden." : "Noch keine Objekte. Zuerst eine Quelle anbinden."}</Text>}
-
-      {personalCount > 0 && (
-        <Text size="sm" c="dimmed">
-          Dazu {personalCount} {personalCount === 1 ? "persönliches Postfach" : "persönliche Postfächer"}. Sie sind beim Anlegen 🟡; Ausnahmen für einzelne Ordner
-          setzen Sie im Stadtplan, wenn Sie die Person wählen, der das Postfach gehört.
-        </Text>
-      )}
 
       <Modal opened={confirm !== null} onClose={() => setConfirm(null)} title="Vorhandene Einstufung ändern?">
         {confirm && (

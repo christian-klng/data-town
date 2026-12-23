@@ -439,10 +439,10 @@ describe("M6: Mein Protokoll, Export, Prüfbericht", () => {
     expect(report.retention.days).toBe(90);
     expect(report.sources).toEqual([expect.objectContaining({ name: "Mail", personalMailboxes: 1 })]);
     const ben = report.rights.find((row) => row.name === "Ben Mitarbeiter")!;
-    // Ben darf lesen: Postfach mit INBOX (geerbt); vergebbar sind sein Postfach, INBOX und info@ (nicht Privat 🔴).
+    // Ben darf lesen: Postfach mit INBOX (geerbt); vergebbar sind Bens Postfach, INBOX und info@ (nicht Privat 🔴).
     expect(ben.sources[0]).toMatchObject({ total: 3, read: 2 });
     const mia = report.rights.find((row) => row.name === "Mia Mitarbeiterin")!;
-    expect(mia.sources[0]).toMatchObject({ total: 1, read: 0 });
+    expect(mia.sources[0]).toMatchObject({ total: 3, read: 0 });
     expect(report.mcps.map((mcp) => mcp.name)).toEqual(expect.arrayContaining(["Claude von Ben", "Claude von Mia"]));
     expect(report.rules.alarms).toHaveLength(4);
     expect(report.rules.blocking.map((rule) => rule.label)).toContain("Löschfrist des Protokolls");

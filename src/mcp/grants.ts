@@ -136,20 +136,17 @@ export async function inheritedLevel(sql: AnySql, userId: string, objectId: stri
  * Ergänzt die vergebenen Rechte um die geerbten: Jedes Unterobjekt ohne eigene Zeile bekommt die Stufe des nächsten
  * Elternobjekts mit Zeile, markiert als inherited. Zeilen ohne jedes Recht (Ausnahme „kein Recht“) bleiben stehen.
  */
-export function expandGrants(grants: Grant[], objects: { id: string; parentId: string | null; ownerUserId: string | null }[]): Grant[] {
+export function expandGrants(grants: Grant[], objects: { id: string; parentId: string | null }[]): Grant[] {
   const children = new Map<string, string[]>();
   for (const object of objects) {
     if (object.parentId) children.set(object.parentId, [...(children.get(object.parentId) ?? []), object.id]);
   }
-  const owners = new Map(objects.map((object) => [object.id, object.ownerUserId]));
   const own = new Map(grants.map((grant) => [`${grant.userId}:${grant.objectId}`, grant]));
   const result = [...grants];
   const visit = (grant: Grant, objectId: string, depth: number) => {
     if (depth > 50) return;
     for (const childId of children.get(objectId) ?? []) {
       if (own.has(`${grant.userId}:${childId}`)) continue;
-      const owner = owners.get(childId);
-      if (owner && owner !== grant.userId) continue;
       const inherited: Grant = { ...grant, objectId: childId, inherited: true };
       result.push(inherited);
       visit(grant, childId, depth + 1);

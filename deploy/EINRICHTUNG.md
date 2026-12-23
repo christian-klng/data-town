@@ -133,6 +133,7 @@ Danach bekommt jede Person im Personen-Popup Rechte pro Objekt: 👁 lesen, ✏�
 - **Mit Master-User:** Master-User, sein Passwort und ein vorhandenes Postfach zum Prüfen eintragen. Bei Dovecot je nach Konfiguration das Häkchen „postfach*master“ setzen.
 - **Ohne Master-User:** Jeder Mitarbeiter hinterlegt unter **Mein Konto** ein App-Passwort für sein Postfach.
 - Jede Person bekommt automatisch das Postfach mit ihrer E-Mail-Adresse. Gemeinsame Postfächer legt der Admin im Quellen-Popup an.
+- Alle Postfächer erscheinen als ⬜ nicht eingestuft. Nach dem Einstufen kann ein Admin sie freigeben, auch das Postfach einer Person für Kollegen. Klären Sie vorher, was bei Ihnen zulässig ist (Datenschutz, Betriebsrat), vor allem mit Master-User: Dort hinterlegt niemand selbst ein Passwort.
 
 **Nextcloud**
 - Typ „Nextcloud“, Name, Adresse der Nextcloud, Nextcloud-Konto (Nutzer-ID oder E-Mail) und dessen App-Passwort.

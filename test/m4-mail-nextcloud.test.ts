@@ -208,19 +208,27 @@ describe("M4: Mail mit Master-User", () => {
 
     objects = await objectsOf(sourceId);
     const ben = objects["ben@firma.test"]!;
-    expect(ben).toMatchObject({ kind: "mailbox", classification: "personal", owner_user_id: people.ben!.id, parent_id: null });
-    expect(objects["ben@firma.test/INBOX"]).toMatchObject({ kind: "folder", classification: "personal", classification_inherited: true, parent_id: ben.id });
+    expect(ben).toMatchObject({ kind: "mailbox", classification: "unclassified", owner_user_id: people.ben!.id, parent_id: null });
+    expect(objects["ben@firma.test/INBOX"]).toMatchObject({ kind: "folder", classification: "unclassified", classification_inherited: true, parent_id: ben.id });
     expect(objects["mia@firma.test"]).toMatchObject({ owner_user_id: people.mia!.id });
 
-    // Das Quellen-Popup zeigt persönliche Postfächer nur als Anzahl.
+    // Postfächer von Personen stehen dort wie alle anderen Objekte.
     const detail = await api("anna", "GET", `/api/admin/sources/${sourceId}`);
-    expect(detail.json.objects).toEqual([]);
-    expect(detail.json.personalCount).toBe(2);
+    expect((detail.json.objects as { name: string }[]).map((object) => object.name)).toEqual(expect.arrayContaining(["ben@firma.test", "mia@firma.test"]));
 
     // Im Log stehen persönliche Ordner nur als Anzahl, nie mit Namen.
     const log = JSON.stringify(await listAudit(sql, {}));
     expect(log).toContain("account.linked");
     expect(log).not.toContain("Privat");
+  });
+
+  it("vergibt Rechte auf ein Postfach erst nach der Einstufung", async () => {
+    const early = await grant(people.ben!.id, objects["ben@firma.test"]!.id, "read");
+    expect(early.status).toBe(400);
+    expect(early.json.message).toContain("nicht eingestuft");
+    const ids = [objects["ben@firma.test"]!.id, objects["mia@firma.test"]!.id];
+    expect((await api("anna", "POST", "/api/admin/objects/classify", { ids, classification: "personal" })).status).toBe(200);
+    expect((await objectsOf(sourceId))["ben@firma.test/INBOX"]).toMatchObject({ classification: "personal", classification_inherited: true });
   });
 
   it("schlägt für einen Ordner „Privat“ 🔴 vor, lässt ihn aber erben", async () => {
@@ -234,10 +242,7 @@ describe("M4: Mail mit Master-User", () => {
     expect((await objectsOf(sourceId))["ben@firma.test/Privat"]).toMatchObject({ classification: "blocked", classification_inherited: false });
   });
 
-  it("gibt Rechte auf ein persönliches Postfach nur der Inhaberin", async () => {
-    const foreign = await grant(people.ben!.id, objects["mia@firma.test"]!.id, "read");
-    expect(foreign.status).toBe(400);
-    expect(foreign.json.message).toContain("Persönliches Postfach");
+  it("gibt Rechte auf ein Postfach der Person, der es zugeordnet ist", async () => {
     const own = await grant(people.ben!.id, objects["ben@firma.test"]!.id, "draft");
     expect(own.status).toBe(200);
     // Mia bekommt ihr eigenes Postfach nur lesend.
@@ -393,6 +398,23 @@ describe("M4: Mail mit Master-User", () => {
     expect(imap.commands.map((command) => command.command)).not.toContain("EXPUNGE");
   });
 
+  it("gibt das Postfach einer Person für Kollegen frei; das Recht übersteht die Synchronisierung", async () => {
+    const mailbox = objects["mia@firma.test"]!.id;
+    expect((await grant(people.ben!.id, mailbox, "read")).status).toBe(200);
+    expect((await api("anna", "POST", `/api/admin/sources/${sourceId}/sync`)).status).toBe(200);
+    const allowed = await client.callTool({ name: "mail_search", arguments: { folder: "mia@firma.test/INBOX" } });
+    expect(allowed.isError).toBeFalsy();
+    // Nur lesen: Entwürfe im Postfach der Kollegin gehen nicht.
+    const draft = await client.callTool({ name: "mail_save_draft", arguments: { mailbox: "mia@firma.test", to: ["max@kunde.test"], subject: "x", body: "x" } });
+    expect(draft.isError).toBe(true);
+    // Ben sieht es in seiner Stadt, nach dem Entzug nicht mehr.
+    const seen = async () => JSON.stringify((await api("ben", "GET", "/api/city")).json.sources);
+    expect(await seen()).toContain("mia@firma.test");
+    expect((await grant(people.ben!.id, mailbox, "none")).status).toBe(200);
+    expect(await seen()).not.toContain("mia@firma.test");
+    expect((await client.callTool({ name: "mail_search", arguments: { folder: "mia@firma.test/INBOX" } })).isError).toBe(true);
+  });
+
   it("legt ein gemeinsames Postfach an, das wie jedes Objekt vergeben wird", async () => {
     const added = await api("anna", "POST", `/api/admin/sources/${sourceId}/accounts/shared`, { login: "info@firma.test" });
     expect(added.status).toBe(200);
@@ -453,7 +475,7 @@ describe("M4: Mail mit App-Passwort pro Person", () => {
     expect(right.json).toMatchObject({ ok: true, login: "ben@firma.test" });
 
     const objects = await objectsOf(sourceId);
-    expect(objects["ben@firma.test"]).toMatchObject({ owner_user_id: people.ben!.id, classification: "personal" });
+    expect(objects["ben@firma.test"]).toMatchObject({ owner_user_id: people.ben!.id, classification: "unclassified" });
     expect(objects["mia@firma.test"]).toBeUndefined();
     expect(imap.logins.filter((login) => login.via === "password").map((login) => login.mailbox)).toContain("ben@firma.test");
 

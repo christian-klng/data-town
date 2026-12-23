@@ -59,7 +59,6 @@ interface ObjectInfo {
   kind: SourceKind;
   object_kind: string;
   access_level: ActionLevel;
-  owner_user_id: string | null;
   parent_id: string | null;
   source_id: string;
 }
@@ -82,14 +81,10 @@ export function registerGrantRoutes(app: FastifyInstance, deps: AppDeps): void {
     const target = await getUser(deps.sql, input.userId);
     if (!target) return reply.code(404).send({ error: "not_found", message: "Person nicht gefunden." });
     const [object] = await deps.sql<ObjectInfo[]>`
-      select o.id, o.name, o.classification, o.missing_since, o.metadata, o.kind as object_kind, o.owner_user_id, o.parent_id,
+      select o.id, o.name, o.classification, o.missing_since, o.metadata, o.kind as object_kind, o.parent_id,
         o.source_id, s.name as source_name, s.kind, s.access_level
       from source_objects o join sources s on s.id = o.source_id where o.id = ${input.objectId}`;
     if (!object) return reply.code(404).send({ error: "not_found", message: "Objekt nicht gefunden." });
-    // Grundregel Postfächer: Ein persönliches Postfach ist nie für jemand anderen freigebbar.
-    if (object.owner_user_id && object.owner_user_id !== target.id) {
-      return reply.code(400).send({ error: "not_available", message: "Persönliches Postfach: Rechte darauf kann nur die Person bekommen, der es gehört." });
-    }
     if (input.level === "inherit" && !object.parent_id) {
       return reply.code(400).send({ error: "invalid", message: "Nur Unterobjekte können ein Recht erben." });
     }

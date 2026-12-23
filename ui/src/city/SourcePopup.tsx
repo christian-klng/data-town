@@ -102,10 +102,9 @@ export function SourcePopup(props: SourcePopupProps) {
   const areaHelp =
     "Die Schalter zeigen, was in jedem Bereich höchstens möglich ist; Unterordner übernehmen es vom Ordner darüber. Aufklappen zeigt die einzelnen Aktionen. " +
     (canEdit ? "Bewohner wählen, um Rechte einer Person zu setzen." : "Bewohner wählen, um Rechte einer Person zu sehen.");
-  /** Persönliche Postfächer, die in dieser Ansicht ausgeblendet sind. */
-  const hiddenPersonal = source.hiddenPersonal ?? 0;
-  const personalText = `${hiddenPersonal} ${hiddenPersonal === 1 ? "persönliches Postfach" : "persönliche Postfächer"}${person ? " anderer Personen" : ""}`;
-  const personalHelp = `Ordner und Rechte sehen Sie, wenn Sie im Stadtplan die Person wählen, der ${hiddenPersonal === 1 ? "das Postfach" : "ein Postfach"} gehört.`;
+
+  /** Wessen Postfach das ist, wenn es einer Person zugeordnet ist. */
+  const ownerName = (object: CityObject) => props.residents.find((resident) => resident.id === object.ownerUserId)?.name;
 
   const rows = useMemo((): TreeRow[] => {
     const needle = query.trim().toLowerCase();
@@ -324,7 +323,7 @@ export function SourcePopup(props: SourcePopupProps) {
             {(person || areaMode) && <ToggleHeads trailing={!person && areaMode} />}
           </div>
         )}
-        {rows.length === 0 && (query || hiddenPersonal === 0) && (
+        {rows.length === 0 && (
           <Text size="sm" c="dimmed" py="sm">
             {query ? "Nichts gefunden." : source.kind === "github" ? "Noch keine Objekte. Nach der Installation der App synchronisieren." : "Noch keine Objekte."}
           </Text>
@@ -346,7 +345,7 @@ export function SourcePopup(props: SourcePopupProps) {
                     {label}
                   </span>
                   {canEdit && canRename(object) && <RenameFolder object={object} />}
-                  {object.ownerUserId && depth === 0 && <span className="dt-tag">persönlich</span>}
+                  {depth === 0 && ownerName(object) && <span className="dt-tag">{ownerName(object)}</span>}
                   {object.missing && <span className="dt-tag">verschwunden</span>}
                 </span>
                 {areaMode && object.area && (
@@ -398,11 +397,6 @@ export function SourcePopup(props: SourcePopupProps) {
             </Fragment>
           );
         })}
-        {hiddenPersonal > 0 && (
-          <Text component="div" size="xs" c="dimmed" py="sm">
-            {full ? <InfoLabel info={personalHelp}>{personalText}</InfoLabel> : personalText}
-          </Text>
-        )}
       </div>
 
       {full && source.accounts && (

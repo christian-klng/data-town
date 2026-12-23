@@ -205,8 +205,7 @@ interface ObjectGrantRow {
 
 /**
  * Rechte einer Person auf Objekte, mit Vererbung (KONZEPT.md, Abschnitt 8, „Verschachtelt“): Ein Recht auf einen
- * Ordner gilt für alles darunter, bis ein Unterobjekt eine eigene Zeile hat (auch „kein Recht“). Objekte, die einer
- * anderen Person gehören (persönliche Postfächer), zählen nie.
+ * Ordner gilt für alles darunter, bis ein Unterobjekt eine eigene Zeile hat (auch „kein Recht“).
  */
 export async function grantedObjects(sql: AnySql, userId: string): Promise<ObjectGrantRow[]> {
   return sql<ObjectGrantRow[]>`
@@ -223,7 +222,7 @@ export async function grantedObjects(sql: AnySql, userId: string): Promise<Objec
     select o.id, o.source_id, o.external_id, o.kind, o.name, o.metadata, o.classification, o.missing_since,
       o.parent_id, o.owner_user_id, g.can_read, g.can_write, g.can_execute, g.inherited
     from granted g join source_objects o on o.id = g.id
-    where g.can_read and (o.owner_user_id is null or o.owner_user_id = ${userId})
+    where g.can_read
     order by lower(o.name)`;
 }
 

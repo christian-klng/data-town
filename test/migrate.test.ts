@@ -46,6 +46,40 @@ describe("migrate", () => {
     expect(ablage!.metadata.writeTarget).toBeUndefined();
   });
 
+  it("0016 setzt nur automatisch eingestufte Postfächer auf ⬜ zurück und lässt Rechte stehen", async () => {
+    await migrate(sql, { dir: await realMigrationsUpTo(15) });
+    const [user] = await sql<{ id: string }[]>`insert into users (email, display_name, role) values ('a@firma.test', 'A', 'admin') returning id`;
+    const [mail] = await sql<{ id: string }[]>`insert into sources (kind, name) values ('imap', 'Mail') returning id`;
+    const add = async (name: string, fields: { classification: string; parent?: string; inherited?: boolean; owner?: boolean; classified?: boolean }) => {
+      const [row] = await sql<{ id: string }[]>`
+        insert into source_objects (source_id, external_id, kind, name, classification, classification_inherited, parent_id, owner_user_id, classified_at)
+        values (${mail!.id}, ${name}, 'folder', ${name}, ${fields.classification}, ${fields.inherited ?? false}, ${fields.parent ?? null},
+          ${fields.owner === false ? null : user!.id}, ${fields.classified ? new Date() : null}) returning id`;
+      return row!.id;
+    };
+    const auto = await add("auto", { classification: "personal" });
+    const inbox = await add("auto/INBOX", { classification: "personal", parent: auto, inherited: true });
+    await add("auto/INBOX/Kunden", { classification: "personal", parent: inbox, inherited: true });
+    await add("auto/Privat", { classification: "blocked", parent: auto, classified: true });
+    const chosen = await add("bewusst", { classification: "personal", classified: true });
+    await add("bewusst/INBOX", { classification: "personal", parent: chosen, inherited: true });
+    await add("info", { classification: "personal", owner: false });
+    await sql`insert into user_object_grants (user_id, object_id, can_read) values (${user!.id}, ${auto}, true)`;
+
+    await migrate(sql);
+    const rows = await sql<{ name: string; classification: string }[]>`select name, classification from source_objects`;
+    expect(Object.fromEntries(rows.map((row) => [row.name, row.classification]))).toEqual({
+      auto: "unclassified",
+      "auto/INBOX": "unclassified",
+      "auto/INBOX/Kunden": "unclassified",
+      "auto/Privat": "blocked",
+      bewusst: "personal",
+      "bewusst/INBOX": "personal",
+      info: "personal",
+    });
+    expect(await sql`select 1 from user_object_grants where object_id = ${auto} and can_read`).toHaveLength(1);
+  });
+
   it("spielt die echten Migrationen ein und ist beim zweiten Lauf idempotent", async () => {
     const first = await migrate(sql);
     expect(first.applied.length).toBeGreaterThan(0);

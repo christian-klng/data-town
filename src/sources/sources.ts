@@ -214,25 +214,12 @@ function withWarnings(objects: SourceObjectDetails[]): SourceObjectDetails[] {
   return objects;
 }
 
-/**
- * Objekte einer Quelle. `owner`: "all" (Standard), "shared" = ohne persönliche Postfächer, oder die Kennung
- * einer Person = gemeinsame Objekte und ihre eigenen.
- */
-export async function listObjects(sql: AnySql, sourceId: string, owner: "all" | "shared" | { userId: string } = "all"): Promise<SourceObjectDetails[]> {
-  const userId = typeof owner === "object" ? owner.userId : null;
+/** Alle Objekte einer Quelle. */
+export async function listObjects(sql: AnySql, sourceId: string): Promise<SourceObjectDetails[]> {
   const rows = await sql<ObjectRow[]>`
     select * from source_objects where source_id = ${sourceId}
-      and (${owner === "all"} or owner_user_id is null or owner_user_id = ${userId}::uuid)
     order by missing_since is not null, classification <> 'unclassified', lower(name)`;
   return withWarnings(rows.map(toObject));
-}
-
-/** Anzahl der persönlichen Postfächer einer Quelle (oberste Objekte, die einer Person gehören). */
-export async function personalObjectCount(sql: AnySql, sourceId: string): Promise<number> {
-  const [row] = await sql<{ count: number }[]>`
-    select count(*)::int as count from source_objects
-    where source_id = ${sourceId} and owner_user_id is not null and parent_id is null and missing_since is null`;
-  return row?.count ?? 0;
 }
 
 /** Objekte, die MCPs sehen dürfen: eingestuft als 🟢 ⚪ 🟡, in der Quelle noch vorhanden. */
@@ -442,6 +429,8 @@ export interface SyncResult {
   health?: HealthStatus;
   total?: number;
   added?: string[];
+  /** Anzahl neuer Objekte, auch der Ordner aus Postfächern von Personen (deren Namen in `added` fehlen). */
+  addedCount?: number;
   missing?: string[];
   reappeared?: string[];
   /** Automatisch zugeordnete Konten (Kontozuordnung über die E-Mail-Adresse). */
@@ -550,7 +539,7 @@ export async function syncSource(
             personal: { added: 0, missing: 0, reappeared: 0 },
             suggestions: [] as { name: string; suggestion: Classification }[],
           };
-          // Namen persönlicher Postfächer und Ordner kommen nicht ins Log, nur ihre Anzahl.
+          // Ordnernamen aus dem Postfach einer Person kommen nicht ins Log, nur ihre Anzahl.
           const note = (list: "added" | "missing" | "reappeared", name: string, owned: boolean) => {
             if (owned) result.personal[list] += 1;
             else result[list].push(name);
@@ -567,12 +556,11 @@ export async function syncSource(
               const suggestion = suggestClassification(object.name);
               if (suggestion && owner === null) result.suggestions.push({ name: object.name, suggestion });
             } else if (previous.missing_since) note("reappeared", object.name, owner !== null);
-            const isChild = Boolean(object.parentExternalId);
             const [row] = await tx<{ id: string }[]>`
               insert into source_objects (source_id, external_id, kind, name, metadata, owner_user_id, classification)
               values (${sourceId}, ${object.externalId}, ${object.kind}, ${object.name},
                 ${tx.json(object.metadata as postgres.JSONValue)}, ${owner},
-                ${isChild ? "unclassified" : (object.initialClassification ?? "unclassified")})
+                'unclassified')
               on conflict (source_id, external_id) do update set
                 kind = excluded.kind, name = excluded.name, metadata = excluded.metadata, owner_user_id = excluded.owner_user_id,
                 last_seen_at = now(), missing_since = null
@@ -601,11 +589,6 @@ export async function syncSource(
           }
           if (gone.length) await tx`update source_objects set missing_since = now() where id in ${tx(gone)}`;
           await propagateClassification(tx, sourceId);
-          // Grundregel Postfächer: Rechte auf ein persönliches Postfach hat nur die Person, der es gehört.
-          await tx`
-            delete from user_object_grants g using source_objects o
-            where o.id = g.object_id and o.source_id = ${sourceId} and o.owner_user_id is not null
-              and g.user_id <> o.owner_user_id`;
           return result;
         }));
       } catch (error) {
@@ -642,8 +625,9 @@ export async function syncSource(
         },
       });
     }
-    if (added.length) deps.logger.info({ source: source.name, added: added.length }, "Neue Objekte, bitte einstufen");
-    return { status: "done", health, total, added, missing, reappeared, linked: linked.length, suggestions, error: syncError };
+    const addedCount = added.length + personal.added;
+    if (addedCount) deps.logger.info({ source: source.name, added: addedCount }, "Neue Objekte, bitte einstufen");
+    return { status: "done", health, total, added, addedCount, missing, reappeared, linked: linked.length, suggestions, error: syncError };
   } finally {
     await sql`update sources set sync_started_at = null where id = ${sourceId}`;
   }

@@ -37,7 +37,6 @@ const CERT_WARN_DAYS = 14;
 
 interface MailboxMeta {
   login: string;
-  shared: boolean;
   delimiter: string;
   drafts: string | null;
   trash: string | null;
@@ -179,8 +178,6 @@ async function healthCheck(ctx: ConnectorContext): Promise<HealthCheck[]> {
   }
 
   const results = await scan(ctx);
-  const personal = results.filter((result) => result.account.userId).length;
-  const shared = results.length - personal;
   const ok = results.filter((result) => result.folders);
 
   // Zugang: bei A der Master-User (lehnt der Server jedes Postfach ab, ist der Zugang ungültig).
@@ -203,9 +200,9 @@ async function healthCheck(ctx: ConnectorContext): Promise<HealthCheck[]> {
   const missing = failed.filter((result) => result.error === "missing").length;
   const invalid = failed.filter((result) => result.error === "auth").length;
   const other = failed.filter((result) => result.error === "other").length;
-  const accountText = `${personal} persönliche${shared ? `, ${shared} gemeinsame` : ""} Postfächer`;
+  const accountText = results.length === 1 ? "1 Postfach" : `${results.length} Postfächer`;
   if (results.length === 0) {
-    checks.push({ id: "accounts", label: "Konten", status: "yellow", message: "Noch kein Postfach. Persönliche Postfächer entstehen über die Kontozuordnung." });
+    checks.push({ id: "accounts", label: "Konten", status: "yellow", message: "Noch kein Postfach zugeordnet." });
   } else if (failed.length) {
     const parts = [
       missing ? `${missing} ohne App-Passwort` : null,
@@ -214,7 +211,7 @@ async function healthCheck(ctx: ConnectorContext): Promise<HealthCheck[]> {
     ].filter(Boolean);
     checks.push({ id: "accounts", label: "Konten", status: "yellow", message: `${accountText}, davon ${parts.join(", ")}.` });
   } else {
-    checks.push({ id: "accounts", label: "Konten", status: "green", message: `${accountText}, alle erreichbar.` });
+    checks.push({ id: "accounts", label: "Konten", status: "green", message: `${accountText}, ${results.length === 1 ? "erreichbar" : "alle erreichbar"}.` });
   }
 
   // Schreibziele nur, wenn die Einstellung sie braucht.
@@ -264,7 +261,6 @@ async function listObjects(ctx: ConnectorContext): Promise<{ objects: Discovered
     const delimiter = folders.find((folder) => folder.delimiter)?.delimiter ?? "/";
     const meta: MailboxMeta = {
       login: account.login,
-      shared: account.userId === null,
       delimiter,
       drafts: specialFolder(folders, "\\Drafts")?.path ?? null,
       trash: specialFolder(folders, "\\Trash")?.path ?? null,
@@ -275,8 +271,6 @@ async function listObjects(ctx: ConnectorContext): Promise<{ objects: Discovered
       name: account.login,
       metadata: meta,
       ownerUserId: account.userId,
-      // Persönliche Postfächer sind personenbezogen (KONZEPT.md, Abschnitt 8).
-      initialClassification: account.userId ? "personal" : "unclassified",
     });
     const known = new Set(folders.map((folder) => folder.path));
     for (const folder of folders) {
@@ -356,7 +350,7 @@ const readTools: ToolDefinition[] = [
             title: object.name,
             objectExternalId: object.externalId,
             text: [
-              `Postfach ${object.name} (${meta.shared ? "gemeinsam" : "persönlich"})`,
+              `Postfach ${object.name}`,
               `Posteingang: ${object.name}/INBOX`,
               meta.drafts ? `Entwürfe: ${object.name}/${meta.drafts.split(meta.delimiter).join("/")}` : "Entwürfe: kein Entwürfe-Ordner",
             ].join("\n"),

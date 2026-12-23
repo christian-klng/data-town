@@ -9,7 +9,6 @@ import type { McpEditorValue } from "../city/McpEditor";
 import { AccessBar, effectiveState, type ToggleState } from "../city/parts";
 import { PersonPopup } from "../city/PersonPopup";
 import { SourcePopup } from "../city/SourcePopup";
-import { viewSource } from "../city/tree";
 import { navigate, useLocation } from "../router";
 import { PageHeader, useCity } from "../shell";
 
@@ -51,8 +50,7 @@ export function CityPage({ me }: { me: Me }) {
     navigate(query ? `/?${query}` : "/");
   };
 
-  // Persönliche Postfächer: ohne gewählte Person nur als Anzahl, mit Person nur ihre eigenen.
-  const sources = useMemo(() => (city?.sources ?? []).map((s) => viewSource(s, personId)), [city, personId]);
+  const sources = useMemo(() => city?.sources ?? [], [city]);
   const source = sources.find((s) => s.id === sourceId) ?? null;
   const person = city?.residents.find((r) => r.id === personId) ?? null;
 

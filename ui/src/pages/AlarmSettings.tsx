@@ -22,7 +22,7 @@ interface McpOverrideRow {
 
 const RULE_HELP: Record<AlarmRule["rule"], string> = {
   unusual_queries: "Pro MCP und Stunde, verglichen mit dem Durchschnitt der Stunden mit Aktivität in den letzten 14 Tagen.",
-  personal_queries: "Aufrufe auf 🟡 Daten pro MCP und Stunde. Das eigene persönliche Postfach zählt nicht mit.",
+  personal_queries: "Aufrufe auf 🟡 Daten pro MCP und Stunde. Das eigene Postfach zählt nicht mit.",
   failed_logins: "Pro Konto. „MCPs sperren“ sperrt alle aktiven MCPs der Person; das Konto bleibt aktiv.",
   source_red: "Beim Wechsel auf 🔴. Ist die Quelle wieder 🟢 oder 🟡, kommt eine Entwarnung per E-Mail.",
 };

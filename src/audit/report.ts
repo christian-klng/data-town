@@ -95,11 +95,8 @@ export async function buildReport(sql: AnySql, version: string): Promise<Report>
       role: user.role,
       active: user.active,
       sources: sources.map((source) => {
-        // Vergebbar: freigegeben, nicht verschwunden, gemeinsam oder das eigene Postfach.
-        const objects = (objectsBySource.get(source.id) ?? []).filter(
-          (object) =>
-            RELEASABLE.includes(object.classification) && !object.missingSince && (object.ownerUserId === null || object.ownerUserId === user.id),
-        );
+        // Vergebbar: freigegeben und nicht verschwunden.
+        const objects = (objectsBySource.get(source.id) ?? []).filter((object) => RELEASABLE.includes(object.classification) && !object.missingSince);
         let read = 0;
         let write = 0;
         let execute = 0;
