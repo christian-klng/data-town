@@ -44,6 +44,8 @@ interface FolderMeta {
   path: string;
   fileId: string | null;
   permissions: string;
+  /** Es gibt einen öffentlichen Link auf den Ordner, soweit das angebundene Konto ihn sehen darf. */
+  publicLink: boolean;
   [key: string]: unknown;
 }
 
@@ -197,7 +199,7 @@ async function capabilityChecks(ctx: ConnectorContext, dav: NextcloudDav): Promi
 async function listObjects(ctx: ConnectorContext): Promise<DiscoveredObject[]> {
   const dav = new NextcloudDav(ctx);
   const objects: DiscoveredObject[] = [];
-  const root = await dav.list("");
+  const root = await dav.list("", { shareTypes: true });
   const queue: { entry: DavEntry; parent: string | null; depth: number }[] = root.children
     .filter((entry) => entry.isDir)
     .map((entry) => ({ entry, parent: null, depth: 1 }));
@@ -208,11 +210,11 @@ async function listObjects(ctx: ConnectorContext): Promise<DiscoveredObject[]> {
       externalId,
       kind: "folder",
       name: entry.path,
-      metadata: { path: entry.path, fileId: entry.fileId, permissions: entry.permissions } satisfies FolderMeta,
+      metadata: { path: entry.path, fileId: entry.fileId, permissions: entry.permissions, publicLink: entry.publicLink } satisfies FolderMeta,
       ...(parent ? { parentExternalId: parent } : {}),
     });
     if (depth >= MAX_DEPTH) continue;
-    const { children } = await dav.list(entry.path);
+    const { children } = await dav.list(entry.path, { shareTypes: true });
     for (const next of children) if (next.isDir) queue.push({ entry: next, parent: externalId, depth: depth + 1 });
   }
   return objects;
@@ -855,5 +857,8 @@ export const nextcloudConnector: Connector = {
     // Schreibziel ist jeder Ordner, in dem das Konto Dateien anlegen darf (KONZEPT.md, Abschnitt 8, „Überarbeitung“).
     const permissions = (object.metadata as Partial<FolderMeta>).permissions ?? "";
     return permissions !== "" && !canCreate(permissions) ? "in der Nextcloud nur lesbar" : null;
+  },
+  publicNote(object) {
+    return (object.metadata as Partial<FolderMeta>).publicLink ? "Öffentlicher Link in der Nextcloud" : null;
   },
 };

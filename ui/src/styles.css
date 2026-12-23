@@ -839,6 +839,11 @@ button {
   overflow-wrap: anywhere;
 }
 
+.dt-class-public {
+  display: inline-flex;
+  color: var(--dt-muted);
+}
+
 .dt-class-badges {
   display: inline-flex;
   flex-wrap: wrap;

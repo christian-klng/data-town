@@ -103,6 +103,8 @@ export interface DavEntry {
   fileId: string | null;
   /** Versionskennung (ETag) ohne Anführungszeichen. Ändert sich mit jedem Schreiben. */
   etag: string | null;
+  /** Öffentlicher Link vorhanden. Nur gefragt mit `shareTypes`, sonst false. */
+  publicLink: boolean;
 }
 
 /** Was die Nextcloud kann (Capabilities): Versionen, Papierkorb, Labels für Versionen. */
@@ -117,6 +119,9 @@ export function cleanEtag(value: string | null | undefined): string | null {
   const clean = (value ?? "").trim().replace(/^W\//, "").replace(/^"|"$/g, "");
   return clean || null;
 }
+
+/** Art einer Freigabe in der Nextcloud: öffentlicher Link. */
+const SHARE_TYPE_LINK = "3";
 
 const PROPS = `<d:prop><d:resourcetype/><d:getcontentlength/><d:getlastmodified/><d:getcontenttype/><oc:permissions/><oc:fileid/><oc:size/><d:getetag/></d:prop>`;
 const NS = `xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns"`;
@@ -213,22 +218,27 @@ export class NextcloudDav {
         permissions: child(prop, "permissions")?.text.trim() ?? "",
         fileId: child(prop, "fileid")?.text.trim() || null,
         etag: cleanEtag(child(prop, "getetag")?.text),
+        publicLink: (child(prop, "share-types")?.children ?? []).some((type) => type.text.trim() === SHARE_TYPE_LINK),
       };
     });
   }
 
-  /** Inhalt eines Ordners (ohne den Ordner selbst) bzw. die Angaben einer Datei. */
-  async list(path: string): Promise<{ self: DavEntry; children: DavEntry[] }> {
+  /**
+   * Inhalt eines Ordners (ohne den Ordner selbst) bzw. die Angaben einer Datei. `shareTypes` fragt auch nach
+   * Freigaben; das kostet die Nextcloud mehr, deshalb nur bei der Synchronisierung.
+   */
+  async list(path: string, options: { shareTypes?: boolean } = {}): Promise<{ self: DavEntry; children: DavEntry[] }> {
     const clean = cleanPath(path);
     const root = await this.filesRoot();
+    const props = options.shareTypes ? PROPS.replace("</d:prop>", "<oc:share-types/></d:prop>") : PROPS;
     const response = await this.request("PROPFIND", `${root}${encodePath(clean)}${clean ? "/" : ""}`, {
-      body: `<?xml version="1.0"?><d:propfind ${NS}>${PROPS}</d:propfind>`,
+      body: `<?xml version="1.0"?><d:propfind ${NS}>${props}</d:propfind>`,
       headers: { depth: "1", "content-type": "application/xml; charset=utf-8" },
     });
     if (response.status === 404) throw new UserFacingError(`Nicht gefunden: ${clean || "/"}`);
     if (response.status !== 207) throw new Error(`Nextcloud antwortet mit ${response.status} auf PROPFIND.`);
     const entries = this.entries(await response.text(), root);
-    const self = entries.find((entry) => entry.path === clean) ?? { path: clean, name: clean.split("/").pop() ?? "", isDir: true, size: 0, modified: null, contentType: null, permissions: "", fileId: null, etag: null };
+    const self = entries.find((entry) => entry.path === clean) ?? { path: clean, name: clean.split("/").pop() ?? "", isDir: true, size: 0, modified: null, contentType: null, permissions: "", fileId: null, etag: null, publicLink: false };
     return { self, children: entries.filter((entry) => entry.path !== clean) };
   }
 

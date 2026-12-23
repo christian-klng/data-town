@@ -1,6 +1,6 @@
-import { ActionIcon, Alert, Button, Group, Loader, Modal, SegmentedControl, Text, TextInput } from "@mantine/core";
+import { ActionIcon, Alert, Button, Group, Loader, Modal, SegmentedControl, Text, TextInput, Tooltip } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
-import { IconChevronDown, IconChevronRight, IconRefresh, IconSearch } from "@tabler/icons-react";
+import { IconChevronDown, IconChevronRight, IconRefresh, IconSearch, IconWorld } from "@tabler/icons-react";
 import { useMemo, useRef, useState } from "react";
 import { api, ApiError, CLASSIFICATION_LABELS, CLASSIFICATIONS, formatRelative, type Classification, type CityObject, type CitySource, type Me } from "../api";
 import { planBulk, undoSteps, type BulkPlan, type ClassifyValue } from "../city/classify";
@@ -13,7 +13,7 @@ import { useCity } from "../shell";
 const MAX_IDS = 1000;
 
 const HELP =
-  "Nicht eingestufte und gesperrte Objekte sieht die KI nicht. Ein Klick an der Quelle stuft alle ein, die dort noch offen sind. Ordner erben die Stufe des Ordners darüber, bis Sie eine eigene setzen.";
+  "Nicht eingestufte und gesperrte Objekte sieht die KI nicht. Ein Klick an der Quelle stuft alle ein, die dort noch offen sind. Ordner erben die Stufe des Ordners darüber, bis Sie eine eigene setzen. Die Weltkugel heißt: in der Quelle öffentlich. Fehlt sie, ist das keine Garantie, denn Data Town sieht nicht jede Freigabe.";
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const names = (objects: CityObject[]) =>
@@ -295,6 +295,13 @@ export function ClassifyPage({ me }: { me: Me }) {
                   </button>
                 ) : (
                   <span className="dt-class-toggle leaf">{text}</span>
+                )}
+                {object.publicNote && (
+                  <Tooltip label={object.publicNote} withArrow events={{ hover: true, focus: true, touch: true }}>
+                    <span className="dt-class-public" role="img" aria-label={object.publicNote} tabIndex={0}>
+                      <IconWorld size={14} stroke={1.8} />
+                    </span>
+                  </Tooltip>
                 )}
                 {object.suggestion && (
                   <button

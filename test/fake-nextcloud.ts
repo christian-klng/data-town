@@ -23,6 +23,8 @@ export interface FakeNode {
   modified: Date;
   /** Frühere Inhalte (Versionen), älteste zuerst. */
   versions: Buffer[];
+  /** Arten der Freigaben, 3 = öffentlicher Link, 0 = Person. */
+  shareTypes?: number[];
   /** Label der aktuellen Version (Versionen-Seitenleiste). */
   label?: string;
 }
@@ -93,6 +95,7 @@ export async function startFakeNextcloud(): Promise<FakeNextcloud> {
         permissions: fields.permissions ?? "SRGDNV",
         content: fields.content === undefined ? undefined : Buffer.from(fields.content),
         contentType: fields.contentType ?? (fields.content === undefined ? undefined : "text/plain"),
+        ...(fields.shareTypes ? { shareTypes: fields.shareTypes } : {}),
         ...(fields.fileId ? { fileId: fields.fileId } : {}),
       }),
     );
@@ -111,7 +114,7 @@ export async function startFakeNextcloud(): Promise<FakeNextcloud> {
       .map((part) => encodeURIComponent(part))
       .join("/")}${node.dir && path ? "/" : ""}`;
 
-  const propResponse = (path: string, node: FakeNode) => `<d:response>
+  const propResponse = (path: string, node: FakeNode, withShares = false) => `<d:response>
 <d:href>${escapeXml(href(path, node))}</d:href>
 <d:propstat><d:prop>
 <d:resourcetype>${node.dir ? "<d:collection/>" : ""}</d:resourcetype>
@@ -121,6 +124,7 @@ ${node.dir ? "" : `<d:getcontentlength>${node.content?.length ?? 0}</d:getconten
 <oc:permissions>${node.permissions}</oc:permissions>
 <oc:fileid>${node.fileId}</oc:fileid>
 <oc:size>${node.content?.length ?? 0}</oc:size>
+${withShares ? `<oc:share-types>${(node.shareTypes ?? []).map((type) => `<oc:share-type>${type}</oc:share-type>`).join("")}</oc:share-types>` : ""}
 </d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
 </d:response>`;
 
@@ -201,8 +205,9 @@ ${node.dir ? "" : `<d:getcontentlength>${node.content?.length ?? 0}</d:getconten
         case "PROPFIND": {
           if (!node) return send(404);
           const depth = request.headers.depth ?? "1";
-          const parts = [propResponse(path, node)];
-          if (node.dir && depth !== "0") for (const [childPath, childNode] of childrenOf(path)) parts.push(propResponse(childPath, childNode));
+          const withShares = body.toString("utf8").includes("<oc:share-types/>");
+          const parts = [propResponse(path, node, withShares)];
+          if (node.dir && depth !== "0") for (const [childPath, childNode] of childrenOf(path)) parts.push(propResponse(childPath, childNode, withShares));
           return send(207, multistatus(parts), { "content-type": "application/xml; charset=utf-8" });
         }
         case "GET": {

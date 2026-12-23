@@ -178,6 +178,8 @@ export interface CityObject {
   suggestion: Classification | null;
   /** Lockerer eingestuft als das Elternobjekt: Hinweis. */
   looserThanParent: boolean;
+  /** Öffentlich in der Quelle, mit Begründung (nur Admins und Prüfer). null = nicht bekannt. */
+  publicNote: string | null;
   missing: boolean;
   canRead: boolean;
   canWrite: boolean;

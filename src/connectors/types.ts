@@ -318,6 +318,11 @@ export interface Connector {
   listObjects?(ctx: ConnectorContext): Promise<DiscoveredObject[] | { objects: DiscoveredObject[]; keepUnder: string[] }>;
   /** Warum ein freigegebenes Objekt kein Schreibziel ist (z.B. „archiviert“), sonst null. */
   writeTargetProblem?(object: Pick<SourceObject, "metadata" | "kind">): string | null;
+  /**
+   * Hinweis, wenn das Objekt in der Quelle ohne Anmeldung für alle im Internet erreichbar ist, sonst null. Nur nach dem
+   * Stand der letzten Synchronisierung. „Offen für die ganze Firma“ zählt nicht. Ohne diese Funktion zeigt die Oberfläche nichts.
+   */
+  publicNote?(object: Pick<SourceObject, "metadata" | "kind">): string | null;
   /** Herunter- und Hochladen über kurzlebige Adressen. */
   transfer?: FileTransfer;
   /** Zugang per OAuth (Anmelden und „Neu verbinden“ statt eines Formulars mit Passwort). */

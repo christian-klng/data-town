@@ -122,7 +122,7 @@ beforeAll(async () => {
   cloud.add("Technik", { dir: true, permissions: "SRGDNVCK" });
   cloud.add("Technik/Handbuch.txt", { content: "Server neu starten.", permissions: "SRGDNVCK" });
   // Ein eigener Ordner des Kontos, nicht geteilt (kein S in den Rechten).
-  cloud.add("Eigene Projekte", { dir: true, permissions: "RGDNVCK" });
+  cloud.add("Eigene Projekte", { dir: true, permissions: "RGDNVCK", shareTypes: [0, 3] });
   cloud.add("Eigene Projekte/Plan.md", { content: "# Plan", contentType: "text/markdown", permissions: "RGDNVCK" });
 
   await resetDatabase(sql);
@@ -493,6 +493,11 @@ describe("M4: Nextcloud", () => {
     objects = await objectsOf(sourceId);
     expect(Object.keys(objects).sort()).toEqual(["Eigene Projekte", "Technik", "Vertrieb", "Vertrieb/Angebote", "Vertrieb/Personal"]);
     expect(objects["Eigene Projekte"]).toMatchObject({ kind: "folder", parent_id: null, classification: "unclassified" });
+    // Öffentlicher Link: Hinweis für Admins, die Einstufung bleibt ⬜.
+    const city = await api("anna", "GET", "/api/city");
+    const folders = (city.json.sources as { objects: { name: string; publicNote: string | null }[] }[]).flatMap((source) => source.objects);
+    expect(folders.find((folder) => folder.name === "Eigene Projekte")).toMatchObject({ publicNote: "Öffentlicher Link in der Nextcloud", classification: "unclassified" });
+    expect(folders.find((folder) => folder.name === "Vertrieb")).toMatchObject({ publicNote: null });
     expect(objects["Vertrieb/Personal"]).toMatchObject({ parent_id: objects.Vertrieb!.id, classification_inherited: true });
 
     // ⚡ geht seit M4b auch bei Nextcloud, wartet aber auf eine zweite Person.

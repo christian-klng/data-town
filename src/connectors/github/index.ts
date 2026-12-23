@@ -863,6 +863,10 @@ export const githubConnector: Connector = {
     return (object.metadata as Partial<RepoMetadata>).archived ? "archiviert" : null;
   },
 
+  publicNote(object) {
+    return (object.metadata as Partial<RepoMetadata>).private === false ? "Bei GitHub öffentlich" : null;
+  },
+
   async listObjects(ctx) {
     const api = new GitHubApi(ctx);
     const objects = [];

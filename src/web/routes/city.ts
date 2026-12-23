@@ -12,6 +12,7 @@ import { actionKey } from "../../mcp/permissions.js";
 import { activeStops } from "../../safety/emergency.js";
 import { plainAddress } from "../../safety/networks.js";
 import { listConnections } from "../../oauth/oauth.js";
+import { publicNotes } from "../../sources/public.js";
 import { listObjects, listSources, type Source } from "../../sources/sources.js";
 import { baseUrl, currentSession, type AppDeps } from "../context.js";
 import { mcpUrl } from "./oauth.js";
@@ -73,6 +74,8 @@ export function registerCityRoutes(app: FastifyInstance, deps: AppDeps): void {
     const sourceViews = [];
     for (const source of sources) {
       const areaOf = (id: string) => limits.get(id) ?? { level: source.accessLevel, disabledActions: [], own: false, inheritedFrom: "source" as const, configured: null };
+      // Öffentlich in der Quelle: ein Hinweis beim Einstufen, deshalb nur für Admins und Prüfer.
+      const notes = full ? publicNotes(connectorFor(source.kind), objectsBySource.get(source.id) ?? []) : null;
       const objects = (objectsBySource.get(source.id) ?? [])
         .filter(
           (object) =>
@@ -88,6 +91,7 @@ export function registerCityRoutes(app: FastifyInstance, deps: AppDeps): void {
           inherited: object.inherited,
           suggestion: full ? object.suggestion : null,
           looserThanParent: object.looserThanParent,
+          publicNote: notes?.get(object.id) ?? null,
           missing: object.missingSince !== null,
           ...objectCapabilities(object, source, areaOf(object.id)),
           // Admin-Ebene: Grenze des Bereichs und was sich dort einstellen lässt.
