@@ -260,12 +260,8 @@ export function CityPage({ me }: { me: Me }) {
         </Button>
       )}
 
-      {!source && !person && !adding && view === "city" && (
-        <div className="dt-hint">
-          {sources.length === 0 && city.canEdit
-            ? "Noch keine Quelle angebunden. Klicken Sie unten rechts auf „Quelle anbinden“."
-            : "Bürogebäude sind Datenquellen, Häuser gehören den Mitarbeitenden. Wählen Sie ein Haus, um Rechte zu sehen."}
-        </div>
+      {!source && !person && !adding && view === "city" && sources.length === 0 && city.canEdit && (
+        <div className="dt-hint">Noch keine Quelle angebunden. Klicken Sie unten rechts auf „Quelle anbinden“.</div>
       )}
 
       <SourcePickerModal
