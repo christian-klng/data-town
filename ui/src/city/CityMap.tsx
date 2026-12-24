@@ -20,7 +20,7 @@ export type Access = "none" | "read" | "write";
 
 export function sourceIcon(kind: string, size: number, stroke = 1.9): ReactNode {
   if (kind === "github") return <IconBrandGithub size={size} stroke={stroke} />;
-  if (kind === "imap") return <IconMail size={size} stroke={stroke} />;
+  if (kind === "imap" || kind === "exchange") return <IconMail size={size} stroke={stroke} />;
   if (kind === "nextcloud") return <IconCloud size={size} stroke={stroke} />;
   if (kind === "notion") return <IconBrandNotion size={size} stroke={stroke} />;
   if (kind === "miro") return <IconLayoutBoard size={size} stroke={stroke} />;

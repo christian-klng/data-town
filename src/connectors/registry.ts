@@ -1,3 +1,4 @@
+import { exchangeConnector } from "./exchange/index.js";
 import { githubConnector } from "./github/index.js";
 import { imapConnector } from "./imap/index.js";
 import { miroConnector } from "./miro/index.js";
@@ -10,6 +11,7 @@ import type { Connector, SourceKind } from "./types.js";
 export const CONNECTORS: Record<SourceKind, Connector> = {
   github: githubConnector,
   imap: imapConnector,
+  exchange: exchangeConnector,
   nextcloud: nextcloudConnector,
   notion: notionConnector,
   miro: miroConnector,

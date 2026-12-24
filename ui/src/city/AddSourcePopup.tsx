@@ -2,9 +2,10 @@ import { Alert, Anchor, Button, Checkbox, CopyButton, Modal, NumberInput, Passwo
 import { IconArrowLeft, IconBrandGithub, IconBrandGmail, IconBrandNotion, IconBrandTeams, IconCloud, IconLayoutBoard, IconMail, IconPlugConnected, IconSearch, IconX } from "@tabler/icons-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, ApiError } from "../api";
+import { InfoLabel } from "./parts";
 import { ProbeForm } from "./ProbeForm";
 
-export type SourceType = "github" | "gmail" | "imap" | "miro" | "nextcloud" | "notion" | "other" | "teams";
+export type SourceType = "exchange" | "github" | "gmail" | "imap" | "miro" | "nextcloud" | "notion" | "other" | "teams";
 type OAuthKind = "notion" | "miro" | "teams";
 
 /** Alle Quellen, die Data Town anbinden kann (KONZEPT.md, Abschnitt 14, „Neue Quellen“). Icons liegen in der App. */
@@ -17,6 +18,7 @@ interface SourceTypeInfo {
 }
 
 const TYPES: SourceTypeInfo[] = [
+  { type: "exchange", label: "Exchange", hint: "Mail vom eigenen Exchange-Server", color: "#0F6CBD", icon: (size) => <IconMail size={size} stroke={1.8} /> },
   { type: "github", label: "GitHub", hint: "Code, Issues, Pull Requests", color: "#24292F", icon: (size) => <IconBrandGithub size={size} stroke={1.8} /> },
   { type: "gmail", label: "Gmail", hint: "Mail über IMAP mit App-Passwort", color: "#EA4335", icon: (size) => <IconBrandGmail size={size} stroke={1.8} /> },
   { type: "imap", label: "Mail (IMAP)", hint: "Eigener oder gehosteter Mailserver", color: "#5F6672", icon: (size) => <IconMail size={size} stroke={1.8} /> },
@@ -115,6 +117,8 @@ export function AddSourcePopup({
         <MailForm onCreated={onCreated} />
       ) : type === "gmail" ? (
         <MailForm onCreated={onCreated} gmail />
+      ) : type === "exchange" ? (
+        <ExchangeForm onCreated={onCreated} />
       ) : type === "nextcloud" ? (
         <NextcloudForm onCreated={onCreated} />
       ) : type === "other" ? (
@@ -408,6 +412,62 @@ function MailForm({ onCreated, gmail = false }: { onCreated: (sourceId: string) 
           label="Selbst signiertes Zertifikat erlauben (nur Testserver)"
           checked={allowSelfSigned}
           onChange={(event) => setAllowSelfSigned(event.currentTarget.checked)}
+        />
+        <Button type="submit" loading={busy} leftSection={<IconMail size={15} />}>
+          Prüfen und anbinden
+        </Button>
+      </Stack>
+    </form>
+  );
+}
+
+/** Eigener Exchange-Server über EWS, mit einem Dienstkonto, das im Namen zugeordneter Postfächer liest. */
+function ExchangeForm({ onCreated }: { onCreated: (sourceId: string) => void }) {
+  const [name, setName] = useState("Exchange");
+  const [server, setServer] = useState("");
+  const [user, setUser] = useState("");
+  const [password, setPassword] = useState("");
+  const [testMailbox, setTestMailbox] = useState("");
+  const { busy, error, submit } = useSubmit(onCreated);
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        void submit("/api/admin/sources/exchange", { name, server: server.trim(), user: user.trim(), password, testMailbox: testMailbox.trim() });
+      }}
+    >
+      <Stack gap="sm">
+        {error && (
+          <Alert color="red" variant="light" p="sm">
+            {error}
+          </Alert>
+        )}
+        <TextInput label="Name in Data Town" value={name} onChange={(event) => setName(event.currentTarget.value)} required />
+        <TextInput
+          label={<InfoLabel info="Eigener Exchange-Server ab 2013 SP1. Data Town spricht ihn über EWS an und liest nur Mails.">Exchange-Server</InfoLabel>}
+          aria-label="Exchange-Server"
+          placeholder="mail.firma.de"
+          value={server}
+          onChange={(event) => setServer(event.currentTarget.value)}
+          required
+        />
+        <TextInput
+          label={<InfoLabel info="Ein eigenes Konto mit der Rolle ApplicationImpersonation, begrenzt auf die Postfächer, die Data Town erreichen darf. Kein Admin-Konto.">Dienstkonto</InfoLabel>}
+          aria-label="Dienstkonto"
+          placeholder="FIRMA\svc-datatown"
+          value={user}
+          onChange={(event) => setUser(event.currentTarget.value)}
+          required
+          autoComplete="off"
+        />
+        <PasswordInput label="Passwort des Dienstkontos" value={password} onChange={(event) => setPassword(event.currentTarget.value)} required autoComplete="new-password" />
+        <TextInput
+          label={<InfoLabel info="Ein vorhandenes Postfach, meist Ihr eigenes. Damit prüft Data Town das Dienstkonto.">Postfach zum Prüfen</InfoLabel>}
+          aria-label="Postfach zum Prüfen"
+          placeholder="name@firma.de"
+          value={testMailbox}
+          onChange={(event) => setTestMailbox(event.currentTarget.value)}
+          required
         />
         <Button type="submit" loading={busy} leftSection={<IconMail size={15} />}>
           Prüfen und anbinden

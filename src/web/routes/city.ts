@@ -28,6 +28,7 @@ function connectionLabel(source: Source): string {
   const config = source.config as { owner?: string; slug?: string; host?: string; mode?: string; url?: string; user?: string };
   if (source.kind === "github") return `GitHub App${config.owner ? ` · ${config.owner}` : ""}`;
   if (source.kind === "imap") return `IMAP · ${config.host ?? "?"} · ${config.mode === "app_password" ? "App-Passwort pro Person" : "Master-User"}`;
+  if (source.kind === "exchange") return `Exchange · ${config.host ?? "?"} · Dienstkonto ${config.user ?? "?"}`;
   if (source.kind === "nextcloud") {
     const host = config.url ? new URL(config.url).host : "?";
     return `Nextcloud · ${host} · Nutzer ${config.user ?? "?"}`;
@@ -132,7 +133,7 @@ export function registerCityRoutes(app: FastifyInstance, deps: AppDeps): void {
           unavailable: unavailableActions(source.healthChecks)[action.id] ?? null,
           objectKinds: action.objectKinds ?? null,
         })),
-        mode: source.kind === "imap" ? ((source.config as { mode?: string }).mode ?? "master") : null,
+        mode: source.kind === "imap" || source.kind === "exchange" ? ((source.config as { mode?: string }).mode ?? "master") : null,
         accounts: connectorFor(source.kind).verifyAccount ? sourceAccounts : null,
         stop: stopView(stops.find((stop) => stop.scope === "source" && stop.sourceId === source.id)),
         ...(full

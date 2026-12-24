@@ -15,6 +15,8 @@ import {
 import { forgetCachedTokens } from "../../access/credentials.js";
 import { appendAuditTx } from "../../audit/audit.js";
 import { getUser, userLabel } from "../../auth/users.js";
+import { exchangeConnector } from "../../connectors/exchange/index.js";
+import type { ExchangeConfig, ExchangeCredentials } from "../../connectors/exchange/ews.js";
 import { imapConnector } from "../../connectors/imap/index.js";
 import { probeServer, type ImapConfig, type ImapCredentials } from "../../connectors/imap/client.js";
 import { NextcloudDav, type NextcloudConfig } from "../../connectors/nextcloud/dav.js";
@@ -25,7 +27,7 @@ import { connectorContext, createSource, errorMessage, getSource, sourceInfo, sy
 import { currentSession, firstIssue, requireRole, type AppDeps } from "../context.js";
 
 /**
- * Mail (IMAP) und Nextcloud anbinden, Kontozuordnung (KONZEPT.md, Abschnitte 5 und 8).
+ * Mail (IMAP), Exchange und Nextcloud anbinden, Kontozuordnung (KONZEPT.md, Abschnitte 5 und 8).
  * - Admins richten die Quellen ein, ordnen Konten zu, legen gemeinsame Postfächer an und widerrufen App-Passwörter.
  * - Jede Person hinterlegt bei Zugangsart C ihr App-Passwort selbst („Mein Konto“).
  * Jede Änderung steht im Log, Passwörter nie.
@@ -64,6 +66,40 @@ const imapSchema = z
   .refine((value) => value.security !== "none" || isLocalHost(value.host), "Unverschlüsselt geht nur mit einem lokalen Testserver.")
   .refine((value) => value.mode !== "master" || (value.masterUser && value.masterPassword), "Bitte Master-User und Passwort angeben.")
   .refine((value) => value.mode !== "master" || value.testMailbox, "Bitte ein Postfach zum Prüfen angeben.");
+
+/** „mail.firma.de“ oder eine ganze Adresse; der Pfad ist immer der von EWS. */
+const exchangeUrlSchema = z
+  .string()
+  .trim()
+  .min(1, "Bitte den Exchange-Server angeben.")
+  .max(300)
+  .transform((value, ctx) => {
+    const text = /^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : `https://${value}`;
+    const url = URL.canParse(text) ? new URL(text) : null;
+    if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password) {
+      ctx.addIssue({ code: "custom", message: "Bitte den Exchange-Server angeben, z.B. mail.firma.de." });
+      return z.NEVER;
+    }
+    if (url.protocol === "http:" && !isLocalHost(url.hostname)) {
+      ctx.addIssue({ code: "custom", message: "Ohne https nur mit einem lokalen Testserver." });
+      return z.NEVER;
+    }
+    return new URL("/EWS/Exchange.asmx", url.origin);
+  });
+
+const exchangeSchema = z.object({
+  name: nameSchema,
+  server: exchangeUrlSchema,
+  user: z
+    .string()
+    .trim()
+    .min(1, "Bitte das Dienstkonto angeben.")
+    .max(320)
+    .refine((value) => !value.includes(":"), "Das Dienstkonto darf keinen Doppelpunkt enthalten."),
+  password: secretSchema,
+  /** Postfach, mit dem das Dienstkonto beim Einrichten geprüft wird (meist das eigene). */
+  testMailbox: z.string().trim().min(1, "Bitte ein Postfach zum Prüfen angeben.").max(320),
+});
 
 const nextcloudSchema = z.object({
   name: nameSchema,
@@ -149,6 +185,36 @@ export function registerMailRoutes(app: FastifyInstance, deps: AppDeps): void {
         targetType: "source",
         targetId: id,
         details: { source: input.name, kind: "imap", host: input.host, port: input.port, security: input.security, mode: input.mode, access: input.accessLevel },
+      });
+    });
+    const result = await syncSource(sourceDeps, id, { userId: session.user.id, label: userLabel(session.user) });
+    return reply.send({ source: await getSource(deps.sql, id), result });
+  });
+
+  app.post<{ Body: unknown }>("/api/admin/sources/exchange", async (request, reply) => {
+    const session = await requireRole(request, reply, deps, ["admin"]);
+    if (!session) return;
+    const parsed = exchangeSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid", message: firstIssue(parsed.error) });
+    const input = parsed.data;
+    const config: ExchangeConfig = { url: input.server.href, host: input.server.host, user: input.user, mode: "master" };
+    const credentials: ExchangeCredentials = { password: input.password };
+    try {
+      await exchangeConnector.verifyAccount!(draftContext(sourceDeps, "exchange", config, credentials, "read"), input.testMailbox, null);
+    } catch (error) {
+      return reply.code(400).send({ error: "access", message: errorMessage(error) });
+    }
+    const id = randomUUID();
+    await deps.sql.begin(async (tx) => {
+      await createSource(tx, deps.vault, { id, kind: "exchange", name: input.name, config: config as unknown as Record<string, unknown>, credentials, accessLevel: "read" });
+      await appendAuditTx(tx, {
+        category: "admin",
+        action: "source.created",
+        actorUserId: session.user.id,
+        actorLabel: userLabel(session.user),
+        targetType: "source",
+        targetId: id,
+        details: { source: input.name, kind: "exchange", url: config.url, user: config.user, access: "read" },
       });
     });
     const result = await syncSource(sourceDeps, id, { userId: session.user.id, label: userLabel(session.user) });
@@ -364,7 +430,7 @@ export function registerMailRoutes(app: FastifyInstance, deps: AppDeps): void {
     const session = await currentSession(request, deps);
     if (!session) return reply.code(401).send({ error: "not_authenticated", message: "Bitte anmelden." });
     const sources = await deps.sql<{ id: string; name: string; config: { mode?: string; host?: string } }[]>`
-      select id, name, config from sources where kind = 'imap' order by lower(name)`;
+      select id, name, config from sources where kind in ('imap', 'exchange') order by lower(name)`;
     const accounts = await listAccounts(deps.sql, { userId: session.user.id, includeRemoved: true });
     return reply.send({
       accounts: sources.map((source) => {

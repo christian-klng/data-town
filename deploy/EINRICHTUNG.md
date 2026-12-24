@@ -26,7 +26,7 @@ Klären Sie diese Punkte, bevor Sie anfangen. Die Quellen müssen nicht alle am 
 - [ ] Ein Linux-Server mit [Coolify v4](https://coolify.io/docs/get-started/installation). Richtwert: 2 CPU-Kerne, 4 GB Arbeitsspeicher, 20 GB Platte. Coolify selbst braucht davon etwa die Hälfte.
 - [ ] Eine Domain für Data Town, z.B. `data-town.firma.de`, mit einem DNS-Eintrag (A bzw. AAAA) auf den Server. Data Town läuft nur mit HTTPS, das Zertifikat holt Coolify automatisch bei Let's Encrypt. Dafür müssen Port 80 und 443 aus dem Internet erreichbar sein.
 - [ ] Der Server darf nach außen verbinden zu:
-  - den Datenquellen (IMAP meist Port 993, Nextcloud und GitHub Port 443),
+  - den Datenquellen (IMAP meist Port 993, Exchange, Nextcloud und GitHub Port 443),
   - Ihrem Mailserver für den Versand (meist Port 587 oder 465),
   - `api.github.com` für den Hinweis „Update verfügbar“ (abschaltbar, siehe 8),
   - `ghcr.io` zum Laden des Images,
@@ -45,6 +45,7 @@ Klären Sie diese Punkte, bevor Sie anfangen. Die Quellen müssen nicht alle am 
 | Quelle | Wer | Was |
 |---|---|---|
 | **Mailserver (IMAP)** | Mail-Admin | **Entweder** einen Master-User einrichten (z.B. bei eigenem Dovecot), mit dem Data Town im Namen der Mitarbeiter auf deren Postfach zugreift, **oder** jeder Mitarbeiter legt später selbst ein App-Passwort in Data Town ab (üblich bei gehostetem Mail). Data Town kann nicht senden, nur Entwürfe ablegen. |
+| **Exchange (eigener Server)** | Exchange-Admin | Ein Dienstkonto anlegen, das nur ausgewählte Postfächer lesen kann (Befehle in Abschnitt 6). Exchange ab 2013 SP1, EWS mit Basic über HTTPS muss für dieses Konto erlaubt sein. IMAP braucht es nicht. |
 | **Nextcloud** | **Nextcloud-Nutzer** | Ein Konto **ohne Admin-Rechte** wählen: ein eigenes für Data Town, z.B. `data-town`, oder ein bestehendes. Als dieses Konto ein App-Passwort erzeugen (Persönliche Einstellungen → Sicherheit). Data Town übernimmt alle Ordner und Kalender, die das Konto sieht (eigene und mit ihm geteilte), zunächst gesperrt. Was die KI lesen darf, stufen Sie danach in Data Town ein. |
 | **GitHub** | **Owner der Organisation** | Data Town legt beim Anbinden eine GitHub App an (ein Klick). Ein Owner muss sie danach in der Organisation installieren und die Repos auswählen. Damit KI Pull Requests anlegen darf, muss der Standard-Branch geschützt sein (Branch protection). |
 
@@ -134,6 +135,22 @@ Danach bekommt jede Person im Personen-Popup Rechte pro Objekt: 👁 lesen, ✏�
 - **Ohne Master-User:** Jeder Mitarbeiter hinterlegt unter **Mein Konto** ein App-Passwort für sein Postfach.
 - Jede Person bekommt automatisch das Postfach mit ihrer E-Mail-Adresse. Gemeinsame Postfächer legt der Admin im Quellen-Popup an.
 - Alle Postfächer erscheinen als ⬜ nicht eingestuft. Nach dem Einstufen kann ein Admin sie freigeben, auch das Postfach einer Person für Kollegen. Klären Sie vorher, was bei Ihnen zulässig ist (Datenschutz, Betriebsrat), vor allem mit Master-User: Dort hinterlegt niemand selbst ein Passwort.
+
+**Exchange (eigener Server)**
+- Für einen Exchange-Server im eigenen Haus ab 2013 SP1, nicht für Microsoft 365. Data Town liest Mails über EWS (`/EWS/Exchange.asmx`), Kalender noch nicht. Es sendet, ändert und markiert nichts.
+- **Dienstkonto:** Der Exchange-Admin legt ein normales Konto an, z.B. `svc-datatown`, ohne Admin-Rechte, und eine Verteilergruppe mit den Postfächern, die Data Town erreichen darf. Danach in der Exchange Management Shell:
+
+  ```powershell
+  $gruppe = (Get-DistributionGroup "Data Town Postfaecher").DistinguishedName
+  New-ManagementScope -Name "Data Town" -RecipientRestrictionFilter "MemberOfGroup -eq '$gruppe'"
+  New-ManagementRoleAssignment -Name "Data Town" -Role ApplicationImpersonation -User "svc-datatown" -CustomRecipientWriteScope "Data Town"
+  ```
+
+  **Ohne die Begrenzung (`-CustomRecipientWriteScope`) erreicht das Konto alle Postfächer der Firma.** Data Town kann das nicht prüfen. Mitglieder zählen nur direkt, nicht über verschachtelte Gruppen.
+- **Anbinden:** Kachel „Exchange“, Name, Server (z.B. `mail.firma.de`), Dienstkonto (`FIRMA\svc-datatown`), sein Passwort und ein vorhandenes Postfach zum Prüfen.
+- Jede Person bekommt automatisch das Postfach mit ihrer E-Mail-Adresse, wenn das Dienstkonto es erreicht. Gemeinsame Postfächer legt der Admin im Quellen-Popup an, ohne Passwort.
+- Alle Postfächer erscheinen als ⬜ nicht eingestuft. Klären Sie vor dem Freigeben, was bei Ihnen zulässig ist (Datenschutz, Betriebsrat): Hier hinterlegt niemand selbst ein Passwort.
+- Läuft das Passwort des Dienstkontos ab, wird die Quelle rot.
 
 **Nextcloud**
 - Typ „Nextcloud“, Name, Adresse der Nextcloud, Nextcloud-Konto (Nutzer-ID oder E-Mail) und dessen App-Passwort.

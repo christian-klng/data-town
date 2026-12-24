@@ -287,7 +287,7 @@ interface KnownInterface {
 const asksLogin = (answer: WebAnswer, none: WebAnswer | null) => answer.status === 401 && none?.status !== 401;
 
 const INTERFACES: KnownInterface[] = [
-  { id: "ews", label: "Exchange (EWS)", path: "/EWS/Exchange.asmx", detect: asksLogin },
+  { id: "ews", label: "Exchange (EWS)", path: "/EWS/Exchange.asmx", detect: asksLogin, existing: "Exchange" },
   {
     id: "owa",
     label: "Outlook im Web",

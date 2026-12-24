@@ -188,9 +188,11 @@ export function SourcePopup(props: SourcePopupProps) {
               ? "Die App bei GitHub bleibt bestehen und lässt sich dort deinstallieren."
               : source.kind === "imap"
                 ? "Am Mailserver ändert sich nichts. Hinterlegte Passwörter werden gelöscht."
-                : oauth
-                  ? "Beim Anbieter ändert sich nichts. Die Anmeldung lässt sich dort widerrufen."
-                  : "In der Nextcloud ändert sich nichts."}
+                : source.kind === "exchange"
+                  ? "In Exchange ändert sich nichts. Das hinterlegte Passwort des Dienstkontos wird gelöscht."
+                  : oauth
+                    ? "Beim Anbieter ändert sich nichts. Die Anmeldung lässt sich dort widerrufen."
+                    : "In der Nextcloud ändert sich nichts."}
           </Text>
           <Group gap="xs">
             <Button size="xs" color="red" onClick={props.onDelete} loading={props.busy}>
@@ -669,7 +671,7 @@ function Accounts({
     <div className="dt-accounts">
       <div className="dt-table-head">
         <span>Postfächer</span>
-        <span>{appPasswords ? "App-Passwort pro Person" : "Master-User"}</span>
+        <span>{appPasswords ? "App-Passwort pro Person" : source.kind === "exchange" ? "Dienstkonto" : "Master-User"}</span>
       </div>
       {active.length === 0 && (
         <Text size="xs" c="dimmed" py="sm">
@@ -736,7 +738,7 @@ function Accounts({
               }}
               allowDeselect={false}
             />
-            <TextInput size="xs" label="Postfach (Login)" value={form.login} onChange={(event) => setForm({ ...form, login: event.currentTarget.value })} required />
+            <TextInput size="xs" label={source.kind === "exchange" ? "Postfach (E-Mail-Adresse)" : "Postfach (Login)"} value={form.login} onChange={(event) => setForm({ ...form, login: event.currentTarget.value })} required />
             {appPasswords && form.userId === "shared" && (
               <PasswordInput size="xs" label="Passwort des Postfachs" value={form.password} onChange={(event) => setForm({ ...form, password: event.currentTarget.value })} required />
             )}

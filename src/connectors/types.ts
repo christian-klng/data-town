@@ -15,7 +15,7 @@ import type { Logger } from "../logger.js";
  * Rechte, Einstufung, Filtern und Log sind NICHT Sache des Connectors, das erledigt die Pipeline in src/mcp.
  */
 
-export type SourceKind = "github" | "imap" | "nextcloud" | "notion" | "miro" | "teams";
+export type SourceKind = "github" | "imap" | "exchange" | "nextcloud" | "notion" | "miro" | "teams";
 
 /** Einstufung eines Objekts (KONZEPT.md, Abschnitt 7). */
 export type Classification = "unclassified" | "public" | "internal" | "personal" | "blocked";
