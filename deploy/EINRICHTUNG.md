@@ -165,6 +165,12 @@ Diese Quellen melden sich per OAuth an. Dafür legen Sie beim Anbieter eine eige
   - **Senden (⚡):** Soll die KI Nachrichten senden und beantworten, in dieser Reihenfolge: in der Entra-App delegiert `ChannelMessage.Send` hinzufügen, in Data Town ⚡ bei „Global“ einschalten (eine zweite Person gibt frei), danach **Neu verbinden**. Erst dabei verlangt Data Town das Senderecht. Dann ⚡ den Personen geben, der MCP braucht die Vorlage „Lesen + Entwürfe + Ausführen“. Nachrichten sind sofort für alle im Kanal sichtbar und erscheinen unter dem angemeldeten Konto, mit einer Fußzeile, für wen sie erstellt wurden.
 - Lehnt der Anbieter den Zugang später ab (widerrufen, abgelaufen, Secret erneuert), wird die Quelle 🔴. Im Quellen-Popup **Neu verbinden** wählen. Einstufung und Rechte bleiben erhalten.
 
+**Andere Quelle (Anbindung prüfen)**
+- Fehlt eine Quelle, wählen Sie die Kachel **Andere Quelle**, geben die Adresse des Servers ein und beschreiben kurz, was angebunden werden soll. Zugangsdaten braucht es nicht.
+- Data Town prüft aus dem Netz der Instanz, ob der Server erreichbar ist, sein Zertifikat, die angebotenen Anmeldearten und bekannte Schnittstellen (z.B. Exchange, SharePoint, CalDAV, WordPress).
+- Mit **Bericht kopieren** geben Sie das Ergebnis selbst an den Anbieter von Data Town weiter, gesendet wird nichts. Name und IP-Adresse des Servers sind ersetzt, Ihre Beschreibung steht unverändert darin.
+- Nicht geprüft werden die Instanz selbst und ihr Docker-Netz, bei betreuten Instanzen (`DATA_TOWN_MANAGED=true`) auch keine internen Netze. Höchstens 10 Prüfungen in 10 Minuten.
+
 ## 7. KI-Client verbinden
 
 Jeder Mitarbeiter hat einen oder mehrere **MCPs**, das sind persönliche Zugänge für einen KI-Client.

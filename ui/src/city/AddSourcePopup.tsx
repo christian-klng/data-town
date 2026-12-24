@@ -1,9 +1,10 @@
 import { Alert, Anchor, Button, Checkbox, CopyButton, Modal, NumberInput, PasswordInput, SegmentedControl, Stack, Text, Textarea, TextInput, UnstyledButton } from "@mantine/core";
-import { IconArrowLeft, IconBrandGithub, IconBrandGmail, IconBrandNotion, IconBrandTeams, IconCloud, IconLayoutBoard, IconMail, IconSearch, IconX } from "@tabler/icons-react";
+import { IconArrowLeft, IconBrandGithub, IconBrandGmail, IconBrandNotion, IconBrandTeams, IconCloud, IconLayoutBoard, IconMail, IconPlugConnected, IconSearch, IconX } from "@tabler/icons-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, ApiError } from "../api";
+import { ProbeForm } from "./ProbeForm";
 
-export type SourceType = "github" | "gmail" | "imap" | "miro" | "nextcloud" | "notion" | "teams";
+export type SourceType = "github" | "gmail" | "imap" | "miro" | "nextcloud" | "notion" | "other" | "teams";
 type OAuthKind = "notion" | "miro" | "teams";
 
 /** Alle Quellen, die Data Town anbinden kann (KONZEPT.md, Abschnitt 14, „Neue Quellen“). Icons liegen in der App. */
@@ -25,9 +26,11 @@ const TYPES: SourceTypeInfo[] = [
   { type: "notion", label: "Notion", hint: "Seiten und Datenbanken", color: "#111111", icon: (size) => <IconBrandNotion size={size} stroke={1.8} /> },
 ];
 export const SOURCE_TYPES = [...TYPES].sort((a, b) => a.label.localeCompare(b.label, "de"));
+/** Immer die letzte Kachel, auch wenn die Suche nichts findet: „Anbindung prüfen“. */
+const OTHER: SourceTypeInfo = { type: "other", label: "Andere Quelle", hint: "Anbindung prüfen", color: "#5F6672", icon: (size) => <IconPlugConnected size={size} stroke={1.8} /> };
 
 function typeInfo(type: SourceType) {
-  return SOURCE_TYPES.find((entry) => entry.type === type)!;
+  return SOURCE_TYPES.find((entry) => entry.type === type) ?? OTHER;
 }
 
 /** Fenster „Quelle anbinden“: alle Quellen als alphabetisches Raster mit Suchfeld. */
@@ -54,23 +57,22 @@ export function SourcePickerModal({ opened, onClose, onPick }: { opened: boolean
           data-autofocus
           aria-label="Quelle suchen"
         />
-        {shown.length ? (
-          <div className="dt-source-grid">
-            {shown.map((entry) => (
-              <UnstyledButton key={entry.type} className="dt-source-tile" onClick={() => onPick(entry.type)}>
-                <span className="dt-source-logo" style={{ color: entry.color }} aria-hidden="true">
-                  {entry.icon(26)}
-                </span>
-                <span className="dt-source-name">{entry.label}</span>
-                <span className="dt-source-hint">{entry.hint}</span>
-              </UnstyledButton>
-            ))}
-          </div>
-        ) : (
+        {!shown.length && (
           <Text size="sm" c="dimmed">
-            Keine Quelle gefunden.
+            Diese Quelle gibt es noch nicht.
           </Text>
         )}
+        <div className="dt-source-grid">
+          {[...shown, OTHER].map((entry) => (
+            <UnstyledButton key={entry.type} className="dt-source-tile" onClick={() => onPick(entry.type)}>
+              <span className="dt-source-logo" style={{ color: entry.color }} aria-hidden="true">
+                {entry.icon(26)}
+              </span>
+              <span className="dt-source-name">{entry.label}</span>
+              <span className="dt-source-hint">{entry.hint}</span>
+            </UnstyledButton>
+          ))}
+        </div>
       </Stack>
     </Modal>
   );
@@ -115,6 +117,8 @@ export function AddSourcePopup({
         <MailForm onCreated={onCreated} gmail />
       ) : type === "nextcloud" ? (
         <NextcloudForm onCreated={onCreated} />
+      ) : type === "other" ? (
+        <ProbeForm />
       ) : (
         <OAuthForm kind={type} />
       )}

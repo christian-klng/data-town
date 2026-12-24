@@ -31,6 +31,7 @@ export const ACTION_LABELS: Record<string, string> = {
   "account.totp_disabled": "Zweiter Faktor abgeschaltet",
   "account.recovery_codes_renewed": "Neue Wiederherstellungscodes",
   "source.created": "Quelle angebunden",
+  "source.probed": "Anbindung geprüft",
   "source.renamed": "Quelle umbenannt",
   "source.deleted": "Quelle entfernt",
   "source.synced": "Quelle synchronisiert",
@@ -145,6 +146,13 @@ const REASONS_MCP: Record<string, string> = {
 };
 
 const AREA_TEXT: Record<string, string> = { none: "nichts", read: "👁 Lesen", draft: "✏️ Schreiben", execute: "⚡ Ausführen" };
+const PROBE_TEXT: Record<string, string> = {
+  reachable: "erreichbar",
+  unreachable: "nicht erreichbar",
+  unresolved: "Name nicht auflösbar",
+  blocked: "gesperrte Adresse",
+};
+
 const ACCESS_TEXT: Record<string, string> = { read: "Nur lesen", draft: "Lesen + Entwürfe", execute: "Lesen + Entwürfe + Ausführen" };
 const RULE_TEXT: Record<string, string> = {
   maxRecords: "Datensätze pro Abfrage",
@@ -236,6 +244,8 @@ export function describeAudit(entry: AuditTextEntry): string {
       // Ältere Einträge nennen noch den Pfad, neue nur Ordner und Kennung der Datei.
       return `${String(d.mcp ?? "")} · ${String(d.client ?? "")}: ${String(d.path ?? d.object ?? "Datei")}${refsText(d.refs)} ${what}${bytes} (${outcome})`;
     }
+    case "source.probed":
+      return `${PROBE_TEXT[String(d.outcome)] ?? ""}${Array.isArray(d.found) && d.found.length ? `: ${d.found.join(", ")}` : ""}`;
     case "source.access_changed":
     case "source.access_requested":
     case "source.access_approved":

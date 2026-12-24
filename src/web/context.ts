@@ -8,6 +8,7 @@ import type { Vault } from "../crypto/vault.js";
 import type { Sql } from "../db/client.js";
 import type { Logger } from "../logger.js";
 import type { MetadataFetcher } from "../oauth/cimd.js";
+import type { ProbeOptions } from "../sources/probe.js";
 
 export interface AppDeps {
   sql: Sql;
@@ -19,6 +20,8 @@ export interface AppDeps {
   fetch?: typeof fetch;
   /** Abruf der Client-Dokumente (CIMD). Für Tests austauschbar, sonst mit Schutz gegen SSRF übers Netz. */
   clientMetadataFetch?: MetadataFetcher;
+  /** „Anbindung prüfen“: für Tests andere Ports, Adressen und Zeitlimits. */
+  probe?: Partial<ProbeOptions>;
 }
 
 export const COOKIES = {
