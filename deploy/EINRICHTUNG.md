@@ -137,7 +137,7 @@ Danach bekommt jede Person im Personen-Popup Rechte pro Objekt: 👁 lesen, ✏�
 - Alle Postfächer erscheinen als ⬜ nicht eingestuft. Nach dem Einstufen kann ein Admin sie freigeben, auch das Postfach einer Person für Kollegen. Klären Sie vorher, was bei Ihnen zulässig ist (Datenschutz, Betriebsrat), vor allem mit Master-User: Dort hinterlegt niemand selbst ein Passwort.
 
 **Exchange (eigener Server)**
-- Für einen Exchange-Server im eigenen Haus ab 2013 SP1, nicht für Microsoft 365. Data Town liest Mails über EWS (`/EWS/Exchange.asmx`), Kalender noch nicht. Es sendet, ändert und markiert nichts.
+- Für einen Exchange-Server im eigenen Haus ab 2013 SP1, nicht für Microsoft 365. Data Town liest Mails und Kalender über EWS (`/EWS/Exchange.asmx`). Es sendet, ändert und markiert nichts.
 - **Dienstkonto:** Der Exchange-Admin legt ein normales Konto an, z.B. `svc-datatown`, ohne Admin-Rechte, und eine Verteilergruppe mit den Postfächern, die Data Town erreichen darf. Danach in der Exchange Management Shell:
 
   ```powershell
@@ -150,6 +150,7 @@ Danach bekommt jede Person im Personen-Popup Rechte pro Objekt: 👁 lesen, ✏�
 - **Anbinden:** Kachel „Exchange“, Name, Server (z.B. `mail.firma.de`), Dienstkonto (`FIRMA\svc-datatown`), sein Passwort und ein vorhandenes Postfach zum Prüfen.
 - Jede Person bekommt automatisch das Postfach mit ihrer E-Mail-Adresse, wenn das Dienstkonto es erreicht. Gemeinsame Postfächer legt der Admin im Quellen-Popup an, ohne Passwort.
 - Alle Postfächer erscheinen als ⬜ nicht eingestuft. Klären Sie vor dem Freigeben, was bei Ihnen zulässig ist (Datenschutz, Betriebsrat): Hier hinterlegt niemand selbst ein Passwort.
+- **Kalender:** Jeder Kalender eines zugeordneten Postfachs erscheint als eigenes Objekt, ebenfalls ⬜. Er übernimmt nichts vom Postfach: Wer Mails freigibt, gibt damit keinen Kalender frei. Als „Privat“ oder „Persönlich“ markierte Termine sieht die KI nie, „Vertraulich“ nur als „Belegt“. Der Geburtstagskalender wird nicht übernommen. Einladungen im Posteingang sind Mails und folgen der Freigabe des Ordners.
 - Läuft das Passwort des Dienstkontos ab, wird die Quelle rot.
 
 **Nextcloud**

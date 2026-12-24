@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { nameSegment, uniqueName } from "../http.js";
+import { CALENDAR_KIND } from "../nextcloud/calendar.js";
 import { isTextLike } from "../imap/mime.js";
 import { httpsCertificate } from "../nextcloud/dav.js";
 import {
@@ -16,13 +17,14 @@ import {
   type ToolDefinition,
   type ToolTarget,
 } from "../types.js";
-import { checkMailbox, exchangeConfig, findMails, getAttachment, getMail, isMailboxDenied, listFolders, SPECIAL_FOLDERS, type EwsFolder, type EwsMail, type SpecialFolder } from "./ews.js";
+import { exchangeCalendarActions, exchangeCalendarTools } from "./calendar.js";
+import { checkMailbox, exchangeConfig, findMails, getAttachment, getMail, inMailbox, isMailboxDenied, listFolders, SPECIAL_FOLDERS, type EwsFolder, type EwsMail, type FolderMeta } from "./ews.js";
 
 /**
- * Exchange-Connector für eigene Server (KONZEPT.md, Abschnitt 8, „Exchange (eigener Server)“), Schritt 1: Mail, nur 👁.
+ * Exchange-Connector für eigene Server (KONZEPT.md, Abschnitt 8, „Exchange (eigener Server)“): Mail und Kalender, nur 👁.
  * Objekte: Postfächer mit ihren Mail-Ordnern als Baum, wie bei der Mail-Quelle. Postfächer kommen aus der
  * Kontozuordnung, gemeinsame legt der Admin an. Ordner sind an ihrer Kennung erkannt: Umbenennen und Verschieben in
- * Outlook lässt Einstufung und Rechte stehen.
+ * Outlook lässt Einstufung und Rechte stehen. Kalender sind flache Objekte neben dem Postfach (calendar.ts).
  */
 
 const MAX_TEXT = 100_000;
@@ -31,12 +33,6 @@ const CERT_WARN_DAYS = 14;
 
 interface MailboxMeta {
   login: string;
-  [key: string]: unknown;
-}
-interface FolderMeta {
-  login: string;
-  folderId: string;
-  special: SpecialFolder | null;
   [key: string]: unknown;
 }
 
@@ -153,6 +149,15 @@ async function listObjects(ctx: ConnectorContext): Promise<{ objects: Discovered
     const byId = new Map(folders.map((folder) => [folder.id, folder]));
     const taken = new Set<string>();
     const names = new Map<string, string>();
+    /** Gelöschte Kalender liegen im Papierkorb des Postfachs. */
+    const inTrash = (folder: EwsFolder) => {
+      let above = byId.get(folder.parentId);
+      for (let depth = 0; above && depth < 50; depth += 1) {
+        if (above.special === "deleteditems") return true;
+        above = byId.get(above.parentId);
+      }
+      return false;
+    };
     /** Eltern zuerst, damit jeder Pfad auf dem eindeutigen Namen des Elternordners aufbaut. */
     const place = (folder: EwsFolder, seen: Set<string>): string => {
       const known = names.get(folder.id);
@@ -161,15 +166,25 @@ async function listObjects(ctx: ConnectorContext): Promise<{ objects: Discovered
       const above = parent && !seen.has(parent.id) ? place(parent, new Set([...seen, folder.id])) : account.login;
       const name = uniqueName(`${above}/${nameSegment(folder.name)}`, createHash("sha256").update(folder.id).digest("hex"), taken);
       names.set(folder.id, name);
-      if (folder.mail) {
+      if (folder.content === "calendar" && !inTrash(folder)) {
+        // Ohne Elternobjekt: Kalender erben nie vom Postfach, wer Mails freigibt, gibt damit keinen Kalender frei.
+        objects.push({
+          externalId: `${root}/${folder.id}`,
+          kind: CALENDAR_KIND,
+          name,
+          metadata: { login: account.login, folderId: folder.id, special: null } satisfies FolderMeta,
+          ownerUserId: account.userId,
+        });
+      }
+      if (folder.content === "mail") {
         let ancestor = parent;
-        for (let depth = 0; ancestor && !ancestor.mail && depth < 50; depth += 1) ancestor = byId.get(ancestor.parentId);
+        for (let depth = 0; ancestor && ancestor.content !== "mail" && depth < 50; depth += 1) ancestor = byId.get(ancestor.parentId);
         objects.push({
           externalId: `${root}/${folder.id}`,
           kind: "folder",
           name,
           metadata: { login: account.login, folderId: folder.id, special: folder.special } satisfies FolderMeta,
-          parentExternalId: ancestor?.mail ? `${root}/${ancestor.id}` : root,
+          parentExternalId: ancestor?.content === "mail" ? `${root}/${ancestor.id}` : root,
           ownerUserId: account.userId,
         });
       }
@@ -196,20 +211,6 @@ function folderOf(target: ToolTarget): { object: SourceObject; meta: FolderMeta 
   const { object } = target as { object: SourceObject };
   if (object.kind !== "folder") throw new UserFacingError(`${object.name} ist ein Postfach. Bitte einen Ordner aus exchange_list_folders angeben.`);
   return { object, meta: object.metadata as FolderMeta };
-}
-
-/** Fehler zu einem einzelnen Postfach sind kein Fehler der Quelle. */
-async function inMailbox<T>(ctx: ConnectorContext, login: string, run: () => Promise<T>): Promise<T> {
-  // Zwischen zwei Synchronisierungen entfernte Zuordnungen gelten sofort.
-  if (!(await ctx.accounts.list()).some((account) => account.login.toLowerCase() === login.toLowerCase())) {
-    throw new UserFacingError(`Das Postfach ${login} ist nicht mehr zugeordnet.`);
-  }
-  try {
-    return await run();
-  } catch (error) {
-    if (isMailboxDenied(error)) throw new UserFacingError(`Das Dienstkonto erreicht das Postfach ${login} nicht mehr. Bitte an einen Admin wenden.`);
-    throw error;
-  }
 }
 
 const dateText = (value: string | null) => (value ? `${value.replace("T", " ").slice(0, 16)} UTC` : "–");
@@ -354,17 +355,21 @@ const tools: ToolDefinition[] = [
   },
 ];
 
+/** Objektarten der Mail-Aktionen. Kalender haben eigene Aktionen (calendar.ts). */
+const objectKinds = ["mailbox", "folder"];
+
 export const exchangeConnector: Connector = {
   kind: "exchange",
   label: "Exchange",
   maxAccessLevel: "read",
   actions: [
-    { id: "folders.list", label: "Postfächer und Ordner auflisten", level: "read" },
-    { id: "messages.search", label: "Mails suchen", level: "read" },
-    { id: "messages.read", label: "Mail lesen", level: "read" },
-    { id: "attachments.read", label: "Anhang lesen", level: "read", excludedFromReadOnly: true },
+    { id: "folders.list", label: "Postfächer und Ordner auflisten", level: "read", objectKinds },
+    { id: "messages.search", label: "Mails suchen", level: "read", objectKinds },
+    { id: "messages.read", label: "Mail lesen", level: "read", objectKinds },
+    { id: "attachments.read", label: "Anhang lesen", level: "read", excludedFromReadOnly: true, objectKinds },
+    ...exchangeCalendarActions,
   ],
-  tools,
+  tools: [...tools, ...exchangeCalendarTools],
   healthCheck,
   listObjects,
 

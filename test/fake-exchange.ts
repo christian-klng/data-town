@@ -24,6 +24,21 @@ export interface FakeExchangeMail {
   attachments: { id: string; name: string; type: string; content: Buffer }[];
 }
 
+export interface FakeExchangeEvent {
+  id: string;
+  subject: string;
+  /** Zeitpunkte in UTC, auch bei ganztägigen Terminen, wie im Original. */
+  start: string;
+  end: string;
+  allDay?: boolean;
+  sensitivity?: string;
+  type?: "Single" | "Occurrence" | "Exception";
+  location?: string;
+  body?: string;
+  organizer?: string;
+  attendees?: { name: string; address: string; response: string }[];
+}
+
 export interface FakeExchangeFolder {
   id: string;
   name: string;
@@ -33,6 +48,8 @@ export interface FakeExchangeFolder {
   distinguished?: string;
   hidden?: boolean;
   mails: FakeExchangeMail[];
+  /** Termine. In einem Mail-Ordner (Papierkorb) liegen sie zwischen den Mails. */
+  events?: FakeExchangeEvent[];
 }
 
 export interface FakeExchange {
@@ -109,6 +126,12 @@ export async function startFakeExchange(): Promise<FakeExchange> {
       return `<t:Message><t:ItemId Id="${mail.id}" ChangeKey="CQAAABYAAAA"/>${has("item:ParentFolderId", `<t:ParentFolderId Id="${folder.id}" ChangeKey="AQAAAA=="/>`)}${has("item:Subject", `<t:Subject>${escapeXml(mail.subject)}</t:Subject>`)}${full ? has("item:Body", `<t:Body BodyType="Text">${escapeXml(mail.body)}</t:Body>`) : ""}${full && mail.attachments.length ? has("item:Attachments", `<t:Attachments>${mail.attachments.map((entry) => `<t:FileAttachment><t:AttachmentId Id="${entry.id}"/><t:Name>${escapeXml(entry.name)}</t:Name><t:ContentType>${entry.type}</t:ContentType><t:Size>${entry.content.length}</t:Size><t:IsInline>false</t:IsInline></t:FileAttachment>`).join("")}</t:Attachments>`) : ""}${has("item:DateTimeReceived", `<t:DateTimeReceived>${mail.received}</t:DateTimeReceived>`)}${has("item:Size", `<t:Size>${mail.body.length + 2000}</t:Size>`)}${has("item:DisplayTo", `<t:DisplayTo>${escapeXml(mail.to)}</t:DisplayTo>`)}${has("item:HasAttachments", `<t:HasAttachments>${mail.attachments.length > 0}</t:HasAttachments>`)}${mail.flagged ? `<t:ExtendedProperty><t:ExtendedFieldURI PropertyTag="0x1090" PropertyType="Integer"/><t:Value>2</t:Value></t:ExtendedProperty>` : ""}${full ? has("message:ToRecipients", `<t:ToRecipients>${box(mail.to, mail.to)}</t:ToRecipients>`) : ""}${has("message:From", `<t:From>${box(mail.from.name, mail.from.address)}</t:From>`)}${has("message:IsRead", `<t:IsRead>${mail.read}</t:IsRead>`)}</t:Message>`;
     };
 
+    const eventXml = (folder: FakeExchangeFolder, event: FakeExchangeEvent, full: boolean) => {
+      const wanted = new Set(all(operationNode, "FieldURI").map((node) => node.attributes.FieldURI));
+      const has = (uri: string, xml: string) => (wanted.has(uri) ? xml : "");
+      return `<t:CalendarItem><t:ItemId Id="${event.id}" ChangeKey="DwAAABYAAAA"/>${has("item:ParentFolderId", `<t:ParentFolderId Id="${folder.id}" ChangeKey="AQAAAA=="/>`)}${has("item:Subject", `<t:Subject>${escapeXml(event.subject)}</t:Subject>`)}${has("item:Sensitivity", `<t:Sensitivity>${event.sensitivity ?? "Normal"}</t:Sensitivity>`)}${full ? has("item:Body", `<t:Body BodyType="Text">${escapeXml(event.body ?? "")}</t:Body>`) : ""}${has("calendar:Start", `<t:Start>${event.start}</t:Start>`)}${has("calendar:End", `<t:End>${event.end}</t:End>`)}${has("calendar:IsAllDayEvent", `<t:IsAllDayEvent>${event.allDay ?? false}</t:IsAllDayEvent>`)}${has("calendar:Location", `<t:Location>${escapeXml(event.location ?? "")}</t:Location>`)}${has("calendar:IsCancelled", "<t:IsCancelled>false</t:IsCancelled>")}${has("calendar:CalendarItemType", `<t:CalendarItemType>${event.type ?? "Single"}</t:CalendarItemType>`)}${event.organizer ? has("calendar:Organizer", `<t:Organizer><t:Mailbox><t:Name>${escapeXml(event.organizer)}</t:Name></t:Mailbox></t:Organizer>`) : ""}${event.attendees ? has("calendar:RequiredAttendees", `<t:RequiredAttendees>${event.attendees.map((entry) => `<t:Attendee><t:Mailbox><t:Name>${escapeXml(entry.name)}</t:Name><t:EmailAddress>${entry.address}</t:EmailAddress></t:Mailbox><t:ResponseType>${entry.response}</t:ResponseType></t:Attendee>`).join("")}</t:RequiredAttendees>`) : ""}</t:CalendarItem>`;
+    };
+
     if (operation === "GetFolder") {
       const name = all(operationNode, "DistinguishedFolderId")[0]?.attributes.Id;
       const folder = mailbox.folders.find((entry) => entry.distinguished === name);
@@ -132,6 +155,13 @@ export async function startFakeExchange(): Promise<FakeExchange> {
     if (operation === "FindItem") {
       const folder = mailbox.folders.find((entry) => entry.id === all(operationNode, "FolderId")[0]?.attributes.Id);
       if (!folder) return { status: 200, body: failure(operation, "ErrorItemNotFound") };
+      const range = child(operationNode, "CalendarView")?.attributes;
+      if (range) {
+        if (child(operationNode, "Restriction") || child(operationNode, "SortOrder") || child(operationNode, "QueryString")) return { status: 200, body: failure(operation, "ErrorInvalidOperation") };
+        const events = (folder.events ?? []).filter((event) => Date.parse(event.end) >= Date.parse(range.StartDate!) && Date.parse(event.start) < Date.parse(range.EndDate!));
+        const page = events.slice(0, Number(range.MaxEntriesReturned));
+        return { status: 200, body: response(operation, `<m:RootFolder TotalItemsInView="${events.length}" IncludesLastItemInRange="${page.length === events.length}"><t:Items>${page.map((event) => eventXml(folder, event, false)).join("")}</t:Items></m:RootFolder>`) };
+      }
       const query = textOf(operationNode, "QueryString");
       const restriction = child(operationNode, "Restriction");
       if (query && restriction) return { status: 200, body: failure(operation, "ErrorInvalidOperation") };
@@ -151,13 +181,15 @@ export async function startFakeExchange(): Promise<FakeExchange> {
       const view = child(operationNode, "IndexedPageItemView")!.attributes;
       const page = hits.slice(Number(view.Offset), Number(view.Offset) + Number(view.MaxEntriesReturned));
       const last = Number(view.Offset) + page.length >= hits.length;
-      return { status: 200, body: response(operation, `<m:RootFolder IndexedPagingOffset="${page.length}" TotalItemsInView="${hits.length}" IncludesLastItemInRange="${last}"><t:Items>${page.map((mail) => mailXml(folder, mail, false)).join("")}</t:Items></m:RootFolder>`) };
+      return { status: 200, body: response(operation, `<m:RootFolder IndexedPagingOffset="${page.length}" TotalItemsInView="${hits.length}" IncludesLastItemInRange="${last}"><t:Items>${(folder.events ?? []).map((event) => eventXml(folder, event, false)).join("")}${page.map((mail) => mailXml(folder, mail, false)).join("")}</t:Items></m:RootFolder>`) };
     }
     if (operation === "GetItem") {
       const id = all(operationNode, "ItemId")[0]?.attributes.Id;
       for (const folder of mailbox.folders) {
         const mail = folder.mails.find((entry) => entry.id === id);
         if (mail) return { status: 200, body: response(operation, `<m:Items>${mailXml(folder, mail, true)}</m:Items>`) };
+        const event = folder.events?.find((entry) => entry.id === id);
+        if (event) return { status: 200, body: response(operation, `<m:Items>${eventXml(folder, event, true)}</m:Items>`) };
       }
       return { status: 200, body: failure(operation, "ErrorItemNotFound") };
     }

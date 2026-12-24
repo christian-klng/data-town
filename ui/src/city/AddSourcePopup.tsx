@@ -18,7 +18,7 @@ interface SourceTypeInfo {
 }
 
 const TYPES: SourceTypeInfo[] = [
-  { type: "exchange", label: "Exchange", hint: "Mail vom eigenen Exchange-Server", color: "#0F6CBD", icon: (size) => <IconMail size={size} stroke={1.8} /> },
+  { type: "exchange", label: "Exchange", hint: "Mail und Kalender vom eigenen Server", color: "#0F6CBD", icon: (size) => <IconMail size={size} stroke={1.8} /> },
   { type: "github", label: "GitHub", hint: "Code, Issues, Pull Requests", color: "#24292F", icon: (size) => <IconBrandGithub size={size} stroke={1.8} /> },
   { type: "gmail", label: "Gmail", hint: "Mail über IMAP mit App-Passwort", color: "#EA4335", icon: (size) => <IconBrandGmail size={size} stroke={1.8} /> },
   { type: "imap", label: "Mail (IMAP)", hint: "Eigener oder gehosteter Mailserver", color: "#5F6672", icon: (size) => <IconMail size={size} stroke={1.8} /> },
@@ -444,7 +444,7 @@ function ExchangeForm({ onCreated }: { onCreated: (sourceId: string) => void }) 
         )}
         <TextInput label="Name in Data Town" value={name} onChange={(event) => setName(event.currentTarget.value)} required />
         <TextInput
-          label={<InfoLabel info="Eigener Exchange-Server ab 2013 SP1. Data Town spricht ihn über EWS an und liest nur Mails.">Exchange-Server</InfoLabel>}
+          label={<InfoLabel info="Eigener Exchange-Server ab 2013 SP1. Data Town spricht ihn über EWS an und liest Mails und Kalender, geschrieben wird nichts.">Exchange-Server</InfoLabel>}
           aria-label="Exchange-Server"
           placeholder="mail.firma.de"
           value={server}

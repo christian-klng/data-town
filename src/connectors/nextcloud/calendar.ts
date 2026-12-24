@@ -32,7 +32,7 @@ export const CALENDAR_PREFIX = "calendar";
 
 const DEFAULT_DAYS = 30;
 const MAX_DAYS = 366;
-const MAX_DESCRIPTION = 20_000;
+export const MAX_DESCRIPTION = 20_000;
 const FALLBACK_TIMEZONE = "Europe/Berlin";
 
 export interface CalendarMeta {
@@ -63,10 +63,10 @@ export function calendarObjects(calendars: DavCalendar[]): DiscoveredObject[] {
 }
 
 const metaOf = (object: SourceObject) => object.metadata as CalendarMeta;
-const zoneOf = (ctx: ConnectorContext) => ctx.timezone ?? FALLBACK_TIMEZONE;
+export const zoneOf = (ctx: ConnectorContext) => ctx.timezone ?? FALLBACK_TIMEZONE;
 
 /** „Privat“ (und jede unbekannte Kennzeichnung, RFC 5545) fällt weg, „vertraulich“ zeigt nur die Zeit. */
-function visible(events: CalendarEvent[]): CalendarEvent[] {
+export function visible(events: CalendarEvent[]): CalendarEvent[] {
   // Serien: Eine geänderte Ausnahme ohne eigene Kennzeichnung gilt so streng wie die übrigen Termine der Serie.
   const classes = new Set(events.map((event) => event.visibility));
   const strictest = classes.has("private") ? "private" : classes.has("confidential") ? "confidential" : "public";
@@ -90,9 +90,9 @@ function parseEventId(value: string): { uri: string; start: EventTime } {
   return { uri, start: { allDay: false, at: date } };
 }
 
-const instant = (time: EventTime, timezone: string) => (time.allDay ? startOfDay(time.date, timezone) : time.at).getTime();
+export const instant = (time: EventTime, timezone: string) => (time.allDay ? startOfDay(time.date, timezone) : time.at).getTime();
 
-function eventLine(event: CalendarEvent, timezone: string): string {
+export function eventLine(event: CalendarEvent, timezone: string): string {
   return [
     `📅 ${formatWhen(event, timezone)}`,
     event.location && `Ort: ${event.location}`,
@@ -104,6 +104,31 @@ function eventLine(event: CalendarEvent, timezone: string): string {
 }
 
 const dateParam = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Datum als JJJJ-MM-TT");
+/** Zeitraum für „Termine anzeigen“ aus `from` und `to`. Abgefragt wird mit einem Tag Rand, weil ganztägige Termine keine Zeitzone haben, genau geschnitten wird mit `contains`. */
+export function eventPeriod(input: Record<string, unknown>, timezone: string) {
+  const from = input.from ? checkedDate(String(input.from)) : localDate(new Date(), timezone);
+  const to = input.to ? checkedDate(String(input.to)) : shiftDate(from, DEFAULT_DAYS);
+  if (to < from) throw new UserFacingError("Der letzte Tag liegt vor dem ersten.");
+  if (to >= shiftDate(from, MAX_DAYS)) throw new UserFacingError(`Bitte höchstens ${MAX_DAYS} Tage auf einmal abfragen.`);
+  const start = startOfDay(from, timezone).getTime();
+  const end = startOfDay(shiftDate(to, 1), timezone).getTime();
+  return {
+    queryFrom: startOfDay(shiftDate(from, -1), timezone),
+    queryTo: startOfDay(shiftDate(to, 2), timezone),
+    contains(event: CalendarEvent): boolean {
+      const begins = instant(event.start, timezone);
+      const ends = instant(event.end, timezone);
+      return begins < end && (ends > start || (begins === ends && begins === start));
+    },
+  };
+}
+
+/** Parameter für den Zeitraum, für alle Kalender-Quellen gleich. */
+export const periodParams = {
+  from: dateParam.optional().describe("Erster Tag, z.B. 2027-01-12. Ohne Angabe: heute."),
+  to: dateParam.optional().describe(`Letzter Tag (einschließlich), höchstens ${MAX_DAYS} Tage. Ohne Angabe: ${DEFAULT_DAYS} Tage ab dem ersten Tag.`),
+};
+
 const calendarParam = z.string().min(1).max(500).describe('Kalender wie in nextcloud_list_calendars, z.B. "Team"');
 const eventParam = z.string().min(1).max(1000).describe("Kennung des Termins aus nextcloud_list_events (letzter Teil der Kopfzeile)");
 const versionParam = z.string().min(1).max(200).describe("Version aus nextcloud_read_event (Zeile „Version: …“)");
@@ -134,34 +159,25 @@ export const calendarTools: ToolDefinition[] = [
       "Zeigt Termine eines Zeitraums aus einem oder allen freigegebenen Nextcloud-Kalendern, wahlweise nur mit einem Suchbegriff. Serientermine erscheinen einzeln. Ohne Zeitraum: ab heute die nächsten 30 Tage.",
     inputSchema: {
       calendar: calendarParam.optional().describe("Nur dieser Kalender. Ohne Angabe: alle freigegebenen."),
-      from: dateParam.optional().describe("Erster Tag, z.B. 2027-01-12. Ohne Angabe: heute."),
-      to: dateParam.optional().describe(`Letzter Tag (einschließlich), höchstens ${MAX_DAYS} Tage. Ohne Angabe: ${DEFAULT_DAYS} Tage ab dem ersten Tag.`),
+      ...periodParams,
       query: z.string().min(2).max(200).optional().describe("Nur Termine, die das in Titel, Ort oder Beschreibung enthalten"),
     },
     async run(ctx, input, target) {
       const timezone = zoneOf(ctx);
-      const from = input.from ? checkedDate(String(input.from)) : localDate(new Date(), timezone);
-      const to = input.to ? checkedDate(String(input.to)) : shiftDate(from, DEFAULT_DAYS);
-      if (to < from) throw new UserFacingError("Der letzte Tag liegt vor dem ersten.");
-      if (to >= shiftDate(from, MAX_DAYS)) throw new UserFacingError(`Bitte höchstens ${MAX_DAYS} Tage auf einmal abfragen.`);
+      const { queryFrom, queryTo, contains } = eventPeriod(input, timezone);
       const wanted = input.calendar ? String(input.calendar).trim().toLowerCase() : null;
       const objects = ("objects" in target ? target.objects : [target.object]).filter((object) => !wanted || object.name.toLowerCase() === wanted);
-      const start = startOfDay(from, timezone).getTime();
-      const end = startOfDay(shiftDate(to, 1), timezone).getTime();
       const needle = input.query ? String(input.query).toLowerCase() : null;
       const dav = new NextcloudDav(ctx);
       const found: { at: number; document: ConnectorDocument }[] = [];
       for (const object of objects) {
-        // Einen Tag Rand: Ganztägige Termine haben keine Zeitzone. Genau geschnitten wird hier.
-        const files = await dav.queryEvents(metaOf(object).uri, startOfDay(shiftDate(from, -1), timezone), startOfDay(shiftDate(to, 2), timezone));
+        const files = await dav.queryEvents(metaOf(object).uri, queryFrom, queryTo);
         for (const file of files) {
           for (const event of visible(parseEvents(file.data, timezone))) {
-            const begins = instant(event.start, timezone);
-            const ends = instant(event.end, timezone);
-            if (begins >= end || (ends <= start && !(begins === ends && begins === start))) continue;
+            if (!contains(event)) continue;
             if (needle && ![event.title, event.location, event.description].some((text) => text.toLowerCase().includes(needle))) continue;
             found.push({
-              at: begins,
+              at: instant(event.start, timezone),
               document: { id: eventId(file.uri, event.start), title: event.title, objectExternalId: object.externalId, text: eventLine(event, timezone) },
             });
           }
@@ -382,7 +398,7 @@ function checkedTime(value: string, timezone: string): EventTime {
   return time;
 }
 
-function checkedDate(value: string): string {
+export function checkedDate(value: string): string {
   const time = parseInput(value, "UTC");
   if (!time?.allDay) throw new UserFacingError(`„${value}“ ist kein gültiges Datum.`);
   return time.date;

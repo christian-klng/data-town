@@ -7,11 +7,11 @@ import { queryString } from "../src/connectors/exchange/ews.js";
 import { escapeXml, parseXml } from "../src/connectors/xml.js";
 import { migrate } from "../src/db/migrate.js";
 import { buildServer } from "../src/web/server.js";
-import { EX_PASSWORD, EX_USER, exFolder, exMail, startFakeExchange, type FakeExchange } from "./fake-exchange.js";
+import { EX_PASSWORD, EX_USER, exFolder, exMail, startFakeExchange, type FakeExchange, type FakeExchangeEvent } from "./fake-exchange.js";
 import { connectMcp } from "./mcp-client.js";
 import { resetDatabase, testDb, testDeps } from "./helpers.js";
 
-/** M15 „Exchange“, Schritt 1: Mail nur lesend, Ende-zu-Ende gegen einen nachgebauten EWS-Server und mit echtem MCP-Client. */
+/** M15 „Exchange“: Mail und Kalender nur lesend, Ende-zu-Ende gegen einen nachgebauten EWS-Server und mit echtem MCP-Client. */
 
 const sql = testDb();
 let exchange: FakeExchange;
@@ -49,6 +49,28 @@ const prices = exMail({
 });
 const secret = exMail({ subject: "Befund", body: "Vertraulich vom Arzt.", received: "2026-10-21T08:00:00Z" });
 
+const event = (key: string, input: Omit<FakeExchangeEvent, "id">): FakeExchangeEvent => ({ id: `AAMkADk5EVENT${key}/+AAAAAAAA=`, ...input });
+const EVENTS = {
+  meeting: event("treffen", {
+    subject: "Projekt Leuchtturm",
+    start: "2027-01-12T09:00:00Z",
+    end: "2027-01-12T10:00:00Z",
+    location: "Raum 3",
+    body: "Agenda: Budget",
+    organizer: "Ben Mitarbeiter",
+    attendees: [{ name: "Eva", address: "eva@kunde.test", response: "Accept" }, { name: "Max", address: "max@kunde.test", response: "NoResponseReceived" }],
+  }),
+  // Ganztägig 13.01. in Berlin, und derselbe Tag, angelegt in London.
+  allDay: event("messe", { subject: "Messe", start: "2027-01-12T23:00:00Z", end: "2027-01-13T23:00:00Z", allDay: true }),
+  allDayLondon: event("feiertag", { subject: "Feiertag London", start: "2027-01-13T00:00:00Z", end: "2027-01-14T00:00:00Z", allDay: true }),
+  series1: event("serie1", { subject: "Jour fixe", start: "2027-01-14T08:00:00Z", end: "2027-01-14T08:30:00Z", type: "Occurrence" }),
+  series2: event("serie2", { subject: "Jour fixe", start: "2027-01-21T08:00:00Z", end: "2027-01-21T08:30:00Z", type: "Exception" }),
+  private: event("privat", { subject: "Zahnarzt", start: "2027-01-12T14:00:00Z", end: "2027-01-12T15:00:00Z", sensitivity: "Private", body: "Wurzel" }),
+  personal: event("persoenlich", { subject: "Scheidungsanwalt", start: "2027-01-12T15:00:00Z", end: "2027-01-12T16:00:00Z", sensitivity: "Personal", body: "Akte" }),
+  confidential: event("vertraulich", { subject: "Übernahme Beta", start: "2027-01-12T16:00:00Z", end: "2027-01-12T17:00:00Z", sensitivity: "Confidential", body: "Kaufpreis", location: "Notar" }),
+};
+const deleted = event("geloescht", { subject: "Therapie", start: "2027-01-12T18:00:00Z", end: "2027-01-12T19:00:00Z", sensitivity: "Private", body: "Sitzung" });
+
 beforeAll(async () => {
   exchange = await startFakeExchange();
   exchange.mailboxes.set("ben@firma.test", {
@@ -59,7 +81,11 @@ beforeAll(async () => {
       exFolder("AAFolderKunden=", "Kunden", { parent: "AAFolderPosteingang=", mails: [] }),
       exFolder("AAFolderkunden=", "Privat", { mails: [secret] }),
       exFolder("AAFolderEntwuerfe=", "Entwürfe", { distinguished: "drafts" }),
-      exFolder("AAFolderKalender=", "Kalender", { cls: "IPF.Appointment" }),
+      exFolder("AAFolderKalender=", "Kalender", { cls: "IPF.Appointment", events: Object.values(EVENTS) }),
+      exFolder("AAFolderKalenderTeam=", "Team", { parent: "AAFolderKalender=", cls: "IPF.Appointment", events: [event("team", { subject: "Teamtag", start: "2027-01-12T07:00:00Z", end: "2027-01-12T08:00:00Z" })] }),
+      exFolder("AAFolderGeburtstage=", "Geburtstage", { cls: "IPF.Appointment.Birthday" }),
+      exFolder("AAFolderPapierkorb=", "Papierkorb", { distinguished: "deleteditems", mails: [exMail({ subject: "Alte Mail", body: "Weg damit." })], events: [deleted] }),
+      exFolder("AAFolderAltKalender=", "Alter Kalender", { parent: "AAFolderPapierkorb=", cls: "IPF.Appointment" }),
       exFolder("AAFolderKontakte=", "Kontakte", { cls: "IPF.Contact" }),
       exFolder("AAFolderIntern=", "Conversation Action Settings", { cls: "IPF.Configuration", hidden: true }),
       exFolder("AAFolderSlash1=", "A/B"),
@@ -151,7 +177,12 @@ describe("Quelle „Exchange“", () => {
       INBOX,
       `${INBOX}/Kunden`,
       "ben@firma.test/Privat",
+      "ben@firma.test/Papierkorb",
+      "ben@firma.test/Kalender",
+      "ben@firma.test/Kalender/Team",
     ].sort());
+    // Kalender hängen nicht am Postfach, sie erben also weder Stufe noch Rechte.
+    for (const name of ["ben@firma.test/Kalender", "ben@firma.test/Kalender/Team"]) expect(all[name]).toMatchObject({ kind: "calendar", parent_id: null, owner_user_id: people.ben!.id });
     expect(Object.keys(all).filter((name) => name.includes("/A-B"))).toHaveLength(2);
     expect(new Set(Object.values(all).map((row) => row.classification))).toEqual(new Set(["unclassified"]));
     expect(all["ben@firma.test"]).toMatchObject({ kind: "mailbox", owner_user_id: people.ben!.id, parent_id: null });
@@ -234,11 +265,81 @@ describe("Quelle „Exchange“", () => {
     expect(exchange.calls.length).toBe(before);
   });
 
+  it("gibt gelöschte Termine im Papierkorb nicht als Mail heraus", async () => {
+    const TRASH = "ben@firma.test/Papierkorb";
+    const list = text(await call("exchange_search_mails", { folder: TRASH }));
+    expect(list).toContain("Alte Mail");
+    expect(list).not.toContain("Therapie");
+    const read = await call("exchange_read_mail", { folder: TRASH, mail: deleted.id });
+    expect(read.isError).toBe(true);
+    expect(text(read)).not.toContain("Therapie");
+  });
+
+  const CALENDAR = "ben@firma.test/Kalender";
+  const JANUARY = { from: "2027-01-12", to: "2027-01-31" };
+
+  it("gibt mit dem Postfach keinen Kalender frei, erst nach eigener Einstufung und eigenem Recht", async () => {
+    // Ohne freigegebenen Kalender gibt es die Werkzeuge für diesen MCP gar nicht.
+    const calendarTools = async () => (await client.listTools()).tools.map((tool) => tool.name).filter((name) => /calendar|event/.test(name)).sort();
+    expect(await calendarTools()).toEqual([]);
+    await expect(call("exchange_read_event", { calendar: CALENDAR, event: EVENTS.meeting.id })).rejects.toThrow("not found");
+    const id = (await objects())[CALENDAR]!.id;
+    const city = await api("anna", "GET", "/api/city");
+    expect(city.json.sources[0].objects.find((entry: { id: string }) => entry.id === id)).toMatchObject({ suggestion: "personal", classification: "unclassified" });
+    await api("anna", "POST", "/api/admin/objects/classify", { ids: [id], classification: "personal" });
+    expect((await api("anna", "PUT", "/api/admin/grants", { userId: people.ben!.id, objectId: id, level: "read" })).status).toBe(200);
+    expect(await calendarTools()).toEqual(["exchange_list_calendars", "exchange_list_events", "exchange_read_event"]);
+    const calendars = text(await call("exchange_list_calendars", {}));
+    expect(calendars).toContain(CALENDAR);
+    expect(calendars).not.toContain("Kalender/Team");
+    // Mail- und Kalender-Werkzeuge greifen nicht ineinander.
+    expect((await call("exchange_search_mails", { folder: CALENDAR })).isError).toBe(true);
+    expect((await call("exchange_read_event", { calendar: INBOX, event: offer.id })).isError).toBe(true);
+    expect((await call("exchange_read_event", { calendar: "ben@firma.test/Kalender/Team", event: EVENTS.meeting.id })).isError).toBe(true);
+  });
+
+  it("zeigt Termine: Serien einzeln, ganztägige am richtigen Tag, private nie, vertrauliche als Belegt", async () => {
+    const list = text(await call("exchange_list_events", JANUARY));
+    expect(list).toContain("Projekt Leuchtturm");
+    expect(list).toContain("Di 2027-01-12 10:00 bis 11:00 (Europe/Berlin)");
+    expect(list.match(/Mi 2027-01-13, ganztägig/g)).toHaveLength(2);
+    expect(list.match(/Teil einer Serie/g)).toHaveLength(2);
+    expect(list).toContain("Belegt");
+    for (const word of ["Zahnarzt", "Scheidungsanwalt", "Beta", "Notar", "Teamtag", EVENTS.private.id, EVENTS.personal.id]) expect(list).not.toContain(word);
+    // Der letzte Tag zählt mit, danach ist Schluss.
+    const oneDay = text(await call("exchange_list_events", { from: "2027-01-14", to: "2027-01-14" }));
+    expect(oneDay).toContain("Jour fixe");
+    expect(oneDay).not.toContain("Messe");
+    expect(oneDay).not.toContain("Feiertag");
+    // Auch die Suche verrät nichts über vertrauliche Termine.
+    expect(text(await call("exchange_list_events", { ...JANUARY, query: "raum" }))).toContain("Leuchtturm");
+    expect(text(await call("exchange_list_events", { ...JANUARY, query: "übernahme" }))).not.toContain("Belegt");
+  });
+
+  it("liest einen Termin mit Teilnehmern, aber nie den Inhalt privater oder vertraulicher", async () => {
+    const read = text(await call("exchange_read_event", { calendar: CALENDAR, event: EVENTS.meeting.id }));
+    for (const part of ["Agenda: Budget", "Organisiert von: Ben Mitarbeiter", "Eva <eva@kunde.test> (zugesagt)", "Max <max@kunde.test> (offen)"]) expect(read).toContain(part);
+    exchange.calls.length = 0;
+    const team = (await objects())["ben@firma.test/Kalender/Team"]!;
+    expect(team.classification).toBe("unclassified");
+    for (const id of [EVENTS.private.id, EVENTS.personal.id, deleted.id, event("team", { subject: "", start: "", end: "" }).id, offer.id]) {
+      expect((await call("exchange_read_event", { calendar: CALENDAR, event: id })).isError).toBe(true);
+    }
+    const confidential = text(await call("exchange_read_event", { calendar: CALENDAR, event: EVENTS.confidential.id }));
+    expect(confidential).toContain("Belegt");
+    for (const word of ["Beta", "Kaufpreis", "Notar"]) expect(confidential).not.toContain(word);
+    expect(exchange.calls.length).toBeGreaterThan(0);
+    // Der Inhalt hat den Exchange-Server nie verlassen.
+    expect(exchange.calls.filter((entry) => entry.body.includes("item:Body") || entry.body.includes("item:Subject"))).toEqual([]);
+    // Ein Termin lässt sich auch nicht als Mail lesen.
+    expect((await call("exchange_read_mail", { folder: INBOX, mail: EVENTS.meeting.id })).isError).toBe(true);
+  });
+
   it("schreibt weder Inhalte noch Suchbegriffe noch das Passwort ins Log und ändert in Exchange nichts", async () => {
     const log = JSON.stringify(await listAudit(sql, { limit: 200 }));
     expect(log).toContain("messages.read");
     expect(log).toContain(offer.id);
-    for (const word of ["Angebotsentwurf", "Preisliste", "eva@kunde.test", "Befund", EX_PASSWORD]) expect(log).not.toContain(word);
+    for (const word of ["Angebotsentwurf", "Preisliste", "eva@kunde.test", "Befund", "Leuchtturm", "Zahnarzt", "übernahme", EX_PASSWORD]) expect(log).not.toContain(word);
     const reading = ["FindFolder", "FindItem", "GetAttachment", "GetFolder", "GetItem"];
     expect(exchange.calls.filter((entry) => !reading.includes(entry.operation))).toEqual([]);
     expect([offer.read, prices.read]).toEqual([false, true]);

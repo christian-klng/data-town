@@ -1,11 +1,12 @@
 import { AccessError, UserFacingError, type ConnectorContext } from "../types.js";
+import { localDate, shiftDate, type CalendarEvent } from "../nextcloud/ical.js";
 import { all, child, escapeXml, parseXml, textOf, type XmlNode } from "../xml.js";
 
 /**
  * EWS (Exchange Web Services) auf einem eigenen Exchange-Server ab 2013 SP1. Zugangsmuster A (KONZEPT.md, Abschnitt 8,
  * „Exchange (eigener Server)“): ein Dienstkonto mit Basic über HTTPS, das im Namen eines Postfachs handelt
  * (ApplicationImpersonation). Welche Postfächer es erreicht, begrenzt der Exchange-Admin.
- * Nur lesende Aufrufe: GetFolder, FindFolder, FindItem, GetItem, GetAttachment.
+ * Mails und Termine. Nur lesende Aufrufe: GetFolder, FindFolder, FindItem, GetItem, GetAttachment.
  */
 
 /** Nicht geheime Einstellungen der Quelle (sources.config). */
@@ -134,8 +135,8 @@ export interface EwsFolder {
   id: string;
   parentId: string;
   name: string;
-  /** Ordner für Mails, kein Kalender, keine Kontakte oder Aufgaben, nicht versteckt. */
-  mail: boolean;
+  /** Kontakte, Aufgaben und Verstecktes (null) übernimmt data-town nicht, auch nicht den Geburtstagskalender. */
+  content: "mail" | "calendar" | null;
   special: SpecialFolder | null;
 }
 
@@ -188,7 +189,13 @@ export async function listFolders(ctx: ConnectorContext, mailbox: string): Promi
         id,
         parentId: child(node, "ParentFolderId")?.attributes.Id ?? "",
         name: textOf(node, "DisplayName"),
-        mail: node.local === "Folder" && !hidden && (kind === "" || /^IPF\.Note(\.|$)/i.test(kind)),
+        content: hidden
+          ? null
+          : node.local === "Folder" && (kind === "" || /^IPF\.Note(\.|$)/i.test(kind))
+            ? "mail"
+            : node.local === "CalendarFolder" && /^IPF\.Appointment$/i.test(kind)
+              ? "calendar"
+              : null,
         special: special.get(id) ?? null,
       });
     }
@@ -198,7 +205,32 @@ export async function listFolders(ctx: ConnectorContext, mailbox: string): Promi
   return folders;
 }
 
+/** Metadaten eines Ordners oder Kalenders in der Datenbank. */
+export interface FolderMeta {
+  login: string;
+  folderId: string;
+  special: SpecialFolder | null;
+  [key: string]: unknown;
+}
+
+/** Fehler zu einem einzelnen Postfach sind kein Fehler der Quelle. */
+export async function inMailbox<T>(ctx: ConnectorContext, login: string, run: () => Promise<T>): Promise<T> {
+  // Zwischen zwei Synchronisierungen entfernte Zuordnungen gelten sofort.
+  if (!(await ctx.accounts.list()).some((account) => account.login.toLowerCase() === login.toLowerCase())) {
+    throw new UserFacingError(`Das Postfach ${login} ist nicht mehr zugeordnet.`);
+  }
+  try {
+    return await run();
+  } catch (error) {
+    if (isMailboxDenied(error)) throw new UserFacingError(`Das Dienstkonto erreicht das Postfach ${login} nicht mehr. Bitte an einen Admin wenden.`);
+    throw error;
+  }
+}
+
 // ---- Mails --------------------------------------------------------------------------------------------------------------
+
+/** Was data-town als Mail liefert. Ein Mail-Ordner wie der Papierkorb enthält auch Termine, Kontakte und Aufgaben. */
+const MAIL_ITEMS = new Set(["Message", "MeetingMessage", "MeetingRequest", "MeetingResponse", "MeetingCancellation", "PostItem"]);
 
 export interface EwsMail {
   id: string;
@@ -333,50 +365,133 @@ export async function findMails(ctx: ConnectorContext, mailbox: string, folderId
       search ? { culture: "en-US" } : {},
     );
     const root = child(message, "RootFolder");
-    const page = (child(root, "Items")?.children ?? []).map(toMail).filter((mail) => mail.id);
+    const page = child(root, "Items")?.children ?? [];
     if (offset === 0) total = Number(root?.attributes.TotalItemsInView) || page.length;
-    mails.push(...page);
+    mails.push(...page.filter((node) => MAIL_ITEMS.has(node.local)).map(toMail).filter((mail) => mail.id));
     offset += page.length;
-    // Ohne Textsuche ist die Reihenfolge verlässlich, dann genügt die erste Seite.
-    complete = !search || root?.attributes.IncludesLastItemInRange !== "false" || page.length === 0;
+    // Ohne Textsuche ist die Reihenfolge verlässlich, dann genügt eine volle Trefferliste.
+    complete = (!search && mails.length >= limit) || root?.attributes.IncludesLastItemInRange !== "false" || page.length === 0;
     if (complete) break;
   }
   const hits = localFilter ? mails.filter((mail) => matches(query, mail)) : mails;
-  if (!complete && hits.length < limit) throw new UserFacingError(`Zu viele Treffer (mehr als ${MAX_SCAN}). Bitte mit weiteren Wörtern suchen.`);
+  if (search && !complete && hits.length < limit) throw new UserFacingError(`Zu viele Treffer (mehr als ${MAX_SCAN}). Bitte mit weiteren Wörtern suchen.`);
   hits.sort((a, b) => (b.received ?? "").localeCompare(a.received ?? ""));
   return { mails: hits.slice(0, limit), total: localFilter ? hits.length : Math.max(total, hits.length) };
 }
 
+/** Fehler, bei denen es das Element für die KI schlicht nicht gibt. */
+const NOT_FOUND = new Set(["ErrorItemNotFound", "ErrorInvalidId", "ErrorInvalidIdMalformed", "ErrorInvalidIdEmpty", "ErrorAccessDenied", "ErrorInvalidIdMonikerTooLong", "ErrorCorruptData"]);
+
+const inFolder = (node: XmlNode | undefined, folderId: string) => child(node, "ParentFolderId")?.attributes.Id === folderId;
+
 /**
- * Eine Mail mit Text und Liste der Anhänge. Sie muss in genau diesem Ordner liegen: Sonst käme die KI mit der Kennung
- * einer Mail aus einem gesperrten Ordner an deren Inhalt. Als gelesen markiert wird sie nicht.
+ * Ein Element in zwei Schritten: erst Ordner und Art prüfen (`allowed`), dann den Inhalt holen. Es muss in genau diesem
+ * Ordner liegen: Sonst käme die KI mit der Kennung aus einem gesperrten Ordner an dessen Inhalt. Was sie nicht sehen
+ * darf, verlässt den Exchange-Server gar nicht erst. Als gelesen markiert wird nichts.
  */
-export async function getMail(ctx: ConnectorContext, mailbox: string, folderId: string, id: string): Promise<EwsMail | null> {
-  const load = async (properties: string) => {
+async function getItem(ctx: ConnectorContext, mailbox: string, folderId: string, id: string, head: string[], allowed: (node: XmlNode) => boolean, properties: string): Promise<XmlNode | null> {
+  const load = async (wanted: string) => {
     const message = await call(
       ctx,
       mailbox,
-      `<m:GetItem><m:ItemShape><t:BaseShape>IdOnly</t:BaseShape><t:BodyType>Text</t:BodyType><t:AdditionalProperties>${properties}</t:AdditionalProperties></m:ItemShape><m:ItemIds><t:ItemId Id="${escapeXml(id)}"/></m:ItemIds></m:GetItem>`,
+      `<m:GetItem><m:ItemShape><t:BaseShape>IdOnly</t:BaseShape><t:BodyType>Text</t:BodyType><t:AdditionalProperties>${wanted}</t:AdditionalProperties></m:ItemShape><m:ItemIds><t:ItemId Id="${escapeXml(id)}"/></m:ItemIds></m:GetItem>`,
     );
     const node = child(message, "Items")?.children[0];
-    return node ? toMail(node) : null;
+    return node && inFolder(node, folderId) && allowed(node) ? node : null;
   };
   try {
-    // Erst den Ordner prüfen, dann den Inhalt holen: Fremdes verlässt den Exchange-Server gar nicht erst.
-    const head = await load(field("item:ParentFolderId"));
-    if (!head || head.folderId !== folderId) return null;
-    const mail = await load(
-      ["item:ParentFolderId", "item:Subject", "item:Body", "item:DateTimeReceived", "item:Size", "item:DisplayTo", "item:DisplayCc", "item:Attachments", "message:From", "message:ToRecipients", "message:CcRecipients", "message:ReplyTo", "message:IsRead"].map(field).join("") + FLAG,
-    );
-    return mail && mail.folderId === folderId ? mail : null;
+    const first = ["item:ParentFolderId", ...head].map(field).join("");
+    return (await load(first)) && (await load(first + properties));
   } catch (error) {
-    if (error instanceof EwsError && ["ErrorItemNotFound", "ErrorInvalidId", "ErrorInvalidIdMalformed", "ErrorInvalidIdEmpty", "ErrorAccessDenied", "ErrorInvalidIdMonikerTooLong", "ErrorCorruptData"].includes(error.code)) return null;
+    if (error instanceof EwsError && NOT_FOUND.has(error.code)) return null;
     throw error;
   }
+}
+
+/** Eine Mail mit Text und Liste der Anhänge. */
+export async function getMail(ctx: ConnectorContext, mailbox: string, folderId: string, id: string): Promise<EwsMail | null> {
+  const node = await getItem(
+    ctx,
+    mailbox,
+    folderId,
+    id,
+    [],
+    (item) => MAIL_ITEMS.has(item.local),
+    ["item:Subject", "item:Body", "item:DateTimeReceived", "item:Size", "item:DisplayTo", "item:DisplayCc", "item:Attachments", "message:From", "message:ToRecipients", "message:CcRecipients", "message:ReplyTo", "message:IsRead"].map(field).join("") + FLAG,
+  );
+  return node && toMail(node);
 }
 
 /** Inhalt einer angehängten Datei. Die Kennung stammt immer aus getMail, nie von der KI. */
 export async function getAttachment(ctx: ConnectorContext, mailbox: string, attachmentId: string): Promise<Uint8Array> {
   const message = await call(ctx, mailbox, `<m:GetAttachment><m:AttachmentIds><t:AttachmentId Id="${escapeXml(attachmentId)}"/></m:AttachmentIds></m:GetAttachment>`);
   return Buffer.from(all(message, "Content")[0]?.text ?? "", "base64");
+}
+
+// ---- Termine --------------------------------------------------------------------------------------------------------------
+
+export interface EwsEvent extends CalendarEvent {
+  id: string;
+}
+
+const EVENT_FIELDS = ["item:Subject", "item:Sensitivity", "calendar:Start", "calendar:End", "calendar:IsAllDayEvent", "calendar:Location", "calendar:IsCancelled", "calendar:CalendarItemType"];
+/** Grenze von Exchange für eine Antwort. */
+const MAX_EVENTS = 1000;
+const HALF_DAY = 12 * 3_600_000;
+
+const RESPONSES: Record<string, string> = { Accept: "zugesagt", Decline: "abgesagt", Tentative: "vorläufig", Unknown: "offen", NoResponseReceived: "offen", Organizer: "organisiert" };
+
+/** Nur „Normal“ ist frei lesbar. „Persönlich“, „Privat“ und jeder unbekannte oder fehlende Wert zählen als privat. */
+function visibility(node: XmlNode): CalendarEvent["visibility"] {
+  const value = textOf(node, "Sensitivity");
+  return value === "Normal" ? "public" : value === "Confidential" ? "confidential" : "private";
+}
+
+function toEvent(node: XmlNode, timezone: string): EwsEvent | null {
+  const id = child(node, "ItemId")?.attributes.Id;
+  const from = new Date(textOf(node, "Start"));
+  const to = new Date(textOf(node, "End"));
+  if (node.local !== "CalendarItem" || !id || Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) return null;
+  // Ganztägig heißt bei Exchange: von Mitternacht bis Mitternacht in der Zeitzone des Erstellers. Der Mittag dieses
+  // Tages fällt auch in der Zeitzone der Instanz auf den richtigen Tag.
+  const allDay = textOf(node, "IsAllDayEvent") === "true";
+  const first = localDate(new Date(from.getTime() + HALF_DAY), timezone);
+  const last = localDate(new Date(to.getTime() - HALF_DAY), timezone);
+  return {
+    id,
+    title: textOf(node, "Subject") || "(ohne Titel)",
+    start: allDay ? { allDay: true, date: first } : { allDay: false, at: from },
+    end: allDay ? { allDay: true, date: shiftDate(last < first ? first : last, 1) } : { allDay: false, at: to },
+    location: textOf(node, "Location"),
+    description: child(node, "Body")?.text.trim() ?? "",
+    organizer: person(child(child(node, "Organizer"), "Mailbox")) || null,
+    attendees: ["RequiredAttendees", "OptionalAttendees", "Resources"].flatMap((group) =>
+      (child(node, group)?.children ?? []).map((entry) => ({ name: person(child(entry, "Mailbox")), status: RESPONSES[textOf(entry, "ResponseType")] ?? null })).filter((entry) => entry.name),
+    ),
+    visibility: visibility(node),
+    cancelled: textOf(node, "IsCancelled") === "true",
+    recurring: !["Single", ""].includes(textOf(node, "CalendarItemType")),
+  };
+}
+
+/** Termine eines Zeitraums. Serien löst Exchange selbst auf (CalendarView). */
+export async function findEvents(ctx: ConnectorContext, mailbox: string, folderId: string, from: Date, to: Date, timezone: string): Promise<EwsEvent[]> {
+  const message = await call(
+    ctx,
+    mailbox,
+    `<m:FindItem Traversal="Shallow"><m:ItemShape><t:BaseShape>IdOnly</t:BaseShape><t:AdditionalProperties>${EVENT_FIELDS.map(field).join("")}</t:AdditionalProperties></m:ItemShape><m:CalendarView MaxEntriesReturned="${MAX_EVENTS}" StartDate="${from.toISOString()}" EndDate="${to.toISOString()}"/><m:ParentFolderIds><t:FolderId Id="${escapeXml(folderId)}"/></m:ParentFolderIds></m:FindItem>`,
+  );
+  const root = child(message, "RootFolder");
+  if (root?.attributes.IncludesLastItemInRange === "false") throw new UserFacingError("Zu viele Termine auf einmal. Bitte einen kürzeren Zeitraum wählen.");
+  return (child(root, "Items")?.children ?? []).flatMap((node) => toEvent(node, timezone) ?? []);
+}
+
+/** Ein Termin mit Beschreibung und Teilnehmern. Von privaten und vertraulichen Terminen holt data-town den Inhalt nicht. */
+export async function getEvent(ctx: ConnectorContext, mailbox: string, folderId: string, id: string, timezone: string): Promise<EwsEvent | null> {
+  const load = (allowed: CalendarEvent["visibility"], properties: string[]) =>
+    getItem(ctx, mailbox, folderId, id, ["item:Sensitivity"], (node) => node.local === "CalendarItem" && visibility(node) === allowed, properties.map(field).join(""));
+  const node =
+    (await load("public", [...EVENT_FIELDS.filter((uri) => uri !== "item:Sensitivity"), "item:Body", "calendar:Organizer", "calendar:RequiredAttendees", "calendar:OptionalAttendees", "calendar:Resources"])) ??
+    (await load("confidential", ["calendar:Start", "calendar:End", "calendar:IsAllDayEvent", "calendar:CalendarItemType"]));
+  return node && toEvent(node, timezone);
 }
