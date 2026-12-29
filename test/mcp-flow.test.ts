@@ -9,7 +9,7 @@ import { protocolInfo } from "../src/web/routes/mcp.js";
 import { buildServer } from "../src/web/server.js";
 import { MemoryProvider, TEST_ERA, testClient, transport as mcpTransport } from "./mcp-client.js";
 import { fetchVia, startFakeGitHub, TEST_APP_ID, TEST_PRIVATE_KEY, type FakeGitHub } from "./fake-github.js";
-import { resetDatabase, TEST_MASTER_KEY, testDb, testDeps } from "./helpers.js";
+import { customAccessByDefault, resetDatabase, TEST_MASTER_KEY, testDb, testDeps } from "./helpers.js";
 
 /**
  * Erster Durchstich (M2), Ende-zu-Ende über echtes HTTP:
@@ -61,6 +61,7 @@ beforeAll(async () => {
   fake = await startFakeGitHub();
   await resetDatabase(sql);
   await migrate(sql);
+  await customAccessByDefault(sql);
   await sql`update setup_state set completed_at = now()`;
   deps = { ...testDeps(sql), fetch: fetchVia(fake) };
   app = buildServer(deps, { uiDir: "/nicht/vorhanden" });

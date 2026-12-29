@@ -15,7 +15,11 @@ RUN npm run build && npm prune --omit=dev
 FROM node:24-alpine
 # pg_dump und pg_restore für das Backup vor Migrationen und den Rollback (KONZEPT.md, Abschnitt 12).
 # Die Hauptversion muss mindestens der des Datenbank-Images entsprechen (pgvector/pgvector:pg18).
-RUN apk add --no-cache postgresql18-client \
+# Dazu Sicherheitsupdates für Alpine. npm und yarn braucht der Betrieb nicht, sie brächten nur eigene Lücken mit.
+RUN apk upgrade --no-cache \
+ && apk add --no-cache postgresql18-client \
+ && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+      /opt/yarn-* /usr/local/bin/yarn /usr/local/bin/yarnpkg \
  && mkdir -p /backups \
  && chown node:node /backups \
  && chmod 700 /backups

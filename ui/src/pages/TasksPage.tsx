@@ -7,7 +7,7 @@ import { navigate } from "../router";
 import { useCity } from "../shell";
 
 /**
- * Aufgabenliste (KONZEPT.md, Abschnitt 9): entsteht nur durch Alarmregeln. Admins erledigen Aufgaben (mit Notiz) und
+ * Aufgabenliste (KONZEPT.md, Abschnitt 9): entsteht durch Alarmregeln und die Sicherheits-Übersicht. Admins erledigen Aufgaben (mit Notiz) und
  * schalten automatisch gesperrte MCPs wieder ein (mit Begründung). Prüfer lesen.
  */
 
@@ -41,7 +41,8 @@ export function TasksPage({ me }: { me: Me }) {
     <Stack>
       <Text size="sm" c="dimmed">
         Aufgaben entstehen, wenn eine Alarmregel auslöst und „Aufgabe“ als Aktion hat, und bei jeder automatischen Sperre eines MCP. Löst dieselbe Regel für
-        denselben Betroffenen erneut aus, bekommt die offene Aufgabe einen Vermerk.
+        denselben Betroffenen erneut aus, bekommt die offene Aufgabe einen Vermerk. Laufen Punkte der Sicherheits-Übersicht ab, erinnert eine Aufgabe daran. Sie
+        schließt sich selbst, sobald alles neu bestätigt ist.
       </Text>
       <SegmentedControl
         w="fit-content"
@@ -118,6 +119,7 @@ export function TasksPage({ me }: { me: Me }) {
 function TaskCard({ task, canEdit, onClose, onEnable }: { task: Task; canEdit: boolean; onClose: () => void; onEnable: () => void }) {
   const { details } = task;
   const locked = task.lockedMcps.filter((mcp) => mcp.stillLocked);
+  const automatic = task.rule === "security_expired";
   const subjectLink = details.sourceId ? `/?quelle=${details.sourceId}` : details.userId ? `/?person=${details.userId}` : null;
   const logSubject = details.mcpId ?? details.userId ?? details.sourceId;
   const logLink = logSubject
@@ -145,7 +147,8 @@ function TaskCard({ task, canEdit, onClose, onEnable }: { task: Task; canEdit: b
         </Group>
         {details.measured && (
           <Text size="sm">
-            <span style={{ color: "var(--dt-muted)" }}>Gemessen:</span> {details.measured}
+            {!automatic && <span style={{ color: "var(--dt-muted)" }}>Gemessen: </span>}
+            {details.measured}
           </Text>
         )}
         {details.condition && (
@@ -168,6 +171,11 @@ function TaskCard({ task, canEdit, onClose, onEnable }: { task: Task; canEdit: b
           </Group>
         ))}
         <Group gap="md">
+          {automatic && (
+            <Anchor size="sm" href="/sicherheit" onClick={(event) => { event.preventDefault(); navigate("/sicherheit"); }}>
+              Sicherheits-Übersicht öffnen
+            </Anchor>
+          )}
           {subjectLink && (
             <Anchor size="sm" href={subjectLink} onClick={(event) => { event.preventDefault(); navigate(subjectLink); }}>
               {details.sourceId ? "Quelle ansehen" : "Person ansehen"}
@@ -184,7 +192,7 @@ function TaskCard({ task, canEdit, onClose, onEnable }: { task: Task; canEdit: b
             Erledigt {formatDateTime(task.doneAt)} von {task.doneByLabel}: {task.doneNote}
           </Text>
         )}
-        {canEdit && task.status === "open" && (
+        {canEdit && task.status === "open" && !automatic && (
           <Group gap="sm">
             {locked.length > 0 && (
               <Button size="compact-sm" variant="default" onClick={onEnable}>

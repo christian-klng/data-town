@@ -51,6 +51,8 @@ export interface Source {
   pendingAccessRequestedBy: string | null;
   pendingAccessRequestedByLabel: string | null;
   accessWithoutSecondPerson: boolean;
+  /** Zuständige Person (KONZEPT.md, Abschnitt 17). */
+  responsible: { userId: string; label: string; active: boolean } | null;
   /** Anzahl der vorhandenen Objekte je Einstufung (ohne verschwundene). */
   counts: Record<Classification, number>;
   missingCount: number;
@@ -72,6 +74,7 @@ interface SourceRow {
   pending_access_requested_by: string | null;
   pending_access_requested_by_label: string | null;
   access_without_second_person: boolean;
+  responsible: { userId: string; label: string; active: boolean } | null;
   counts: Partial<Record<Classification, number>> | null;
   missing_count: number | null;
 }
@@ -93,6 +96,7 @@ function toSource(row: SourceRow): Source {
     pendingAccessRequestedBy: row.pending_access_requested_by,
     pendingAccessRequestedByLabel: row.pending_access_requested_by_label,
     accessWithoutSecondPerson: row.access_without_second_person,
+    responsible: row.responsible,
     counts: { unclassified: 0, public: 0, internal: 0, personal: 0, blocked: 0, ...(row.counts ?? {}) },
     missingCount: row.missing_count ?? 0,
   };
@@ -104,6 +108,8 @@ const SOURCE_SELECT = (sql: AnySql) => sql`
     (select coalesce(u.display_name, u.email) from users u where u.id = s.pending_access_requested_by)
       as pending_access_requested_by_label,
     s.access_without_second_person,
+    (select jsonb_build_object('userId', u.id, 'label', coalesce(u.display_name, u.email), 'active', u.active)
+       from users u where u.id = s.responsible_user_id) as responsible,
     (select jsonb_object_agg(classification, n) from (
        select classification, count(*)::int as n from source_objects
        where source_id = s.id and missing_since is null group by classification) c) as counts,

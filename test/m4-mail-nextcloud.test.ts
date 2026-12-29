@@ -8,7 +8,7 @@ import { buildServer } from "../src/web/server.js";
 import { folder, mail, startFakeImap, type FakeImap } from "./fake-imap.js";
 import { NC_APP_PASSWORD, NC_LOGIN_EMAIL, NC_USER, startFakeNextcloud, type FakeNextcloud } from "./fake-nextcloud.js";
 import { connectMcp } from "./mcp-client.js";
-import { resetDatabase, testDb, testDeps } from "./helpers.js";
+import { customAccessByDefault, resetDatabase, testDb, testDeps } from "./helpers.js";
 
 /**
  * M4 „Mail und Nextcloud“, Ende-zu-Ende über echtes HTTP, einen echten IMAP-Client gegen einen nachgebauten
@@ -127,6 +127,7 @@ beforeAll(async () => {
 
   await resetDatabase(sql);
   await migrate(sql);
+  await customAccessByDefault(sql);
   await sql`update setup_state set completed_at = now()`;
   const deps = testDeps(sql);
   app = buildServer(deps, { uiDir: "/nicht/vorhanden" });

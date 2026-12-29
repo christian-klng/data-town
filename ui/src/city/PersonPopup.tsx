@@ -1,7 +1,8 @@
-import { ActionIcon, Alert, Badge, Button, CopyButton, Group, Menu, Modal, Stack, Text, Textarea, Tooltip } from "@mantine/core";
+import { ActionIcon, Alert, Badge, Button, CopyButton, Group, Menu, Modal, Select, Stack, Text, Textarea, Tooltip } from "@mantine/core";
 import { IconCheck, IconChevronRight, IconCopy, IconDots, IconEye, IconListDetails, IconPlayerStop, IconPlus, IconX } from "@tabler/icons-react";
 import { useState } from "react";
-import { formatDateTime, formatRelative, grantLevel, type ActionLevel, type City, type CitySource, type Grant, type Mcp, type Resident, type Role } from "../api";
+import { ACCESS_MODE_LABELS, ACCESS_MODES, type AccessMode } from "../../../src/shared/access";
+import { accessModeOf, formatDateTime, formatRelative, grantLevel, type ActionLevel, type City, type CitySource, type Grant, type Mcp, type Resident, type Role } from "../api";
 import { EndStopModal, StartStopModal } from "../components/StopDialogs";
 import { sourceIcon, type Access } from "./CityMap";
 import { EffectiveRightsModal } from "./EffectiveRightsModal";
@@ -17,7 +18,7 @@ export interface PersonPopupProps {
   access: Map<string, Access>;
   selectedSourceId: string | null;
   viewer: { id: string; role: Role };
-  city: Pick<City, "viewer" | "templates" | "catalog" | "sources" | "grants">;
+  city: Pick<City, "viewer" | "templates" | "catalog" | "sources" | "grants" | "access">;
   tab: "sources" | "mcps";
   busy: boolean;
   /** Ein Quellen-Popup ist rechts offen: Platz lassen. */
@@ -25,6 +26,7 @@ export interface PersonPopupProps {
   onTab: (tab: "sources" | "mcps") => void;
   onClose: () => void;
   onPickSource: (id: string) => void;
+  onSetMode: (sourceId: string, mode: AccessMode) => void;
   onCreateMcp: (value: McpEditorValue) => Promise<boolean>;
   onUpdateMcp: (mcp: Mcp, value: McpEditorValue) => Promise<boolean>;
   onApprove: (mcp: Mcp) => void;
@@ -142,7 +144,7 @@ export function PersonPopup(props: PersonPopupProps) {
       <>
         <div className="dt-grid-row head">
           <span>Quelle</span>
-          <span>Zugang</span>
+          <InfoLabel info="„Wie global“: Es gelten die Rechte der Quelle. „Angepasst“: eigene Rechte pro Bereich. „Kein Zugriff“: Die Quelle ist für diese Person gesperrt.">Zugriff</InfoLabel>
           <span>Lesen</span>
           <span>Schreiben</span>
           <span>Ausführen</span>
@@ -152,16 +154,25 @@ export function PersonPopup(props: PersonPopupProps) {
           // Übersicht: „an“ nur, wo das Recht auch wirkt.
           const present = source.objects.filter((o) => !o.missing);
           const column = (level: ActionLevel): ToggleState[] => present.map((o) => effectiveState(o, grantLevel(grants.get(o.id)), level));
+          const mode = accessModeOf(props.city, person.id, source.id);
           const none = access.get(source.id) === "none";
           return (
-            <button
+            <div
               key={source.id}
-              type="button"
-              className={`dt-grid-row${none ? " off" : ""}`}
-              aria-pressed={source.id === props.selectedSourceId}
+              className={`dt-grid-row source${none ? " off" : ""}${source.id === props.selectedSourceId ? " selected" : ""}`}
               onClick={() => props.onPickSource(source.id)}
             >
-              <span style={{ display: "flex", alignItems: "center", gap: 10, fontWeight: 500, minWidth: 0 }}>
+              <button
+                type="button"
+                className="dt-row-button"
+                title={source.connection}
+                aria-pressed={source.id === props.selectedSourceId}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  props.onPickSource(source.id);
+                }}
+              >
+                <span className="dt-row-name">
                 <span className="dt-icon-tile small" aria-hidden="true">
                   {sourceIcon(source.kind, 13)}
                 </span>
@@ -172,14 +183,27 @@ export function PersonPopup(props: PersonPopupProps) {
                   </Badge>
                 )}
               </span>
-              <span className="dt-ellipsis" style={{ color: "var(--dt-muted)" }}>
-                {source.connection}
-              </span>
+              </button>
+              {isAdmin ? (
+                <span onClick={(event) => event.stopPropagation()}>
+                  <Select
+                    size="xs"
+                    aria-label={`Zugriff von ${person.name} auf ${source.name}`}
+                    data={ACCESS_MODES.map((value) => ({ value, label: ACCESS_MODE_LABELS[value] }))}
+                    value={mode}
+                    allowDeselect={false}
+                    disabled={props.busy}
+                    onChange={(value) => value && value !== mode && props.onSetMode(source.id, value as AccessMode)}
+                  />
+                </span>
+              ) : (
+                <span>{ACCESS_MODE_LABELS[mode]}</span>
+              )}
               <AccessBar states={column("read")} />
               <AccessBar states={column("draft")} />
               <AccessBar states={column("execute")} />
               <IconChevronRight size={14} color="var(--dt-faint)" />
-            </button>
+            </div>
           );
         })}
       </>

@@ -7,7 +7,7 @@ import { migrate } from "../src/db/migrate.js";
 import { buildServer } from "../src/web/server.js";
 import { fetchVia, startFakeGitHub, TEST_APP_ID, TEST_PRIVATE_KEY, type FakeGitHub } from "./fake-github.js";
 import { connectMcp } from "./mcp-client.js";
-import { resetDatabase, testDb, testDeps } from "./helpers.js";
+import { customAccessByDefault, resetDatabase, testDb, testDeps } from "./helpers.js";
 
 /**
  * M3a „Rechte pro Bereich“, Ende-zu-Ende über echtes HTTP und einen MCP-Client aus dem offiziellen SDK:
@@ -57,6 +57,7 @@ beforeAll(async () => {
   fake.state.permissions = { metadata: "read", contents: "write", issues: "write", pull_requests: "write" };
   await resetDatabase(sql);
   await migrate(sql);
+  await customAccessByDefault(sql);
   await sql`update setup_state set completed_at = now()`;
   const deps = { ...testDeps(sql), fetch: fetchVia(fake) };
   app = buildServer(deps, { uiDir: "/nicht/vorhanden" });

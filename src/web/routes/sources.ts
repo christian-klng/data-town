@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { appendAuditTx } from "../../audit/audit.js";
-import { userLabel } from "../../auth/users.js";
+import { getUser, userLabel } from "../../auth/users.js";
 import { CONNECTORS, connectorFor } from "../../connectors/registry.js";
 import { CLASSIFICATIONS, LEVEL_RANK, type ActionLevel, type Classification, type SourceKind } from "../../connectors/types.js";
 import { nameSegment } from "../../connectors/http.js";
@@ -125,6 +125,33 @@ export function registerSourceRoutes(app: FastifyInstance, deps: AppDeps): void 
         details: { from: source.name, to: parsed.data.name },
       });
     });
+    return reply.send({ source: await getSource(deps.sql, source.id) });
+  });
+
+  /** Zuständige Person der Quelle (KONZEPT.md, Abschnitt 17). Sie bekommt dadurch keine Rechte. */
+  app.put<{ Params: { id: string }; Body: unknown }>("/api/admin/sources/:id/responsible", async (request, reply) => {
+    const session = await requireRole(request, reply, deps, ["admin"]);
+    if (!session) return;
+    const parsed = z.object({ userId: z.uuid().nullable() }).safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid", message: "Bitte eine Person wählen." });
+    const source = z.uuid().safeParse(request.params.id).success ? await getSource(deps.sql, request.params.id) : null;
+    if (!source) return reply.code(404).send({ error: "not_found", message: "Quelle nicht gefunden." });
+    const user = parsed.data.userId ? await getUser(deps.sql, parsed.data.userId) : null;
+    if (parsed.data.userId && !user?.active) return reply.code(400).send({ error: "invalid", message: "Diese Person ist nicht aktiv." });
+    if ((source.responsible?.userId ?? null) !== parsed.data.userId) {
+      await deps.sql.begin(async (tx) => {
+        await tx`update sources set responsible_user_id = ${parsed.data.userId} where id = ${source.id}`;
+        await appendAuditTx(tx, {
+          category: "admin",
+          action: "source.responsible_changed",
+          actorUserId: session.user.id,
+          actorLabel: userLabel(session.user),
+          targetType: "source",
+          targetId: source.id,
+          details: { source: source.name, from: source.responsible?.label ?? null, to: user ? userLabel(user) : null },
+        });
+      });
+    }
     return reply.send({ source: await getSource(deps.sql, source.id) });
   });
 

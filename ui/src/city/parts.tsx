@@ -1,5 +1,5 @@
 import { Tooltip } from "@mantine/core";
-import { IconBolt, IconCheck, IconEye, IconInfoCircle, IconPencil, IconX } from "@tabler/icons-react";
+import { IconBolt, IconEye, IconInfoCircle, IconPencil, IconX } from "@tabler/icons-react";
 import { CLASSIFICATION_HINTS, CLASSIFICATION_LABELS, CLASSIFICATIONS, type ActionLevel, type Classification, type CityObject } from "../api";
 import { classificationLock, lockReason } from "./lock";
 
@@ -113,7 +113,7 @@ export function LevelIcon({ level, size = 14 }: { level: ActionLevel; size?: num
 
 /**
  * Schalter 👁 Lesen, ✏️ Schreiben oder ⚡ Ausführen (KONZEPT.md, Abschnitt 14):
- * „na“ = nicht möglich (gestrichelt, Grund im Tooltip), „off“ = grauer Rahmen, „on“ = in der Akzentfarbe gefüllt mit Haken.
+ * „na“ = nicht möglich (gestrichelt, Grund im Tooltip), „off“ = graues Symbol, „on“ = in der Akzentfarbe gefüllt. Das Symbol bleibt immer gleich.
  */
 export function RightToggle({
   level,
@@ -146,7 +146,7 @@ export function RightToggle({
         disabled={disabled || state === "na"}
         onClick={onToggle}
       >
-        {state === "on" ? <IconCheck size={14} stroke={2.4} /> : <LevelIcon level={level} />}
+        <LevelIcon level={level} />
       </button>
     </Tooltip>
   );
@@ -166,13 +166,11 @@ export function InfoLabel({ children, info }: { children: React.ReactNode; info:
   );
 }
 
-/** Kopfzeile über den Schaltern. */
 /**
  * Kopf über den Schaltern 👁 ✏️ ⚡. Gleicher Aufbau wie eine Zeile (Platz für den Zurück-Pfeil, Abstand 4 px,
- * je 28 px), damit die Symbole genau über den Schaltern stehen. `trailing`: Zeilen haben rechts noch den Pfeil zum
- * Aufklappen.
+ * je 28 px), damit die Symbole genau über den Schaltern stehen.
  */
-export function ToggleHeads({ trailing = false }: { trailing?: boolean }) {
+export function ToggleHeads() {
   return (
     <span className="dt-toggles" style={{ gap: 4 }} aria-hidden="true">
       <span style={{ width: 20 }} />
@@ -183,7 +181,6 @@ export function ToggleHeads({ trailing = false }: { trailing?: boolean }) {
           </span>
         </Tooltip>
       ))}
-      {trailing && <span style={{ width: 20 }} />}
     </span>
   );
 }

@@ -8,7 +8,7 @@ import { buildServer } from "../src/web/server.js";
 import { startWorker } from "../src/worker/worker.js";
 import { NC_APP_PASSWORD, NC_USER, startFakeNextcloud, type FakeNextcloud } from "./fake-nextcloud.js";
 import { connectMcp } from "./mcp-client.js";
-import { resetDatabase, silentLogger, testDb, testDeps } from "./helpers.js";
+import { customAccessByDefault, resetDatabase, silentLogger, testDb, testDeps } from "./helpers.js";
 
 /**
  * M4c „Dateien über kurzlebige Adressen“, Ende-zu-Ende über echtes HTTP und einen MCP-Client (KONZEPT.md, Abschnitt 8):
@@ -63,6 +63,7 @@ beforeAll(async () => {
 
   await resetDatabase(sql);
   await migrate(sql);
+  await customAccessByDefault(sql);
   await sql`update setup_state set completed_at = now()`;
   const deps = testDeps(sql);
   app = buildServer(deps, { uiDir: "/nicht/vorhanden" });

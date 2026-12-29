@@ -1,3 +1,4 @@
+import { globalLevelFor, type AccessMode } from "../../src/shared/access";
 /** Schmale Hülle um fetch: JSON rein, JSON raus, Fehler mit verständlicher Meldung. */
 
 export class ApiError extends Error {
@@ -170,6 +171,8 @@ export interface CityObject {
   kind: string;
   parentId: string | null;
   /** Persönliches Postfach (und seine Ordner): gehört dieser Person. */
+  /** Stufe für alle Personen mit „Wie global“. */
+  globalLevel: ActionLevel | null;
   ownerUserId: string | null;
   classification: Classification;
   /** Einstufung vom Elternobjekt geerbt, nicht selbst gesetzt. */
@@ -257,6 +260,8 @@ export interface CitySource {
   pendingAccessRequestedBy?: string | null;
   pendingAccessRequestedByLabel?: string | null;
   accessWithoutSecondPerson?: boolean;
+  /** Zuständige Person (nur Admins und Prüfer sehen sie). */
+  responsible?: { userId: string; label: string; active: boolean } | null;
   /** Höchste Einstellung, die der Connector kennt (Nextcloud: Lesen + Entwürfe). */
   maxAccessLevel: ActionLevel;
   /** Aktionskatalog des Connectors (für die Aktionen pro Bereich). */
@@ -373,9 +378,6 @@ export interface Grant {
   read: boolean;
   write: boolean;
   execute: boolean;
-  grantedAt: string;
-  grantedByLabel: string | null;
-  selfGranted: boolean;
   /** Vom Elternobjekt geerbt, nicht selbst gesetzt. */
   inherited?: boolean;
 }
@@ -386,7 +388,10 @@ export interface City {
   canEdit: boolean;
   sources: CitySource[];
   residents: Resident[];
+  /** Einzelne Rechte aus Quellen mit „Angepasst“. Alle Rechte einer Person liefert personGrants. */
   grants: Grant[];
+  /** Zugriff pro Person und Quelle. Fehlt ein Eintrag, gilt „Wie global“. */
+  access: { userId: string; sourceId: string; mode: AccessMode }[];
   templates: Record<McpTemplate, string>;
   /** Aktionskatalog für die Vorlage „Benutzerdefiniert“. */
   catalog: { sourceId: string; kind: string; label: string; actions: { key: string; label: string; level: ActionLevel }[] }[];
@@ -492,9 +497,10 @@ export interface TaskMcp {
 
 export interface Task {
   id: string;
-  rule: AlarmRuleId;
+  /** „security_expired“ ist die Erinnerung der Sicherheits-Übersicht, sie schließt sich selbst. */
+  rule: AlarmRuleId | "security_expired";
   ruleLabel: string;
-  subjectType: "mcp" | "user" | "source";
+  subjectType: "mcp" | "user" | "source" | "security";
   subjectId: string;
   title: string;
   details: {
@@ -532,4 +538,23 @@ export function formatRelative(iso: string | null | undefined): string {
   const hours = Math.round(minutes / 60);
   if (hours < 24) return `vor ${hours} Std.`;
   return formatDateTime(iso);
+}
+
+export function accessModeOf(city: Pick<City, "access">, userId: string | null, sourceId: string): AccessMode {
+  return city.access.find((entry) => entry.userId === userId && entry.sourceId === sourceId)?.mode ?? "global";
+}
+
+/** Alle Rechte einer Person nach Objekt: einzeln vergebene und die aus „Wie global“. */
+export function personGrants(city: Pick<City, "sources" | "grants" | "access">, userId: string | null): Map<string, Grant> {
+  const map = new Map<string, Grant>();
+  if (!userId) return map;
+  for (const grant of city.grants) if (grant.userId === userId) map.set(grant.objectId, grant);
+  for (const source of city.sources) {
+    if (accessModeOf(city, userId, source.id) !== "global") continue;
+    for (const object of source.objects) {
+      const level = globalLevelFor(object, object.globalLevel, userId);
+      if (level) map.set(object.id, { userId, objectId: object.id, read: true, write: level !== "read", execute: level === "execute" });
+    }
+  }
+  return map;
 }

@@ -1,9 +1,7 @@
-import { Alert, Badge, Button, Checkbox, Group, HoverCard, Menu, PasswordInput, Select, Text, TextInput, Tooltip } from "@mantine/core";
+import { Alert, Badge, Button, Checkbox, Group, HoverCard, Menu, PasswordInput, Popover, Select, Text, TextInput, Tooltip } from "@mantine/core";
 import {
   IconArrowBackUp,
   IconCheck,
-  IconChevronDown,
-  IconChevronRight,
   IconDots,
   IconExternalLink,
   IconInfoCircle,
@@ -13,7 +11,8 @@ import {
   IconSearch,
   IconX,
 } from "@tabler/icons-react";
-import { Fragment, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ACCESS_MODE_LABELS, type AccessMode } from "../../../src/shared/access";
 import {
   ACCESS_LABELS,
   api,
@@ -56,6 +55,8 @@ const HEALTH_LABELS = { green: "in Ordnung", yellow: "Hinweis", red: "Achtung", 
 export interface SourcePopupProps {
   source: CitySource;
   person: Resident | null;
+  /** Zugriff der gewählten Person auf diese Quelle. */
+  mode: AccessMode | null;
   grants: Map<string, Grant>;
   canEdit: boolean;
   /** Prüfer und Admins sehen den Zustand. */
@@ -77,32 +78,29 @@ export interface SourcePopupProps {
   onAccount: (method: "put" | "post" | "delete", path: string, body: unknown, success: string) => Promise<boolean>;
   onSync: () => void;
   onRename: (name: string) => void;
+  onResponsible: (userId: string | null) => void;
   onDelete: () => void;
 }
 
 export function SourcePopup(props: SourcePopupProps) {
-  const { source, person, grants, canEdit, full } = props;
+  const { source, person, mode, grants, canEdit, full } = props;
   const [query, setQuery] = useState("");
   const [renaming, setRenaming] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [ending, setEnding] = useState(false);
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const toggleExpanded = (id: string) =>
-    setExpanded((current) => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
   /** Ohne gewählte Person sehen Admins und Prüfer die Grenzen der Bereiche. */
   const areaMode = !person && full;
   /** Noch nichts eingestuft: Rechte gibt es erst danach, also zuerst die Einstufung anbieten. */
   const classifyFirst = full && nothingClassified(source.objects);
 
-  const areaHelp =
-    "Die Schalter zeigen, was in jedem Bereich höchstens möglich ist; Unterordner übernehmen es vom Ordner darüber. Aufklappen zeigt die einzelnen Aktionen. " +
-    (canEdit ? "Bewohner wählen, um Rechte einer Person zu setzen." : "Bewohner wählen, um Rechte einer Person zu sehen.");
+  const areaHelp = areaMode
+    ? "Die Schalter in dieser Zeile gelten für die ganze Quelle, die darunter für einzelne Bereiche. Unterordner übernehmen sie vom Ordner darüber. Einzelne Aktionen stehen am Namen des Bereichs."
+    : mode === "global"
+      ? `Es gelten die Rechte der Quelle.${canEdit ? " Zum Ändern die Person abwählen oder in ihrer Quellen-Liste „Angepasst“ wählen." : ""}`
+      : mode === "none"
+        ? "Diese Person hat keinen Zugriff auf die Quelle."
+        : "Eigene Rechte dieser Person, höchstens so viel, wie die Quelle erlaubt.";
 
   /** Wessen Postfach das ist, wenn es einer Person zugeordnet ist. */
   const ownerName = (object: CityObject) => props.residents.find((resident) => resident.id === object.ownerUserId)?.name;
@@ -222,18 +220,35 @@ export function SourcePopup(props: SourcePopupProps) {
       )}
 
       <div className="dt-props">
-        {!classifyFirst && (
-          <>
-            <span className="label">Global</span>
-            <GlobalToggles source={source} canEdit={canEdit} busy={props.busy} onSet={props.onSetAccess} />
-          </>
-        )}
         <span className="label">Zugang</span>
         <span className="dt-ellipsis">{source.connection}</span>
         <span className="label">Ansicht</span>
-        <span>{person ? `Rechte von ${person.name}` : full ? "Global" : "Eigene Rechte"}</span>
+        <span>{person && mode ? `${person.name} · ${ACCESS_MODE_LABELS[mode]}` : "Global"}</span>
         {full && (
           <>
+            <span className="label">
+              <InfoLabel info="Wer für diese Quelle zuständig ist, z.B. für Einstufung und Zugriffe. Rechte entstehen dadurch nicht.">Zuständig</InfoLabel>
+            </span>
+            {canEdit ? (
+              <Select
+                size="xs"
+                aria-label="Zuständige Person"
+                placeholder="niemand"
+                clearable
+                searchable
+                disabled={props.busy}
+                value={source.responsible?.userId ?? null}
+                data={[
+                  ...props.residents.filter((resident) => resident.active).map((resident) => ({ value: resident.id, label: resident.name })),
+                  ...(source.responsible && !source.responsible.active
+                    ? [{ value: source.responsible.userId, label: `${source.responsible.label} (deaktiviert)`, disabled: true }]
+                    : []),
+                ]}
+                onChange={props.onResponsible}
+              />
+            ) : (
+              <span>{source.responsible ? `${source.responsible.label}${source.responsible.active ? "" : " (deaktiviert)"}` : "niemand"}</span>
+            )}
             <span className="label">Verbindung</span>
             <HealthStatus source={source} canEdit={canEdit} />
             <span className="label">Synchronisiert</span>
@@ -310,7 +325,7 @@ export function SourcePopup(props: SourcePopupProps) {
 
       {classifyFirst && <SourceClassify source={source} canEdit={canEdit} />}
 
-      <div style={{ display: "flex", flexDirection: "column" }}>
+      <div className={mode === "none" ? "dt-areas-off" : undefined} style={{ display: "flex", flexDirection: "column" }}>
         {!classifyFirst && source.objects.length > 10 && (
           <TextInput
             size="xs"
@@ -324,8 +339,8 @@ export function SourcePopup(props: SourcePopupProps) {
         )}
         {!classifyFirst && (
           <div className="dt-table-head">
-            {areaMode ? <InfoLabel info={areaHelp}>Bereich</InfoLabel> : <span>Bereich</span>}
-            {(person || areaMode) && <ToggleHeads trailing={!person && areaMode} />}
+            <InfoLabel info={areaHelp}>Bereich</InfoLabel>
+            {areaMode ? <GlobalToggles source={source} canEdit={canEdit} busy={props.busy} onSet={props.onSetAccess} /> : <ToggleHeads />}
           </div>
         )}
         {rows.length === 0 && (
@@ -339,17 +354,31 @@ export function SourcePopup(props: SourcePopupProps) {
           const states = toggleStates(object, level);
           const greyed = object.missing;
           const ownRow = grant !== undefined && !grant.inherited;
+          // „Wie global“ gibt ein persönliches Postfach nur der Person, der es gehört.
+          const foreign = mode === "global" && object.ownerUserId !== null && object.ownerUserId !== person?.id;
+          const editable = canEdit && mode === "custom";
           return (
-            <Fragment key={object.id}>
               <div
+                key={object.id}
                 className={`dt-area-row${depth > 0 ? " child" : ""}`}
                 style={{ opacity: greyed ? 0.45 : 1, ...(depth > 0 ? ({ "--depth": depth } as React.CSSProperties) : {}) }}
               >
                 <span className="dt-area-name">
                   <KindIcon object={object} />
-                  <span className="text" title={object.name}>
-                    {label}
-                  </span>
+                  {areaMode && object.area ? (
+                    <AreaDetails
+                      source={source}
+                      object={object}
+                      label={label}
+                      canEdit={canEdit}
+                      busy={props.busy}
+                      onSet={(disabledActions) => props.onSetArea(object.id, object.area!.level ?? "none", disabledActions)}
+                    />
+                  ) : (
+                    <span className="text" title={object.name}>
+                      {label}
+                    </span>
+                  )}
                   {canEdit && canRename(object) && <RenameFolder object={object} />}
                   {depth === 0 && ownerName(object) && <span className="dt-tag">{ownerName(object)}</span>}
                   {object.missing && <span className="dt-tag">verschwunden</span>}
@@ -359,14 +388,12 @@ export function SourcePopup(props: SourcePopupProps) {
                     object={object}
                     canEdit={canEdit}
                     busy={props.busy}
-                    expanded={expanded.has(object.id)}
-                    onExpand={() => toggleExpanded(object.id)}
                     onSet={(level) => props.onSetArea(object.id, level)}
                   />
                 )}
                 {person && (
                   <span className="dt-toggles" style={{ gap: 4 }}>
-                    {canEdit && object.parentId && ownRow ? (
+                    {editable && object.parentId && ownRow ? (
                       <Tooltip label="Zurück auf das Recht vom Ordner darüber" withArrow>
                         <button type="button" className="dt-reset" aria-label={`${object.name}: Recht wieder erben`} disabled={props.busy} onClick={() => props.onSetGrant(object.id, "inherit")}>
                           <IconArrowBackUp size={14} />
@@ -380,27 +407,16 @@ export function SourcePopup(props: SourcePopupProps) {
                         key={target}
                         level={target}
                         objectName={object.name}
-                        state={states[target]}
+                        state={foreign ? "na" : states[target]}
                         inherited={grant?.inherited ?? false}
-                        reason={reasonFor(object, target, level)}
-                        disabled={!canEdit || props.busy}
+                        reason={reasonFor(object, target, level) ?? (foreign ? "persönliches Postfach, nur mit „Angepasst“" : null)}
+                        disabled={!editable || props.busy}
                         onToggle={() => props.onSetGrant(object.id, nextLevel(level, target))}
                       />
                     ))}
                   </span>
                 )}
               </div>
-              {areaMode && object.area && expanded.has(object.id) && (
-                <AreaActions
-                  source={source}
-                  object={object}
-                  depth={depth}
-                  canEdit={canEdit}
-                  busy={props.busy}
-                  onSet={(disabledActions) => props.onSetArea(object.id, object.area!.level ?? "none", disabledActions)}
-                />
-              )}
-            </Fragment>
           );
         })}
       </div>
@@ -481,9 +497,8 @@ function HealthStatus({ source, canEdit }: { source: CitySource; canEdit: boolea
   );
 }
 
-/** Schalter 👁 ✏️ ⚡ der Admin-Ebene für einen Bereich, mit Zurück-Pfeil und Aufklappen der Aktionen. */
 /**
- * „Global“ der Quelle als dieselben drei Schalter wie bei den Bereichen: Der angeklickte Schalter wird die Stufe,
+ * „Global“ der Quelle in der Kopfzeile der Bereiche, als dieselben drei Schalter wie bei den Bereichen: Der angeklickte Schalter wird die Stufe,
  * „Lesen“ ist das Mindeste.
  */
 function GlobalToggles({ source, canEdit, busy, onSet }: { source: CitySource; canEdit: boolean; busy: boolean; onSet: (level: ActionLevel) => void }) {
@@ -493,12 +508,12 @@ function GlobalToggles({ source, canEdit, busy, onSet }: { source: CitySource; c
   const state = (target: ActionLevel): ToggleState =>
     lock ? "na" : rank >= LEVEL_RANK[target] ? "on" : LEVEL_RANK[target] <= LEVEL_RANK[max] ? "off" : "na";
   return (
-    <span className="dt-toggles" style={{ gap: 4 }} title={lock ? undefined : ACCESS_LABELS[source.accessLevel]}>
+    <span className="dt-toggles" style={{ gap: 4 }}>
       {(["read", "draft", "execute"] as const).map((target) => (
         <RightToggle
           key={target}
           level={target}
-          objectName="Global"
+          objectName="Global, ganze Quelle"
           state={state(target)}
           reason={lock ?? `Diese Quelle geht höchstens bis „${ACCESS_LABELS[max]}“`}
           disabled={!canEdit || busy || (target === "read" && rank === 1)}
@@ -512,19 +527,16 @@ function GlobalToggles({ source, canEdit, busy, onSet }: { source: CitySource; c
   );
 }
 
+/** Schalter 👁 ✏️ ⚡ der Admin-Ebene für einen Bereich, mit Zurück-Pfeil. */
 function AreaToggles({
   object,
   canEdit,
   busy,
-  expanded,
-  onExpand,
   onSet,
 }: {
   object: CityObject;
   canEdit: boolean;
   busy: boolean;
-  expanded: boolean;
-  onExpand: () => void;
   onSet: (level: AreaLevel | "inherit") => void;
 }) {
   const area = object.area!;
@@ -557,12 +569,47 @@ function AreaToggles({
           onToggle={() => onSet(nextLevel(area.level, target) ?? "none")}
         />
       ))}
-      <Tooltip label={expanded ? "Aktionen zuklappen" : "Einzelne Aktionen"} withArrow openDelay={300}>
-        <button type="button" className="dt-reset" aria-expanded={expanded} aria-label={`${object.name}: einzelne Aktionen`} onClick={onExpand}>
-          {expanded ? <IconChevronDown size={14} /> : <IconChevronRight size={14} />}
-        </button>
-      </Tooltip>
     </span>
+  );
+}
+
+/**
+ * Name eines Bereichs mit seinen einzelnen Aktionen als Tooltip: öffnet beim Überfahren, Klick oder Enter hält ihn
+ * offen (Tastatur und Touch). Ein Popover, weil sich die Aktionen darin abschalten lassen.
+ */
+function AreaDetails(props: { source: CitySource; object: CityObject; label: string; canEdit: boolean; busy: boolean; onSet: (disabledActions: string[]) => void }) {
+  const { object, label } = props;
+  const [open, setOpen] = useState<"hover" | "pinned" | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const hover = (over: boolean) => {
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setOpen((current) => (current === "pinned" ? current : over ? "hover" : null)), over ? 250 : 200);
+  };
+  return (
+    <Popover opened={open !== null} onDismiss={() => setOpen(null)} position="left" withArrow shadow="md" width={300} trapFocus={open === "pinned"} returnFocus>
+      <Popover.Target>
+        <button
+          type="button"
+          className="dt-area-details"
+          aria-label={`${object.name}: einzelne Aktionen`}
+          onMouseEnter={() => hover(true)}
+          onMouseLeave={() => hover(false)}
+          onClick={() => {
+            window.clearTimeout(timer.current);
+            setOpen((current) => (current === "pinned" ? null : "pinned"));
+          }}
+        >
+          <span className="text">{label}</span>
+        </button>
+      </Popover.Target>
+      <Popover.Dropdown p="sm" onMouseEnter={() => hover(true)} onMouseLeave={() => hover(false)}>
+        <Text size="sm" fw={500} mb={8} style={{ overflowWrap: "anywhere" }}>
+          {object.name}
+        </Text>
+        <AreaActions {...props} />
+      </Popover.Dropdown>
+    </Popover>
   );
 }
 
@@ -570,14 +617,12 @@ function AreaToggles({
 function AreaActions({
   source,
   object,
-  depth,
   canEdit,
   busy,
   onSet,
 }: {
   source: CitySource;
   object: CityObject;
-  depth: number;
   canEdit: boolean;
   busy: boolean;
   onSet: (disabledActions: string[]) => void;
@@ -587,7 +632,7 @@ function AreaActions({
   const rank = !lock && area.level ? LEVEL_RANK[area.level] : 0;
   const disabled = new Set(area.disabledActions);
   return (
-    <div className="dt-area-actions" style={{ paddingLeft: 12 + depth * 16 }}>
+    <div className="dt-area-actions">
       {(["read", "draft", "execute"] as const).map((level) => {
         const actions = source.actions.filter((action) => action.level === level && (!action.objectKinds || action.objectKinds.includes(object.kind)));
         if (actions.length === 0) return null;

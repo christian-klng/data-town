@@ -9,6 +9,7 @@ import { processOutbox, purgeOutbox } from "../notify/outbox.js";
 import { purgeTransfers } from "../mcp/transfers.js";
 import { purgeExpiredOAuth } from "../oauth/oauth.js";
 import { checkForUpdate } from "../ops/updates.js";
+import { remindSecurity } from "../security/reminder.js";
 import { syncDueSources } from "../sources/sources.js";
 import { retentionDue, runRetention } from "../audit/retention.js";
 
@@ -114,6 +115,17 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
     return retaining;
   };
 
+  /** Abgelaufene Punkte der Sicherheits-Übersicht (KONZEPT.md, Abschnitt 17). */
+  let reminding: Promise<void> | null = null;
+  const reminder = (): Promise<void> => {
+    reminding ??= remindSecurity(sql)
+      .catch((error: unknown) => logger.error({ err: error }, "Erinnerung der Sicherheits-Übersicht fehlgeschlagen"))
+      .finally(() => {
+        reminding = null;
+      });
+    return reminding;
+  };
+
   let updating: Promise<void> | null = null;
   const updates = (): Promise<void> => {
     if (config.UPDATE_CHECK !== true) return Promise.resolve();
@@ -132,9 +144,13 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
   }, config.WORKER_HEARTBEAT_SECONDS * 1000);
   const alarmTimer = setInterval(() => void alarms(), ALARM_INTERVAL_MS);
   const outboxTimer = setInterval(() => void send(), OUTBOX_INTERVAL_MS);
-  const retentionTimer = setInterval(() => void retention(), RETENTION_CHECK_MS);
+  const retentionTimer = setInterval(() => {
+    void retention();
+    void reminder();
+  }, RETENTION_CHECK_MS);
   const updateTimer = setInterval(() => void updates(), UPDATE_INTERVAL_MS);
   void retention();
+  void reminder();
   void sync();
   void alarms();
   void updates();
@@ -148,7 +164,7 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
       clearInterval(outboxTimer);
       clearInterval(retentionTimer);
       clearInterval(updateTimer);
-      await Promise.all([syncing, alarming, sending, retaining, updating]);
+      await Promise.all([syncing, alarming, sending, retaining, reminding, updating]);
       await sql`delete from worker_heartbeat where worker_id = ${workerId}`;
       logger.info({ workerId }, "Worker beendet");
     },

@@ -12,7 +12,7 @@ import type { DatabaseConfig } from "../src/connectors/database/types.js";
 import { migrate } from "../src/db/migrate.js";
 import { buildServer } from "../src/web/server.js";
 import { connectMcp } from "./mcp-client.js";
-import { resetDatabase, TEST_DATABASE_URL, testDb, testDeps } from "./helpers.js";
+import { customAccessByDefault, resetDatabase, TEST_DATABASE_URL, testDb, testDeps } from "./helpers.js";
 import { available, DB_PASSWORD, ENGINES, type DatabaseEngine, prepare, startTlsProxy, TARGETS } from "./test-databases.js";
 
 /** M16 „Datenbank“: fünf Datenbanken, Ende-zu-Ende gegen echte Server und mit echtem MCP-Client. */
@@ -45,6 +45,7 @@ const setup = (engine: DatabaseEngine, change: object = {}) =>
 beforeAll(async () => {
   await resetDatabase(sql);
   await migrate(sql);
+  await customAccessByDefault(sql);
   await sql`update setup_state set completed_at = now()`;
   const deps = testDeps(sql);
   app = buildServer(deps, { uiDir: "/nicht/vorhanden" });

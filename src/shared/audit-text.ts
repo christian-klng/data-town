@@ -1,7 +1,9 @@
 /**
  * Lesbare Texte für das Protokoll. Geteilt von Oberfläche (Protokoll, Mein Protokoll, Prüfbericht) und Server
- * (CSV-Export), damit beide dasselbe zeigen. Ohne Abhängigkeiten.
+ * (CSV-Export), damit beide dasselbe zeigen. Ohne fremde Abhängigkeiten.
  */
+
+import { ACCESS_MODE_LABELS, type AccessMode } from "./access.js";
 
 export interface AuditTextEntry {
   category: "login" | "admin" | "mcp" | "system";
@@ -33,6 +35,7 @@ export const ACTION_LABELS: Record<string, string> = {
   "source.created": "Quelle angebunden",
   "source.probed": "Anbindung geprüft",
   "source.renamed": "Quelle umbenannt",
+  "source.responsible_changed": "Zuständige Person geändert",
   "source.deleted": "Quelle entfernt",
   "source.synced": "Quelle synchronisiert",
   "source.access_changed": "Einstellung der Quelle geändert",
@@ -42,6 +45,7 @@ export const ACTION_LABELS: Record<string, string> = {
   "object.classified": "Objekt eingestuft",
   "object.renamed": "Bereich umbenannt",
   "grant.changed": "Recht geändert",
+  "access.changed": "Zugriff auf Quelle geändert",
   "area.limit_changed": "Grenze des Bereichs geändert",
   "mcp.created": "MCP angelegt",
   "mcp.renamed": "MCP umbenannt",
@@ -98,6 +102,8 @@ export const ACTION_LABELS: Record<string, string> = {
   "retention.approved": "Löschfrist-Änderung zugestimmt",
   "retention.discarded": "Löschfrist-Änderung verworfen",
   "reviewers.notified": "Prüfer benachrichtigt",
+  "security.answered": "Sicherheitsfrage beantwortet",
+  "security.access_reviewed": "Zugriffe geprüft",
 };
 
 const ALARM_RULES: Record<string, string> = {
@@ -105,6 +111,7 @@ const ALARM_RULES: Record<string, string> = {
   personal_queries: "Viele Abfragen auf 🟡 Daten",
   failed_logins: "Mehrere fehlgeschlagene Logins",
   source_red: "Quelle steht auf 🔴",
+  security_expired: "Sicherheits-Übersicht",
 };
 const ALARM_FIELDS: Record<string, string> = { enabled: "an", threshold: "Schwelle", minimum: "Untergrenze", windowMinutes: "Minuten", actions: "Aktionen" };
 const CHANNELS: Record<string, string> = { email: "E-Mail", sms: "SMS" };
@@ -213,6 +220,10 @@ export function describeAudit(entry: AuditTextEntry): string {
       return `${String(d.source ?? "")}: ${String(d.from ?? "")} → ${String(d.to ?? "")}`;
     case "grant.changed":
       return `${String(d.user ?? "")} · ${String(d.source ?? "")} / ${String(d.object ?? "")}: ${rights(d.from)} → ${d.inherit ? "geerbt: " : ""}${rights(d.to)}${d.exception ? " (Ausnahme)" : ""}${d.selfGranted ? " (selbst vergeben)" : ""}`;
+    case "access.changed": {
+      const mode = (value: unknown) => ACCESS_MODE_LABELS[value as AccessMode] ?? String(value);
+      return `${String(d.user ?? "")} · ${String(d.source ?? "")}: ${mode(d.from)} → ${mode(d.to)}${d.selfGranted ? " (selbst vergeben)" : ""}`;
+    }
     case "area.limit_changed": {
       const level = (value: unknown) => (value === null || value === undefined ? "wie darüber" : (AREA_TEXT[String(value)] ?? String(value)));
       const off = Array.isArray(d.disabledActions) && d.disabledActions.length ? ` (aus: ${d.disabledActions.join(", ")})` : "";
@@ -305,6 +316,12 @@ export function describeAudit(entry: AuditTextEntry): string {
       return `${String(d.from ?? "")} → ${String(d.to ?? "")} Tage${typeof d.reason === "string" ? ` · ${d.reason}` : ""}${d.withoutReviewer ? " (ohne Prüfer)" : ""}`;
     case "reviewers.notified":
       return `${d.kind === "waiting" ? "wartet auf Freigabe" : "Freigabe ohne zweite Person"} (${String(d.occasion ?? "")}): ${String(d.recipients ?? 0)} Prüfer${d.status === "not_configured" ? ", nicht gesendet: kein E-Mail-Versand eingerichtet" : ""}`;
+    case "source.responsible_changed":
+      return `${String(d.source ?? "")}: ${String(d.from ?? "niemand")} → ${String(d.to ?? "niemand")}`;
+    case "security.access_reviewed":
+      return d.people === 1 ? "1 Person" : `${String(d.people ?? "")} Personen`;
+    case "security.answered":
+      return `Frage ${String(d.number ?? "")}: ${String(d.question ?? "")} → ${String(d.answer ?? "")}`;
     case "mcp.disabled":
       return `${String(d.mcp ?? "")}${d.automatic ? ` · automatisch durch Regel „${ALARM_RULES[String(d.rule)] ?? ""}“` : ""}`;
     case "mcp.enabled":

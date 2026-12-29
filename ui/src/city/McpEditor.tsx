@@ -3,6 +3,7 @@ import { IconArrowBackUp } from "@tabler/icons-react";
 import { useMemo, useState } from "react";
 import {
   grantLevel,
+  personGrants,
   WEEKDAY_LABELS,
   type ActionLevel,
   type AlarmOverride,
@@ -54,7 +55,7 @@ export function McpEditor({
   onCancel,
 }: {
   initial: McpEditorValue;
-  city: Pick<City, "viewer" | "templates" | "catalog" | "sources" | "grants">;
+  city: Pick<City, "viewer" | "templates" | "catalog" | "sources" | "grants" | "access">;
   /** Person, der der MCP gehört: Bereiche zeigen nur ihre Rechte. */
   personId: string;
   withName: boolean;
@@ -264,15 +265,15 @@ function McpAreas({
   value,
   onChange,
 }: {
-  city: Pick<City, "sources" | "grants">;
+  city: Pick<City, "sources" | "grants" | "access">;
   personId: string;
   sourceIds: string[] | null;
   value: Record<string, AreaLevel>;
   onChange: (value: Record<string, AreaLevel>) => void;
 }) {
   const personLevels = useMemo(
-    () => new Map(city.grants.filter((grant) => grant.userId === personId && grant.read).map((grant) => [grant.objectId, grantLevel(grant)])),
-    [city.grants, personId],
+    () => new Map([...personGrants(city, personId).values()].filter((grant) => grant.read).map((grant) => [grant.objectId, grantLevel(grant)])),
+    [city, personId],
   );
   const parents = useMemo(() => new Map(city.sources.flatMap((source) => source.objects.map((object) => [object.id, object.parentId] as const))), [city.sources]);
   const sources = city.sources

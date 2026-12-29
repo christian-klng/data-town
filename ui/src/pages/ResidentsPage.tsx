@@ -1,7 +1,7 @@
 import { Alert, Badge, Loader, Table, Text, TextInput } from "@mantine/core";
 import { IconSearch } from "@tabler/icons-react";
 import { useMemo, useState } from "react";
-import { formatRelative } from "../api";
+import { formatRelative, personGrants } from "../api";
 import { navigate } from "../router";
 import { useCity } from "../shell";
 
@@ -18,7 +18,7 @@ export function ResidentsPage() {
     return city.residents
       .filter((resident) => !needle || `${resident.name} ${resident.email}`.toLowerCase().includes(needle))
       .map((resident) => {
-        const own = city.grants.filter((grant) => grant.userId === resident.id && grant.read);
+        const own = [...personGrants(city, resident.id).values()].filter((grant) => grant.read);
         const lastUsed = resident.mcps
           .flatMap((mcp) => mcp.connectionList.map((c) => c.lastUsedAt ?? c.createdAt))
           .sort()

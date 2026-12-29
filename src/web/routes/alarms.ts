@@ -3,7 +3,7 @@ import { z } from "zod";
 import { appendAudit, appendAuditTx } from "../../audit/audit.js";
 import { getUserLink } from "../../auth/accounts.js";
 import { getUser, userLabel } from "../../auth/users.js";
-import { completeTask, getTask, listTasks } from "../../alarms/tasks.js";
+import { completeTask, getTask, listTasks, SECURITY_TASK_RULE } from "../../alarms/tasks.js";
 import {
   ALARM_ACTIONS,
   ALARM_RULE_IDS,
@@ -356,6 +356,9 @@ export function registerAlarmRoutes(app: FastifyInstance, deps: AppDeps): void {
     if (!parsed.success) return reply.code(400).send({ error: "invalid", message: firstIssue(parsed.error) });
     const task = z.uuid().safeParse(request.params.id).success ? await getTask(deps.sql, request.params.id) : null;
     if (!task || task.status !== "open") return reply.code(404).send({ error: "not_found", message: "Keine offene Aufgabe mit dieser Kennung." });
+    if (task.rule === SECURITY_TASK_RULE) {
+      return reply.code(409).send({ error: "automatic", message: "Diese Aufgabe schließt sich selbst, sobald alles neu bestätigt ist." });
+    }
     const by = { id: session.user.id, label: userLabel(session.user) };
     await deps.sql.begin(async (tx) => {
       if (!(await completeTask(tx, task.id, by, parsed.data.note))) return;

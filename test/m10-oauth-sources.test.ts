@@ -8,7 +8,7 @@ import { migrate } from "../src/db/migrate.js";
 import { buildServer } from "../src/web/server.js";
 import { CLIENT, startFakeProviders, type FakeProviders } from "./fake-oauth-providers.js";
 import { connectMcp } from "./mcp-client.js";
-import { resetDatabase, testDb, testDeps } from "./helpers.js";
+import { customAccessByDefault, resetDatabase, testDb, testDeps } from "./helpers.js";
 
 /**
  * M10 „OAuth-Quellen“ Ende-zu-Ende: Ein Admin meldet Notion, Miro und MS Teams mit seiner eigenen OAuth-App an,
@@ -125,6 +125,7 @@ beforeAll(async () => {
 
   await resetDatabase(sql);
   await migrate(sql);
+  await customAccessByDefault(sql);
   await sql`update setup_state set completed_at = now()`;
   deps = { ...testDeps(sql), fetch: providers.fetch };
   app = buildServer(deps, { uiDir: "/nicht/vorhanden" });

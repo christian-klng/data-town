@@ -2,7 +2,8 @@ import { Alert, Button, Center, Loader } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { IconBuildingCommunity, IconList, IconPlus } from "@tabler/icons-react";
 import { useEffect, useMemo, useState } from "react";
-import { ACCESS_LABELS, api, ApiError, formatRelative, grantLevel, type ActionLevel, type AreaLevel, type CitySource, type Grant, type Mcp, type Me } from "../api";
+import type { AccessMode } from "../../../src/shared/access";
+import { ACCESS_LABELS, accessModeOf, api, ApiError, formatRelative, grantLevel, personGrants, type ActionLevel, type AreaLevel, type CitySource, type Grant, type Mcp, type Me } from "../api";
 import { AddSourcePopup, SourcePickerModal, type SourceType } from "../city/AddSourcePopup";
 import { CityMap, HEALTH_COLORS, sourceIcon, type Access } from "../city/CityMap";
 import type { McpEditorValue } from "../city/McpEditor";
@@ -54,11 +55,7 @@ export function CityPage({ me }: { me: Me }) {
   const source = sources.find((s) => s.id === sourceId) ?? null;
   const person = city?.residents.find((r) => r.id === personId) ?? null;
 
-  const grants = useMemo(() => {
-    const map = new Map<string, Grant>();
-    for (const grant of city?.grants ?? []) if (grant.userId === personId) map.set(grant.objectId, grant);
-    return map;
-  }, [city, personId]);
+  const grants = useMemo(() => (city ? personGrants(city, personId) : new Map<string, Grant>()), [city, personId]);
 
   const access = useMemo(() => {
     const map = new Map<string, Access>();
@@ -113,11 +110,18 @@ export function CityPage({ me }: { me: Me }) {
   const setGrant = (objectId: string, level: ActionLevel | null | "inherit") =>
     run(() => api.put("/api/admin/grants", { userId: personId, objectId, level: level ?? "none" }));
 
+  const setMode = async (id: string, mode: AccessMode) => {
+    const done = await run(() => api.put("/api/admin/source-access", { userId: personId, sourceId: id, mode }));
+    // Zum Anpassen gleich die Bereiche zeigen.
+    if (done && mode === "custom" && id !== sourceId) select({ quelle: id });
+  };
+
   const sourceActions = (s: CitySource) => ({
     onSetArea: (objectId: string, level: AreaLevel | "inherit", disabledActions?: string[]) =>
       run(() => api.put(`/api/admin/areas/${objectId}`, { level, ...(disabledActions ? { disabledActions } : {}) })),
     onSync: () => run(() => api.post(`/api/admin/sources/${s.id}/sync`), "Synchronisiert."),
     onRename: (name: string) => run(() => api.patch(`/api/admin/sources/${s.id}`, { name })),
+    onResponsible: (userId: string | null) => run(() => api.put(`/api/admin/sources/${s.id}/responsible`, { userId })),
     onDelete: () =>
       run(async () => {
         await api.delete(`/api/admin/sources/${s.id}`);
@@ -289,6 +293,7 @@ export function CityPage({ me }: { me: Me }) {
         <SourcePopup
           source={source}
           person={person}
+          mode={person ? accessModeOf(city, person.id, source.id) : null}
           grants={grants}
           canEdit={city.canEdit}
           full={full}
@@ -316,6 +321,7 @@ export function CityPage({ me }: { me: Me }) {
           onTab={setTab}
           onClose={() => (isEmployee ? undefined : select({ person: null }))}
           onPickSource={(id) => select({ quelle: id === sourceId ? null : id })}
+          onSetMode={(id, mode) => void setMode(id, mode)}
           {...mcpActions}
         />
       )}

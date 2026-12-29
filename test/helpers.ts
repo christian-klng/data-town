@@ -74,3 +74,20 @@ export async function pgToolsBinDir(): Promise<string | undefined> {
   }
   return dir;
 }
+
+/**
+ * Stellt jede Person in jeder Quelle auf „Angepasst“, auch künftige. Für Tests, die einzelne Rechte prüfen: Dort hat
+ * niemand etwas, bis es vergeben wird. Den Standard „Wie global“ prüft source-access.test.ts.
+ */
+export async function customAccessByDefault(sql: Sql): Promise<void> {
+  await sql.unsafe(`
+    create function test_custom_access() returns trigger language plpgsql as $$ begin
+      insert into user_source_access (user_id, source_id, mode)
+        select u.id, s.id, 'custom' from users u cross join sources s on conflict do nothing;
+      return null;
+    end $$;
+    create trigger test_custom_access after insert on users for each statement execute function test_custom_access();
+    create trigger test_custom_access after insert on sources for each statement execute function test_custom_access();
+    insert into user_source_access (user_id, source_id, mode) select u.id, s.id, 'custom' from users u cross join sources s
+      on conflict do nothing;`);
+}
