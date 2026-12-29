@@ -19,6 +19,7 @@ interface Report {
     id: string;
     name: string;
     kind: string;
+    responsible: string | null;
     access: string;
     accessWithoutSecondPerson: boolean;
     pendingAccess: string | null;
@@ -158,6 +159,7 @@ export function ReportPage() {
             <Table.Tr>
               <Table.Th>Quelle</Table.Th>
               <Table.Th>Art</Table.Th>
+              <Table.Th>Zuständig</Table.Th>
               <Table.Th>Global</Table.Th>
               <Table.Th>Ampel</Table.Th>
               <Table.Th>Not-Aus</Table.Th>
@@ -168,6 +170,7 @@ export function ReportPage() {
               <Table.Tr key={source.id}>
                 <Table.Td>{source.name}</Table.Td>
                 <Table.Td>{source.kind}</Table.Td>
+                <Table.Td>{source.responsible ?? "–"}</Table.Td>
                 <Table.Td>
                   {source.access}
                   {source.accessWithoutSecondPerson && (

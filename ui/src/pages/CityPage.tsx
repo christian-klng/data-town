@@ -121,6 +121,7 @@ export function CityPage({ me }: { me: Me }) {
       run(() => api.put(`/api/admin/areas/${objectId}`, { level, ...(disabledActions ? { disabledActions } : {}) })),
     onSync: () => run(() => api.post(`/api/admin/sources/${s.id}/sync`), "Synchronisiert."),
     onRename: (name: string) => run(() => api.patch(`/api/admin/sources/${s.id}`, { name })),
+    onResponsible: (userId: string | null) => run(() => api.put(`/api/admin/sources/${s.id}/responsible`, { userId })),
     onDelete: () =>
       run(async () => {
         await api.delete(`/api/admin/sources/${s.id}`);

@@ -78,6 +78,7 @@ export interface SourcePopupProps {
   onAccount: (method: "put" | "post" | "delete", path: string, body: unknown, success: string) => Promise<boolean>;
   onSync: () => void;
   onRename: (name: string) => void;
+  onResponsible: (userId: string | null) => void;
   onDelete: () => void;
 }
 
@@ -225,6 +226,29 @@ export function SourcePopup(props: SourcePopupProps) {
         <span>{person && mode ? `${person.name} · ${ACCESS_MODE_LABELS[mode]}` : "Global"}</span>
         {full && (
           <>
+            <span className="label">
+              <InfoLabel info="Wer für diese Quelle zuständig ist, z.B. für Einstufung und Zugriffe. Rechte entstehen dadurch nicht.">Zuständig</InfoLabel>
+            </span>
+            {canEdit ? (
+              <Select
+                size="xs"
+                aria-label="Zuständige Person"
+                placeholder="niemand"
+                clearable
+                searchable
+                disabled={props.busy}
+                value={source.responsible?.userId ?? null}
+                data={[
+                  ...props.residents.filter((resident) => resident.active).map((resident) => ({ value: resident.id, label: resident.name })),
+                  ...(source.responsible && !source.responsible.active
+                    ? [{ value: source.responsible.userId, label: `${source.responsible.label} (deaktiviert)`, disabled: true }]
+                    : []),
+                ]}
+                onChange={props.onResponsible}
+              />
+            ) : (
+              <span>{source.responsible ? `${source.responsible.label}${source.responsible.active ? "" : " (deaktiviert)"}` : "niemand"}</span>
+            )}
             <span className="label">Verbindung</span>
             <HealthStatus source={source} canEdit={canEdit} />
             <span className="label">Synchronisiert</span>

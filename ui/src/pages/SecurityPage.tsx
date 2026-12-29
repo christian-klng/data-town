@@ -1,7 +1,7 @@
 import { Alert, Anchor, Badge, Button, Center, Group, Loader, Modal, Progress, Radio, Stack, Text, Textarea } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { IconAlertTriangle, IconCircleCheck, IconCircleDashed, IconCircleX, IconInfoCircle } from "@tabler/icons-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   SECURITY_ANSWER_VALUES,
   SECURITY_GROUP_LABELS,
@@ -17,6 +17,8 @@ import {
 import { api, ApiError, formatDateTime, type Me } from "../api";
 import { InfoLabel } from "../city/parts";
 import { navigate } from "../router";
+import { useCity } from "../shell";
+import { AccessReviewModal } from "./AccessReviewModal";
 
 /**
  * Sicherheits-Übersicht (KONZEPT.md, Abschnitt 17). Oben steht, was Data Town selbst misst, darunter die Selbstauskunft
@@ -41,12 +43,20 @@ export function SecurityPage({ me }: { me: Me }) {
   /** Fragen dieses Durchgangs, beim Öffnen festgelegt. */
   const [quiz, setQuiz] = useState<SecurityQuestion[] | null>(null);
 
-  useEffect(() => {
-    api
-      .get<SecurityOverview>("/api/security")
-      .then(setOverview)
-      .catch((err: unknown) => setError(err instanceof ApiError ? err.message : String(err)));
+  const [reviewing, setReviewing] = useState(false);
+  const { reload: reloadCity } = useCity();
+
+  const load = useCallback(async () => {
+    try {
+      setOverview(await api.get<SecurityOverview>("/api/security"));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : String(err));
+    }
   }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   if (error) return <Alert color="red">{error}</Alert>;
   if (!overview) {
@@ -83,7 +93,13 @@ export function SecurityPage({ me }: { me: Me }) {
         </Group>
         <div className="dt-sec-grid">
           {overview.checks.map((check) => (
-            <CheckCard key={check.id} check={check} answers={answers} isAdmin={canEdit} />
+            <CheckCard
+              key={check.id}
+              check={check}
+              answers={answers}
+              isAdmin={canEdit}
+              onReview={canEdit && check.id === "access-review" ? () => setReviewing(true) : undefined}
+            />
           ))}
         </div>
       </section>
@@ -91,7 +107,7 @@ export function SecurityPage({ me }: { me: Me }) {
       <section id="selbstauskunft">
         <Group justify="space-between" mb="sm">
           <h2 className="dt-sec-title">
-            <InfoLabel info="Das kann Data Town nicht messen. Ein Admin bestätigt es im Quiz, mit Name und Datum. Eine Antwort gilt 12 Monate, bei der Zugriffsprüfung 3 Monate, danach ist die Frage wieder offen.">
+            <InfoLabel info="Das kann Data Town nicht messen. Ein Admin bestätigt es im Quiz, mit Name und Datum. Eine Antwort gilt 12 Monate, danach ist die Frage wieder offen.">
               Selbst bestätigt
             </InfoLabel>
           </h2>
@@ -130,8 +146,21 @@ export function SecurityPage({ me }: { me: Me }) {
         <QuizModal
           questions={quiz}
           answers={answers}
-          onSaved={(next) => setOverview((current) => current && { ...current, answers: next })}
+          onSaved={(next) => {
+            setOverview((current) => current && { ...current, answers: next });
+            // Die Erinnerung in der Navigation kann sich erledigt haben.
+            void reloadCity();
+          }}
           onClose={() => setQuiz(null)}
+        />
+      )}
+      {reviewing && (
+        <AccessReviewModal
+          onSaved={() => {
+            setReviewing(false);
+            void Promise.all([load(), reloadCity()]);
+          }}
+          onClose={() => setReviewing(false)}
         />
       )}
     </Stack>
@@ -151,7 +180,7 @@ function StatusIcon({ status, size = 16 }: { status: CheckStatus; size?: number 
   return <Icon size={size} color={color} aria-label={label} role="img" style={{ flexShrink: 0 }} />;
 }
 
-function CheckCard({ check, answers, isAdmin }: { check: SecurityCheck; answers: Map<string, SecurityAnswer>; isAdmin: boolean }) {
+function CheckCard({ check, answers, isAdmin, onReview }: { check: SecurityCheck; answers: Map<string, SecurityAnswer>; isAdmin: boolean; onReview?: () => void }) {
   // Die Seite „Nutzer“ gibt es nur für Admins.
   const link = check.link && (isAdmin || !check.link.startsWith("/admin/")) ? check.link : null;
   return (
@@ -183,6 +212,11 @@ function CheckCard({ check, answers, isAdmin }: { check: SecurityCheck; answers:
           </li>
         ))}
       </ul>
+      {onReview && (
+        <Button size="compact-sm" variant="default" style={{ alignSelf: "flex-start" }} onClick={onReview}>
+          Zugriffe prüfen
+        </Button>
+      )}
       {check.questions.length > 0 && (
         <Group gap={6} mt="auto">
           {SECURITY_QUESTIONS.filter((question) => check.questions.includes(question.number)).map((question) => {

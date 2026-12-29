@@ -260,6 +260,8 @@ export interface CitySource {
   pendingAccessRequestedBy?: string | null;
   pendingAccessRequestedByLabel?: string | null;
   accessWithoutSecondPerson?: boolean;
+  /** Zuständige Person (nur Admins und Prüfer sehen sie). */
+  responsible?: { userId: string; label: string; active: boolean } | null;
   /** Höchste Einstellung, die der Connector kennt (Nextcloud: Lesen + Entwürfe). */
   maxAccessLevel: ActionLevel;
   /** Aktionskatalog des Connectors (für die Aktionen pro Bereich). */
@@ -495,9 +497,10 @@ export interface TaskMcp {
 
 export interface Task {
   id: string;
-  rule: AlarmRuleId;
+  /** „security_expired“ ist die Erinnerung der Sicherheits-Übersicht, sie schließt sich selbst. */
+  rule: AlarmRuleId | "security_expired";
   ruleLabel: string;
-  subjectType: "mcp" | "user" | "source";
+  subjectType: "mcp" | "user" | "source" | "security";
   subjectId: string;
   title: string;
   details: {

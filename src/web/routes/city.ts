@@ -162,6 +162,7 @@ export function registerCityRoutes(app: FastifyInstance, deps: AppDeps): void {
               pendingAccessRequestedBy: source.pendingAccessRequestedBy,
               pendingAccessRequestedByLabel: source.pendingAccessRequestedByLabel,
               accessWithoutSecondPerson: source.accessWithoutSecondPerson,
+              responsible: source.responsible,
             }
           : {}),
         objects,

@@ -41,6 +41,7 @@ export async function rotateMasterKey(options: { sql: Sql; logger: Logger; vault
       }
     }
     if (count > 0) {
+      await tx`update instance set master_key_changed_at = now()`;
       await appendAuditTx(tx, { category: "system", action: "system.master_key_changed", actorLabel: "System", details: { entries: count } });
     }
     return count;

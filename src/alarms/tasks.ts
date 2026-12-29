@@ -3,11 +3,17 @@ import type { AnySql } from "../auth/users.js";
 import { ALARM_RULE_LABELS, type AlarmRuleId } from "./rules.js";
 
 /**
- * Aufgabenliste (KONZEPT.md, Abschnitt 9): entsteht nur durch Regeln. Pro Regel und Betroffenem höchstens eine offene
+ * Aufgabenliste (KONZEPT.md, Abschnitt 9): entsteht durch Alarmregeln und durch die Sicherheits-Übersicht. Pro Regel und Betroffenem höchstens eine offene
  * Aufgabe; ein erneuter Alarm vermerkt „erneut ausgelöst am …“. Erledigen braucht eine Notiz.
  */
 
-export type SubjectType = "mcp" | "user" | "source";
+export type SubjectType = "mcp" | "user" | "source" | "security";
+
+/** Erinnerung der Sicherheits-Übersicht (security/reminder.ts), keine Alarmregel. Schließt sich selbst. */
+export const SECURITY_TASK_RULE = "security_expired";
+/** Die Übersicht gibt es einmal pro Instanz, deshalb eine feste Kennung. */
+export const SECURITY_TASK_SUBJECT = "00000000-0000-0000-0000-000000000000";
+export type TaskRule = AlarmRuleId | typeof SECURITY_TASK_RULE;
 
 export interface TaskDetails {
   value?: number | null;
@@ -38,7 +44,7 @@ export interface TaskMcp {
 export interface Task {
   id: string;
   alarmId: string | null;
-  rule: AlarmRuleId;
+  rule: TaskRule;
   ruleLabel: string;
   subjectType: SubjectType;
   subjectId: string;
@@ -56,7 +62,7 @@ export interface Task {
 interface TaskRow {
   id: string;
   alarm_id: string | null;
-  rule: AlarmRuleId;
+  rule: TaskRule;
   subject_type: SubjectType;
   subject_id: string;
   title: string;
@@ -109,7 +115,7 @@ export async function listTasks(sql: AnySql, filter: { status?: "open" | "all"; 
     id: row.id,
     alarmId: row.alarm_id,
     rule: row.rule,
-    ruleLabel: ALARM_RULE_LABELS[row.rule],
+    ruleLabel: row.rule === SECURITY_TASK_RULE ? "Sicherheits-Übersicht" : ALARM_RULE_LABELS[row.rule],
     subjectType: row.subject_type,
     subjectId: row.subject_id,
     title: row.title,

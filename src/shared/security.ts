@@ -5,6 +5,8 @@
  * Die Kennungen stehen in der Datenbank (security_answers) und dürfen sich nicht ändern.
  */
 
+import type { AccessMode } from "./access.js";
+
 export type SecurityAnswerValue = "yes" | "partly" | "no";
 export const SECURITY_ANSWER_VALUES = ["yes", "partly", "no"] as const;
 
@@ -107,14 +109,14 @@ export const SECURITY_QUESTIONS: readonly SecurityQuestion[] = [
     validMonths: 12,
   },
   {
-    id: "access-review",
+    id: "access-rules",
     number: 8,
     group: "organization",
-    text: "Gibt es Regeln für die Vergabe von Zugriffen, und wann wurden die Zugriffe zuletzt geprüft?",
-    info: "Prüfen heißt: Rechte aller Personen durchgehen und entfernen, was nicht mehr gebraucht wird. Der Prüfbericht zeigt alle Rechte. Empfohlen ist alle 3 Monate.",
-    answers: { yes: "Regeln vorhanden, in den letzten 3 Monaten geprüft", partly: "Nur eines von beiden", no: "Weder noch" },
-    noteLabel: "Wann und von wem geprüft?",
-    validMonths: 3,
+    text: "Gibt es Regeln, wer welche Zugriffe bekommt?",
+    info: "Zum Beispiel: wer Zugriffe beantragt, wer sie genehmigt und was beim Austritt geschieht. Ob die Zugriffe geprüft wurden, zeigt oben die Karte „Zugriffsprüfung“.",
+    answers: { yes: "Ja, schriftlich", partly: "Ja, aber nicht schriftlich", no: "Nein" },
+    noteLabel: NOTE,
+    validMonths: 12,
   },
   {
     id: "responsibility",
@@ -232,4 +234,27 @@ export interface SecurityOverview {
   managed: boolean;
   checks: SecurityCheck[];
   answers: SecurityAnswer[];
+}
+
+/** Letzte Zugriffsprüfung. */
+export interface AccessReviewSummary {
+  reviewedBy: string;
+  reviewedAt: string;
+  validUntil: string;
+  expired: boolean;
+  people: number;
+}
+
+/** Eine Person in der Zugriffsprüfung. */
+export interface AccessReviewPerson {
+  userId: string;
+  name: string;
+  role: "admin" | "pruefer" | "mitarbeiter";
+  lastLoginAt: string | null;
+  /** Prüfwert über Rolle, Rechte und MCPs. */
+  hash: string;
+  /** Vergleich mit der letzten Prüfung, null ohne eine. */
+  change: "new" | "changed" | "same" | null;
+  sources: { sourceId: string; name: string; mode: AccessMode; total: number; read: number; write: number; execute: number }[];
+  mcps: { name: string; template: string; status: "pending" | "active" | "disabled" }[];
 }

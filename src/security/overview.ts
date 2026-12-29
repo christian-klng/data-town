@@ -17,6 +17,7 @@ import { listBackups } from "../ops/backup.js";
 import { isNewer } from "../ops/updates.js";
 import type { CheckStatus, SecurityCheck, SecurityFact, SecurityOverview } from "../shared/security.js";
 import { listSources, type Source } from "../sources/sources.js";
+import { lastReview, REVIEW_VALID_MONTHS } from "./access-review.js";
 import { listAnswers } from "./answers.js";
 
 /**
@@ -85,8 +86,9 @@ export async function buildSecurityOverview(sql: Sql, config: OverviewConfig, no
       (select count(*) from user_source_access where self_granted)::int as self_sources,
       (select count(*) from user_object_grants)::int as total,
       (select count(*) from user_object_grants where granted_at < ${new Date(now.getTime() - STALE_DAYS * DAY_MS)})::int as old`;
-  const [keyChange] = await sql<{ at: Date }[]>`
-    select at from audit_log where action = 'system.master_key_changed' order by id desc limit 1`;
+  const [instance] = await sql<{ created_at: Date; master_key_changed_at: Date | null }[]>`
+    select created_at, master_key_changed_at from instance`;
+  const review = await lastReview(sql, now);
   const [restore] = await sql<{ file: string; restored_at: Date }[]>`
     select file, restored_at from restore_history order by id desc limit 1`;
   const [update] = await sql<{ checked_at: Date | null; latest_version: string | null; error: string | null }[]>`
@@ -312,10 +314,14 @@ export async function buildSecurityOverview(sql: Sql, config: OverviewConfig, no
     if (total > 0) {
       facts.push(open ? attention(`${open} von ${total} Objekten nicht eingestuft (für die KI gesperrt)`) : ok("Alle Objekte sind eingestuft"));
     }
+    if (sources.length > 0) {
+      const missing = sources.filter((source) => !source.responsible?.active).map((source) => source.name);
+      facts.push(missing.length ? attention(`Ohne zuständige Person: ${names(missing)}`) : ok("Jede Quelle hat eine zuständige Person"));
+    }
     return check({
       id: "inventory",
       label: "Inventar",
-      info: "Alle Datenquellen und ihre Objekte, z.B. Ordner, Postfächer und Tabellen, mit ihrer Einstufung.",
+      info: "Alle Datenquellen und ihre Objekte, z.B. Ordner, Postfächer und Tabellen, mit ihrer Einstufung. Die zuständige Person steht im Popup der Quelle.",
       facts,
       link: "/einstufung",
     });
@@ -332,14 +338,17 @@ export async function buildSecurityOverview(sql: Sql, config: OverviewConfig, no
   }
 
   function masterKey(): SecurityCheck {
-    const since = retention.oldestEntryAt ? ` seit ${day(retention.oldestEntryAt)}` : "";
     return check({
       id: "master-key",
       label: "Schlüsselverwaltung",
-      info: "Der Hauptschlüssel des Tresors liegt nie in der Datenbank. Ein Wechsel ist nur so lange sichtbar, wie er im Protokoll steht.",
+      info: "Der Hauptschlüssel des Tresors liegt nie in der Datenbank. Wechseln lässt er sich in Coolify, siehe Einrichtungsanleitung.",
       facts: [
         ok("Hauptschlüssel liegt nicht in der Datenbank"),
-        info(keyChange ? `Zuletzt gewechselt am ${day(keyChange.at)}` : `Kein Wechsel im Protokoll${since}`),
+        info(
+          instance?.master_key_changed_at
+            ? `Zuletzt gewechselt am ${day(instance.master_key_changed_at)}`
+            : `Kein Wechsel bekannt, eingerichtet am ${day(instance?.created_at ?? now)}`,
+        ),
       ],
       questions: [1],
     });
@@ -423,8 +432,13 @@ export async function buildSecurityOverview(sql: Sql, config: OverviewConfig, no
     return check({
       id: "access-review",
       label: "Zugriffsprüfung",
-      info: `Hinweise, wo Zugriffe überflüssig sein könnten: Konten ohne Anmeldung in Data Town und eigene Rechte, die älter als ${STALE_DAYS} Tage sind.`,
+      info: `Alle ${REVIEW_VALID_MONTHS} Monate geht ein Admin die Rechte aller Personen durch. Data Town speichert den geprüften Stand.`,
       facts: [
+        !review
+          ? attention("Noch nie geprüft")
+          : review.expired
+            ? attention(`Zuletzt am ${day(review.reviewedAt)} geprüft, fällig seit ${day(review.validUntil)}`)
+            : ok(`Geprüft am ${day(review.reviewedAt)} von ${review.reviewedBy}, wieder fällig am ${day(review.validUntil)}`),
         idle ? attention(`${count(idle, "Person", "Personen")} seit über ${STALE_DAYS} Tagen nicht angemeldet`) : ok(`Alle Personen waren in den letzten ${STALE_DAYS} Tagen angemeldet`),
         info(rights?.total ? `${rights.old} von ${count(rights.total, "eigenen Recht", "eigenen Rechten")} älter als ${STALE_DAYS} Tage` : "Keine eigenen Rechte vergeben"),
       ],

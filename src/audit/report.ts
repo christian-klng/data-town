@@ -1,15 +1,14 @@
 import { getAlarmRules, describeCondition, describeOverride, ALARM_ACTION_LABELS, ALARM_RULE_LABELS, type AlarmRuleId } from "../alarms/rules.js";
-import { userLabel, type AnySql } from "../auth/users.js";
+import type { AnySql } from "../auth/users.js";
 import { connectorFor } from "../connectors/registry.js";
-import { levelAllows, RELEASABLE, type ActionLevel, type Classification } from "../connectors/types.js";
-import { accessLookup, expandGrants, grantLevelOf, listGrants, listSourceAccess } from "../mcp/grants.js";
-import { loadAreaLimits } from "../mcp/limits.js";
-import { globalLevelFor, type AccessMode } from "../shared/access.js";
+import { levelAllows, type ActionLevel, type Classification } from "../connectors/types.js";
+import type { AccessMode } from "../shared/access.js";
 import { listMcps, TEMPLATE_LABELS } from "../mcp/mcps.js";
 import { describeHours, getRuleSettings, WEEKDAY_LABELS } from "../safety/rules.js";
 import { listObjects, listSources } from "../sources/sources.js";
 import { toEntry, verifyAuditChain, type AuditEntry, type AuditRow, type ChainCheck } from "./audit.js";
 import { getRetention, type RetentionView } from "./retention.js";
+import { loadPersonRights } from "./rights.js";
 
 /**
  * Prüfbericht (KONZEPT.md, Abschnitt 10, „Prüfer-Ansicht“): eine Gesamtsicht zum Prüfen am Stück, nur lesend und
@@ -33,6 +32,7 @@ export interface Report {
     id: string;
     name: string;
     kind: string;
+    responsible: string | null;
     access: string;
     accessWithoutSecondPerson: boolean;
     pendingAccess: string | null;
@@ -71,52 +71,31 @@ export interface Report {
 const EVENT_ACTIONS = ["emergency.started", "emergency.ended", "source.access_approved", "retention.changed", "retention.approved"];
 
 export async function buildReport(sql: AnySql, version: string): Promise<Report> {
-  const [chain, retention, sources, grants, mcps, settings, alarmRules, sourceAccess, limits] = await Promise.all([
+  const [chain, retention, sources, mcps, settings, alarmRules] = await Promise.all([
     verifyAuditChain(sql),
     getRetention(sql),
     listSources(sql),
-    listGrants(sql),
     listMcps(sql),
     getRuleSettings(sql),
     getAlarmRules(sql),
-    listSourceAccess(sql),
-    loadAreaLimits(sql),
   ]);
-  const accessOf = accessLookup(sourceAccess);
   const stops = await sql<{ source_id: string | null }[]>`select source_id from emergency_stops where ended_at is null and scope = 'source'`;
   const stopped = new Set(stops.map((stop) => stop.source_id));
   const objectsBySource = new Map(await Promise.all(sources.map(async (source) => [source.id, await listObjects(sql, source.id)] as const)));
-  const allObjects = [...objectsBySource.values()].flat();
-  const expanded = expandGrants(grants, allObjects);
-  const users = await sql<{ id: string; email: string; display_name: string | null; role: string; active: boolean }[]>`
-    select id, email, display_name, role, active from users where password_hash is not null or active
-    order by lower(coalesce(display_name, email))`;
-
-  const rights = users.map((user) => {
-    const own = new Map(expanded.filter((grant) => grant.userId === user.id).map((grant) => [grant.objectId, grant]));
-    return {
-      userId: user.id,
-      name: userLabel({ displayName: user.display_name, email: user.email }),
-      role: user.role,
-      active: user.active,
-      sources: sources.map((source) => {
-        // Vergebbar: freigegeben und nicht verschwunden.
-        const objects = (objectsBySource.get(source.id) ?? []).filter((object) => RELEASABLE.includes(object.classification) && !object.missingSince);
-        const mode = accessOf(user.id, source.id);
-        let read = 0;
-        let write = 0;
-        let execute = 0;
-        for (const object of objects) {
-          const level = mode === "global" ? globalLevelFor(object, limits.get(object.id)?.level ?? null, user.id) : grantLevelOf(own.get(object.id));
-          if (!level) continue;
-          read++;
-          if (levelAllows(level, "draft")) write++;
-          if (levelAllows(level, "execute")) execute++;
-        }
-        return { sourceId: source.id, mode, total: objects.length, read, write, execute };
-      }),
-    };
-  });
+  const rights = (await loadPersonRights(sql, sources, objectsBySource)).map((person) => ({
+    userId: person.userId,
+    name: person.name,
+    role: person.role,
+    active: person.active,
+    sources: person.sources.map(({ sourceId, mode, total, levels }) => ({
+      sourceId,
+      mode,
+      total,
+      read: levels.length,
+      write: levels.filter((entry) => levelAllows(entry.level, "draft")).length,
+      execute: levels.filter((entry) => levelAllows(entry.level, "execute")).length,
+    })),
+  }));
 
   const overrides: Report["rules"]["overrides"] = [];
   for (const mcp of mcps) {
@@ -151,6 +130,7 @@ export async function buildReport(sql: AnySql, version: string): Promise<Report>
       id: source.id,
       name: source.name,
       kind: connectorFor(source.kind).label,
+      responsible: source.responsible?.label ?? null,
       access: ACCESS_LABELS[source.accessLevel],
       accessWithoutSecondPerson: source.accessWithoutSecondPerson,
       pendingAccess: source.pendingAccessLevel ? ACCESS_LABELS[source.pendingAccessLevel] : null,

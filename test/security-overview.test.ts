@@ -148,23 +148,23 @@ describe("Sicherheits-Übersicht: automatische Prüfungen", () => {
 });
 
 describe("Sicherheits-Übersicht: Quiz", () => {
-  it("hat 15 fortlaufend nummerierte Fragen, nur die Zugriffsprüfung gilt 3 Monate", () => {
+  it("hat 15 fortlaufend nummerierte Fragen, alle gelten 12 Monate", () => {
     expect(SECURITY_QUESTIONS.map((question) => question.number)).toEqual(Array.from({ length: 15 }, (_, i) => i + 1));
-    expect(SECURITY_QUESTIONS.filter((question) => question.validMonths !== 12).map((question) => [question.number, question.validMonths])).toEqual([[8, 3]]);
+    expect(SECURITY_QUESTIONS.every((question) => question.validMonths === 12)).toBe(true);
   });
 
   it("speichert Antwort, Person und Gültigkeit und protokolliert ohne die Notiz", async () => {
-    const saved = await answer("anna", { question: "access-review", answer: "yes", note: "geprüft von Bernd" });
+    const saved = await answer("anna", { question: "access-rules", answer: "yes", note: "geprüft von Bernd" });
     expect(saved.status).toBe(200);
     expect(saved.json.answers).toHaveLength(1);
     const [entry] = saved.json.answers;
-    expect(entry).toMatchObject({ question: "access-review", answer: "yes", note: "geprüft von Bernd", answeredBy: "anna", expired: false });
+    expect(entry).toMatchObject({ question: "access-rules", answer: "yes", note: "geprüft von Bernd", answeredBy: "anna", expired: false });
     const days = (Date.parse(entry!.validUntil) - Date.parse(entry!.answeredAt)) / 86_400_000;
-    expect(days).toBeGreaterThan(88);
-    expect(days).toBeLessThan(93);
+    expect(days).toBeGreaterThan(364);
+    expect(days).toBeLessThan(367);
 
     const [log] = await listAudit(sql, { limit: 1 });
-    expect(log).toMatchObject({ action: "security.answered", targetId: "access-review", actorUserId: people.anna!.id });
+    expect(log).toMatchObject({ action: "security.answered", targetId: "access-rules", actorUserId: people.anna!.id });
     expect(describeAudit(log!)).toContain("Frage 8:");
     expect(JSON.stringify(log)).not.toContain("Bernd");
   });

@@ -57,6 +57,8 @@ describe("Wechsel des Hauptschlüssels", () => {
 
     const [entry] = await listAudit(sql, { limit: 1 });
     expect(entry).toMatchObject({ action: "system.master_key_changed", details: { entries: 4 } });
+    // Bleibt auch nach Ablauf der Löschfrist des Protokolls bekannt.
+    expect(await sql`select 1 from instance where master_key_changed_at > now() - interval '1 minute'`).toHaveLength(1);
     expect((await verifyAuditChain(sql)).ok).toBe(true);
     // Bleibt die Variable stehen, passiert beim nächsten Start nichts mehr.
     expect(await rotate()).toBe(0);
