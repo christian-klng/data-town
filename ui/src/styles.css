@@ -1057,7 +1057,7 @@ button.dt-class-badge:disabled {
 
 .dt-grid-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.1fr) minmax(0, 0.8fr) minmax(0, 0.8fr) minmax(0, 0.8fr) 20px;
+  grid-template-columns: minmax(0, 1.3fr) 136px minmax(0, 0.8fr) minmax(0, 0.8fr) minmax(0, 0.8fr) 20px;
   gap: 16px;
   align-items: center;
   padding: 0 20px;
@@ -1071,27 +1071,53 @@ button.dt-class-badge:disabled {
   border-bottom: 1px solid var(--dt-divider);
 }
 
-button.dt-grid-row {
-  width: 100%;
+.dt-grid-row.source {
   height: 48px;
-  border: 0;
   border-bottom: 1px solid var(--dt-divider-2);
   background: #fff;
   color: var(--dt-text);
+  cursor: pointer;
+}
+
+.dt-row-button,
+.dt-area-details {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
   text-align: left;
   cursor: pointer;
 }
 
-button.dt-grid-row:hover {
+.dt-row-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  font-weight: 500;
+}
+
+.dt-area-details {
+  display: flex;
+}
+
+.dt-area-details:hover,
+.dt-area-details[aria-expanded="true"] {
+  color: var(--dt-accent);
+}
+
+.dt-grid-row.source:hover {
   background: #fafafb;
 }
 
-button.dt-grid-row[aria-pressed="true"] {
+.dt-grid-row.source.selected {
   background: var(--dt-accent-soft);
   box-shadow: inset 2px 0 0 var(--dt-accent);
 }
 
-button.dt-grid-row.off {
+.dt-grid-row.source.off > :not(:nth-child(2)) {
   opacity: 0.38;
   filter: grayscale(1);
 }
@@ -1345,10 +1371,13 @@ button.dt-grid-row.off {
 .dt-area-actions {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 8px 0 10px;
-  border-bottom: 1px solid var(--dt-divider-2);
-  background: var(--dt-bg-2, #fafafa);
+  gap: 8px;
+}
+
+/* „Kein Zugriff“: Bereiche nur zur Ansicht. */
+.dt-areas-off {
+  opacity: 0.4;
+  filter: grayscale(1);
 }
 
 .dt-area-actions-row {

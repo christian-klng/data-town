@@ -10,7 +10,7 @@ import { defaultMigrationsDir, migrate } from "../src/db/migrate.js";
 import { processOutbox } from "../src/notify/outbox.js";
 import { buildServer } from "../src/web/server.js";
 import { clearMailpit, MAILPIT_SMTP_HOST, MAILPIT_SMTP_PORT, mailpitMessages } from "./mailpit.js";
-import { migrationsDir, resetDatabase, silentLogger, testDb, testDeps } from "./helpers.js";
+import { customAccessByDefault, migrationsDir, resetDatabase, silentLogger, testDb, testDeps } from "./helpers.js";
 
 /**
  * M6 „Mitbestimmung und Transparenz“ über echtes HTTP und echtes Postgres (KONZEPT.md, Abschnitt 10):
@@ -73,6 +73,7 @@ beforeAll(async () => {
   await clearMailpit();
   await resetDatabase(sql);
   await migrate(sql);
+  await customAccessByDefault(sql);
   await sql`update setup_state set completed_at = now()`;
   deps = testDeps(sql);
   app = buildServer(deps, { uiDir: "/nicht/vorhanden" });
@@ -294,6 +295,7 @@ describe("M6: Mein Protokoll, Export, Prüfbericht", () => {
   beforeAll(async () => {
     await resetDatabase(sql);
     await migrate(sql);
+    await customAccessByDefault(sql);
     await sql`update setup_state set completed_at = now()`;
     for (const key of Object.keys(people)) delete people[key];
     await person("anna", "admin", "Anna Admin");

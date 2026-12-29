@@ -7,7 +7,7 @@ import { migrate } from "../src/db/migrate.js";
 import { buildServer } from "../src/web/server.js";
 import { NC_APP_PASSWORD, NC_USER, startFakeNextcloud, type FakeNextcloud } from "./fake-nextcloud.js";
 import { connectMcp } from "./mcp-client.js";
-import { resetDatabase, testDb, testDeps } from "./helpers.js";
+import { customAccessByDefault, resetDatabase, testDb, testDeps } from "./helpers.js";
 
 /**
  * M4b „Nextcloud bearbeiten“, Ende-zu-Ende über echtes HTTP und einen MCP-Client aus dem offiziellen SDK gegen eine
@@ -82,6 +82,7 @@ beforeAll(async () => {
 
   await resetDatabase(sql);
   await migrate(sql);
+  await customAccessByDefault(sql);
   await sql`update setup_state set completed_at = now()`;
   const deps = testDeps(sql);
   app = buildServer(deps, { uiDir: "/nicht/vorhanden" });

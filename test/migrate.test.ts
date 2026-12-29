@@ -80,6 +80,23 @@ describe("migrate", () => {
     expect(await sql`select 1 from user_object_grants where object_id = ${auto} and can_read`).toHaveLength(1);
   });
 
+  it("0019 gibt niemandem mehr Zugriff als vorher", async () => {
+    await migrate(sql, { dir: await realMigrationsUpTo(18) });
+    const [user] = await sql<{ id: string }[]>`insert into users (email, role) values ('a@firma.test', 'admin') returning id`;
+    const add = async (name: string, read: boolean | null) => {
+      const [source] = await sql<{ id: string }[]>`insert into sources (kind, name) values ('github', ${name}) returning id`;
+      const [object] = await sql<{ id: string }[]>`
+        insert into source_objects (source_id, external_id, kind, name) values (${source!.id}, 'r', 'repo', 'r') returning id`;
+      if (read !== null) await sql`insert into user_object_grants (user_id, object_id, can_read) values (${user!.id}, ${object!.id}, ${read})`;
+    };
+    await add("mit Recht", true);
+    await add("ohne Recht", null);
+    await add("nur Ausnahme", false);
+    await migrate(sql);
+    const rows = await sql<{ name: string; mode: string }[]>`select s.name, a.mode from user_source_access a join sources s on s.id = a.source_id`;
+    expect(Object.fromEntries(rows.map((row) => [row.name, row.mode]))).toEqual({ "mit Recht": "custom", "ohne Recht": "none", "nur Ausnahme": "none" });
+  });
+
   it("spielt die echten Migrationen ein und ist beim zweiten Lauf idempotent", async () => {
     const first = await migrate(sql);
     expect(first.applied.length).toBeGreaterThan(0);

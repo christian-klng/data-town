@@ -9,7 +9,7 @@ import { buildServer } from "../src/web/server.js";
 import { FAKE_SMS_KEY, fetchViaSms, startFakeSms, type FakeSms } from "./fake-sms.js";
 import { clearMailpit, MAILPIT_SMTP_HOST, MAILPIT_SMTP_PORT, mailpitMessages } from "./mailpit.js";
 import { connectMcp, testClient, transport as mcpTransport, type MemoryProvider } from "./mcp-client.js";
-import { resetDatabase, silentLogger, testDb, testDeps } from "./helpers.js";
+import { customAccessByDefault, resetDatabase, silentLogger, testDb, testDeps } from "./helpers.js";
 
 /**
  * M5 „Regeln und Benachrichtigungen“ über echtes HTTP, echtes Postgres, den Test-Mailserver Mailpit und einen
@@ -82,6 +82,7 @@ beforeAll(async () => {
   await clearMailpit();
   await resetDatabase(sql);
   await migrate(sql);
+  await customAccessByDefault(sql);
   await sql`update setup_state set completed_at = now()`;
   deps = { ...testDeps(sql), fetch: fetchViaSms(sms) };
   app = buildServer(deps, { uiDir: "/nicht/vorhanden" });

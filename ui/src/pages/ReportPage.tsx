@@ -1,6 +1,7 @@
 import { Alert, Badge, Button, Center, Group, Loader, Stack, Table, Text } from "@mantine/core";
 import { IconPrinter } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
+import { ACCESS_MODE_LABELS, type AccessMode } from "../../../src/shared/access";
 import { ACTION_LABELS, describeAudit } from "../../../src/shared/audit-text";
 import { api, ApiError, CLASSIFICATION_LABELS, CLASSIFICATIONS, formatDateTime, type AuditEntry, type ChainCheck, type Retention } from "../api";
 
@@ -32,7 +33,7 @@ interface Report {
     name: string;
     role: string;
     active: boolean;
-    sources: { sourceId: string; total: number; read: number; write: number; execute: number }[];
+    sources: { sourceId: string; mode: AccessMode; total: number; read: number; write: number; execute: number }[];
   }[];
   mcps: {
     id: string;
@@ -240,7 +241,10 @@ export function ReportPage() {
                 </Table.Td>
                 {person.sources.map((cell) => (
                   <Table.Td key={cell.sourceId} style={{ whiteSpace: "nowrap" }}>
-                    {cell.read === 0 ? (
+                    <Text size="xs" c="dimmed">
+                      {ACCESS_MODE_LABELS[cell.mode]}
+                    </Text>
+                    {cell.mode === "none" ? null : cell.read === 0 ? (
                       <Text size="sm" c="dimmed">
                         –
                       </Text>

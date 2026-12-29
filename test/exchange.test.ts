@@ -9,7 +9,7 @@ import { migrate } from "../src/db/migrate.js";
 import { buildServer } from "../src/web/server.js";
 import { EX_PASSWORD, EX_USER, exFolder, exMail, startFakeExchange, type FakeExchange, type FakeExchangeEvent } from "./fake-exchange.js";
 import { connectMcp } from "./mcp-client.js";
-import { resetDatabase, testDb, testDeps } from "./helpers.js";
+import { customAccessByDefault, resetDatabase, testDb, testDeps } from "./helpers.js";
 
 /** M15 „Exchange“: Mail und Kalender nur lesend, Ende-zu-Ende gegen einen nachgebauten EWS-Server und mit echtem MCP-Client. */
 
@@ -98,6 +98,7 @@ beforeAll(async () => {
 
   await resetDatabase(sql);
   await migrate(sql);
+  await customAccessByDefault(sql);
   await sql`update setup_state set completed_at = now()`;
   const deps = testDeps(sql);
   app = buildServer(deps, { uiDir: "/nicht/vorhanden" });

@@ -17,6 +17,7 @@ import {
   type ToolDefinition,
 } from "../connectors/types.js";
 import { activeStops, stopForUser, stoppedSourceIds, type EmergencyStop } from "../safety/emergency.js";
+import { globalLevelFor } from "../shared/access.js";
 import { loadAreaLimits, mcpAreaLevel, parentMap, type AreaLevel, type AreaLimit } from "./limits.js";
 import type { McpScope } from "./mcps.js";
 
@@ -202,10 +203,13 @@ interface ObjectGrantRow {
   can_execute: boolean;
   /** Das Recht kommt von einem Elternobjekt. */
   inherited: boolean;
+  /** Zugriff „Wie global“: Es gilt die Grenze des Bereichs, die can_*-Felder zählen nicht. */
+  from_global: boolean;
 }
 
 /**
- * Rechte einer Person auf Objekte, mit Vererbung (KONZEPT.md, Abschnitt 8, „Verschachtelt“): Ein Recht auf einen
+ * Objekte, auf die eine Person Zugriff haben kann: alle Objekte der Quellen mit „Wie global“ und die einzeln
+ * vergebenen der Quellen mit „Angepasst“. Quellen mit „Kein Zugriff“ fehlen. Einzelne Rechte mit Vererbung (KONZEPT.md, Abschnitt 8, „Verschachtelt“): Ein Recht auf einen
  * Ordner gilt für alles darunter, bis ein Unterobjekt eine eigene Zeile hat (auch „kein Recht“).
  */
 export async function grantedObjects(sql: AnySql, userId: string): Promise<ObjectGrantRow[]> {
@@ -213,16 +217,25 @@ export async function grantedObjects(sql: AnySql, userId: string): Promise<Objec
     with recursive granted as (
       select o.id, g.can_read, g.can_write, g.can_execute, false as inherited, 0 as depth
       from user_object_grants g join source_objects o on o.id = g.object_id
+        join user_source_access a on a.user_id = g.user_id and a.source_id = o.source_id and a.mode = 'custom'
       where g.user_id = ${userId}
       union all
       select c.id, p.can_read, p.can_write, p.can_execute, true, p.depth + 1
       from granted p join source_objects c on c.parent_id = p.id
       where p.depth < 50
         and not exists (select 1 from user_object_grants x where x.user_id = ${userId} and x.object_id = c.id)
+    ), rights as (
+      select id, can_read, can_write, can_execute, inherited, false as from_global from granted
+      union all
+      select o.id, true, false, false, false, true from source_objects o
+      where not exists (
+        select 1 from user_source_access a
+        where a.user_id = ${userId} and a.source_id = o.source_id and a.mode <> 'global'
+      )
     )
     select o.id, o.source_id, o.external_id, o.kind, o.name, o.metadata, o.classification, o.missing_since,
-      o.parent_id, o.owner_user_id, g.can_read, g.can_write, g.can_execute, g.inherited
-    from granted g join source_objects o on o.id = g.id
+      o.parent_id, o.owner_user_id, g.can_read, g.can_write, g.can_execute, g.inherited, g.from_global
+    from rights g join source_objects o on o.id = g.id
     where g.can_read
     order by lower(o.name)`;
 }
@@ -284,8 +297,9 @@ export async function effectiveRights(
       parentId: row.parent_id,
       ownerUserId: row.owner_user_id,
     };
-    const granted = grantLevel(row);
     const area = limits.get(row.id) ?? { level: source.access_level, disabledActions: [] as string[] };
+    const granted = row.from_global ? globalLevelFor(object, area.level, input.userId) : grantLevel(row);
+    if (row.from_global && !granted) continue;
     const mcpArea = hasMcpAreas ? mcpAreaLevel(row.id, parents, input.scope.objectLevels) : "all";
     const cell = (level: ActionLevel, honorPersonStop = true): Cell => {
       const block = (blockedBy: Blocker, reason: string): Cell => ({ allowed: false, blockedBy, reason });

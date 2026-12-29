@@ -8,7 +8,7 @@ import { networkAllowed, normalizeNetwork } from "../src/safety/networks.js";
 import { buildServer } from "../src/web/server.js";
 import { NC_APP_PASSWORD, NC_USER, startFakeNextcloud, type FakeNextcloud } from "./fake-nextcloud.js";
 import { connectMcp } from "./mcp-client.js";
-import { resetDatabase, testDb, testDeps } from "./helpers.js";
+import { customAccessByDefault, resetDatabase, testDb, testDeps } from "./helpers.js";
 
 /**
  * M12 „Nur aus bestimmten Netzen“ (KONZEPT.md, Abschnitt 9): Ein MCP nimmt Aufrufe nur von eingetragenen Adressen
@@ -81,6 +81,7 @@ describe("M12: MCP nur aus bestimmten Netzen", () => {
     cloud.add("Projekte/Notiz.txt", { content: "Notiz", permissions: "RGDNVW" });
     await resetDatabase(sql);
     await migrate(sql);
+    await customAccessByDefault(sql);
     await sql`update setup_state set completed_at = now()`;
     const deps = testDeps(sql);
     app = buildServer(deps, { uiDir: "/nicht/vorhanden" });

@@ -1,8 +1,10 @@
 import { getAlarmRules, describeCondition, describeOverride, ALARM_ACTION_LABELS, ALARM_RULE_LABELS, type AlarmRuleId } from "../alarms/rules.js";
 import { userLabel, type AnySql } from "../auth/users.js";
 import { connectorFor } from "../connectors/registry.js";
-import { RELEASABLE, type ActionLevel, type Classification } from "../connectors/types.js";
-import { expandGrants, listGrants } from "../mcp/grants.js";
+import { levelAllows, RELEASABLE, type ActionLevel, type Classification } from "../connectors/types.js";
+import { accessLookup, expandGrants, grantLevelOf, listGrants, listSourceAccess } from "../mcp/grants.js";
+import { loadAreaLimits } from "../mcp/limits.js";
+import { globalLevelFor, type AccessMode } from "../shared/access.js";
 import { listMcps, TEMPLATE_LABELS } from "../mcp/mcps.js";
 import { describeHours, getRuleSettings, WEEKDAY_LABELS } from "../safety/rules.js";
 import { listObjects, listSources } from "../sources/sources.js";
@@ -45,7 +47,7 @@ export interface Report {
     name: string;
     role: string;
     active: boolean;
-    sources: { sourceId: string; total: number; read: number; write: number; execute: number }[];
+    sources: { sourceId: string; mode: AccessMode; total: number; read: number; write: number; execute: number }[];
   }[];
   mcps: {
     id: string;
@@ -69,7 +71,7 @@ export interface Report {
 const EVENT_ACTIONS = ["emergency.started", "emergency.ended", "source.access_approved", "retention.changed", "retention.approved"];
 
 export async function buildReport(sql: AnySql, version: string): Promise<Report> {
-  const [chain, retention, sources, grants, mcps, settings, alarmRules] = await Promise.all([
+  const [chain, retention, sources, grants, mcps, settings, alarmRules, sourceAccess, limits] = await Promise.all([
     verifyAuditChain(sql),
     getRetention(sql),
     listSources(sql),
@@ -77,7 +79,10 @@ export async function buildReport(sql: AnySql, version: string): Promise<Report>
     listMcps(sql),
     getRuleSettings(sql),
     getAlarmRules(sql),
+    listSourceAccess(sql),
+    loadAreaLimits(sql),
   ]);
+  const accessOf = accessLookup(sourceAccess);
   const stops = await sql<{ source_id: string | null }[]>`select source_id from emergency_stops where ended_at is null and scope = 'source'`;
   const stopped = new Set(stops.map((stop) => stop.source_id));
   const objectsBySource = new Map(await Promise.all(sources.map(async (source) => [source.id, await listObjects(sql, source.id)] as const)));
@@ -97,16 +102,18 @@ export async function buildReport(sql: AnySql, version: string): Promise<Report>
       sources: sources.map((source) => {
         // Vergebbar: freigegeben und nicht verschwunden.
         const objects = (objectsBySource.get(source.id) ?? []).filter((object) => RELEASABLE.includes(object.classification) && !object.missingSince);
+        const mode = accessOf(user.id, source.id);
         let read = 0;
         let write = 0;
         let execute = 0;
         for (const object of objects) {
-          const grant = own.get(object.id);
-          if (grant?.read) read++;
-          if (grant?.write) write++;
-          if (grant?.execute) execute++;
+          const level = mode === "global" ? globalLevelFor(object, limits.get(object.id)?.level ?? null, user.id) : grantLevelOf(own.get(object.id));
+          if (!level) continue;
+          read++;
+          if (levelAllows(level, "draft")) write++;
+          if (levelAllows(level, "execute")) execute++;
         }
-        return { sourceId: source.id, total: objects.length, read, write, execute };
+        return { sourceId: source.id, mode, total: objects.length, read, write, execute };
       }),
     };
   });

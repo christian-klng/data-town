@@ -4,7 +4,8 @@ import { appPermissionsUrl } from "../../connectors/github/setup.js";
 import { connectorFor } from "../../connectors/registry.js";
 import { RELEASABLE, unavailableActions } from "../../connectors/types.js";
 import { listAccounts } from "../../access/accounts.js";
-import { expandGrants, listGrants, objectCapabilities } from "../../mcp/grants.js";
+import { globalLevelFor } from "../../shared/access.js";
+import { accessLookup, expandGrants, listGrants, listSourceAccess, objectCapabilities } from "../../mcp/grants.js";
 import { listMcps, TEMPLATE_LABELS } from "../../mcp/mcps.js";
 import { countOpenTasks } from "../../alarms/tasks.js";
 import { areaCapabilities, loadAreaLimits } from "../../mcp/limits.js";
@@ -60,7 +61,7 @@ export function registerCityRoutes(app: FastifyInstance, deps: AppDeps): void {
     }
     const base = baseUrl(request, deps);
 
-    const [sources, ownGrants, mcps, connections, stops, accounts, limits] = await Promise.all([
+    const [sources, ownGrants, mcps, connections, stops, accounts, limits, sourceAccess] = await Promise.all([
       listSources(deps.sql),
       listGrants(deps.sql, full ? {} : { userId: viewer.id }),
       listMcps(deps.sql, full ? {} : { userId: viewer.id }),
@@ -68,7 +69,9 @@ export function registerCityRoutes(app: FastifyInstance, deps: AppDeps): void {
       activeStops(deps.sql),
       listAccounts(deps.sql, full ? { includeRemoved: true } : { userId: viewer.id, includeRemoved: true }),
       loadAreaLimits(deps.sql),
+      listSourceAccess(deps.sql, full ? {} : { userId: viewer.id }),
     ]);
+    const accessOf = accessLookup(sourceAccess);
     // Objekte aller Quellen einmal laden; geerbte Rechte gelten wie eigene (Recht auf einen Ordner gilt darunter).
     const objectsBySource = new Map(
       await Promise.all(sources.map(async (source) => [source.id, await listObjects(deps.sql, source.id)] as const)),
@@ -86,7 +89,8 @@ export function registerCityRoutes(app: FastifyInstance, deps: AppDeps): void {
       const objects = (objectsBySource.get(source.id) ?? [])
         .filter(
           (object) =>
-            full || (ownGranted.has(object.id) && RELEASABLE.includes(object.classification) && !object.missingSince && areaOf(object.id).level !== null),
+            full ||
+            ((accessOf(viewer.id, source.id) === "global" ? globalLevelFor(object, areaOf(object.id).level, viewer.id) !== null : ownGranted.has(object.id)) && RELEASABLE.includes(object.classification) && !object.missingSince && areaOf(object.id).level !== null),
         )
         .map((object) => ({
           id: object.id,
@@ -101,6 +105,8 @@ export function registerCityRoutes(app: FastifyInstance, deps: AppDeps): void {
           publicNote: notes?.get(object.id) ?? null,
           missing: object.missingSince !== null,
           ...objectCapabilities(object, source, areaOf(object.id)),
+          // Stufe für alle mit „Wie global“.
+          globalLevel: areaOf(object.id).level,
           // Admin-Ebene: Grenze des Bereichs und was sich dort einstellen lässt.
           area: full
             ? {
@@ -198,6 +204,8 @@ export function registerCityRoutes(app: FastifyInstance, deps: AppDeps): void {
       sources: sourceViews,
       residents,
       grants,
+      // Zugriff pro Person und Quelle. Fehlt ein Eintrag, gilt „Wie global“.
+      access: sourceAccess,
       templates: TEMPLATE_LABELS,
       // Aktionskatalog für die Vorlage „Benutzerdefiniert“, pro Quelle.
       catalog: sources.map((source) => ({
