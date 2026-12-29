@@ -241,14 +241,10 @@ function entryLine(entry: DavEntry): string {
     : `📄 ${entry.path} · ${size(entry.size)}${entry.modified ? ` · geändert ${new Date(entry.modified).toISOString().slice(0, 10)}` : ""}`;
 }
 
-/** Das tiefste der gegebenen Objekte, unter dem der Pfad liegt. */
+/** Das tiefste der gegebenen Objekte, unter dem der Pfad liegt. Beide Pfade kommen von der Nextcloud: genau verglichen. */
 function ownerObject(objects: SourceObject[], path: string): SourceObject | undefined {
-  const value = path.toLowerCase();
   return objects
-    .filter((object) => {
-      const prefix = objectPath(object).toLowerCase();
-      return value === prefix || value.startsWith(`${prefix}/`);
-    })
+    .filter((object) => path === objectPath(object) || path.startsWith(`${objectPath(object)}/`))
     .sort((a, b) => objectPath(b).length - objectPath(a).length)[0];
 }
 

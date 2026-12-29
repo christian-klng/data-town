@@ -109,12 +109,20 @@ function auth(object: SourceObject) {
   return { installationId: repoOf(object).meta.installationId };
 }
 
+/** Pfad für die Adresse. "." und ".." würde die Adresse auflösen und damit aus dem geprüften Repo hinausführen. */
 function encodePath(path: string): string {
-  return path
-    .split("/")
-    .filter(Boolean)
-    .map((part) => encodeURIComponent(part))
-    .join("/");
+  const parts = path.split("/").filter(Boolean);
+  if (parts.some((part) => part === "." || part === "..")) throw new UserFacingError(`Ungültiger Pfad: ${path}`);
+  return parts.map((part) => encodeURIComponent(part)).join("/");
+}
+
+/** Branch genau so, wie er in der Adresse steht: "main/" oder "./main" wären sonst der ungeprüfte Standard-Branch. */
+function checkBranch(value: unknown): string {
+  const branch = String(value);
+  if (branch.split("/").some((part) => part === "" || part === "." || part === "..")) {
+    throw new UserFacingError(`Ungültiger Branch-Name: ${branch}`);
+  }
+  return branch;
 }
 
 function truncate(text: string): string {
@@ -629,7 +637,7 @@ const writeTools: ToolDefinition[] = [
     inputSchema: { repo: repoParam, branch: branchParam, message: messageParam, files: filesParam },
     async run(ctx, input, target) {
       const object = single(target);
-      const branch = String(input.branch);
+      const branch = checkBranch(input.branch);
       if (branch === repoOf(object).meta.defaultBranch) {
         throw new UserFacingError(`${branch} ist der Standard-Branch. Darauf zu pushen ist ⚡ Ausführen (github_push_default_branch).`);
       }
@@ -724,7 +732,7 @@ const writeTools: ToolDefinition[] = [
     async run(ctx, input, target) {
       const object = single(target);
       const { fullName, meta } = repoOf(object);
-      const branch = String(input.branch);
+      const branch = checkBranch(input.branch);
       if (branch === meta.defaultBranch) throw new UserFacingError("Der Standard-Branch lässt sich nicht löschen.");
       await new GitHubApi(ctx).request(`/repos/${fullName}/git/refs/heads/${encodePath(branch)}`, {
         auth: writeAuth(object, CONTENT_WRITE),

@@ -47,14 +47,22 @@ interface TreeObject {
 
 /**
  * Nächster Wert im Baum: der eigene, sonst der des nächsten Elternobjekts mit Wert. Für die Admin-Ebene (Zeilen in
- * area_limits) und die MCP-Ebene (object_levels des MCP).
+ * area_limits) und die MCP-Ebene (object_levels des MCP). null: bis ganz oben kein Wert. "unresolved": Der Baum hat
+ * einen Kreis, ob oben eine Sperre steht, ist offen. Dann nichts erlauben.
  */
-export function nearest<T>(objectId: string, parents: Map<string, string | null>, values: Map<string, T> | Record<string, T>): { value: T; own: boolean } | null {
+function nearest<T>(
+  objectId: string,
+  parents: Map<string, string | null>,
+  values: Map<string, T> | Record<string, T>,
+): { value: T; own: boolean } | "unresolved" | null {
   const get = (id: string): T | undefined => (values instanceof Map ? values.get(id) : values[id]);
+  const seen = new Set<string>();
   let current: string | null | undefined = objectId;
-  for (let depth = 0; current && depth < 60; depth += 1) {
+  while (current) {
+    if (seen.has(current)) return "unresolved";
+    seen.add(current);
     const value = get(current);
-    if (value !== undefined) return { value, own: depth === 0 };
+    if (value !== undefined) return { value, own: current === objectId };
     current = parents.get(current);
   }
   return null;
@@ -72,6 +80,7 @@ export function resolveAreaLimit(
   sourceLevel: ActionLevel,
 ): AreaLimit {
   const found = nearest(objectId, parents, rows);
+  if (found === "unresolved") return { level: null, disabledActions: [], own: false, inheritedFrom: "area", configured: "none" };
   if (!found) return { level: sourceLevel, disabledActions: [], own: false, inheritedFrom: "source", configured: null };
   return {
     level: minLevel(sourceLevel, toActionLevel(found.value.maxLevel)),
@@ -141,6 +150,7 @@ export function areaCapabilities(
  */
 export function mcpAreaLevel(objectId: string, parents: Map<string, string | null>, objectLevels: Record<string, AreaLevel>): ActionLevel | null | "all" {
   const found = nearest(objectId, parents, objectLevels);
+  if (found === "unresolved") return null;
   if (!found) return "all";
   return toActionLevel(found.value);
 }

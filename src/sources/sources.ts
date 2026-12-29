@@ -5,6 +5,7 @@ import { appendAudit, appendAuditTx } from "../audit/audit.js";
 import type { AnySql } from "../auth/users.js";
 import { connectorFor } from "../connectors/registry.js";
 import {
+  foldName,
   RELEASABLE,
   STRICTNESS,
   worstStatus,
@@ -239,23 +240,18 @@ export async function releasedObjects(sql: AnySql, kind?: SourceKind): Promise<S
   return rows.map(toObject);
 }
 
-/** Objekt per Name (ohne Rücksicht auf Groß- und Kleinschreibung), egal wie eingestuft. Für Pipeline und Log. */
-export async function findObjectByName(sql: AnySql, kind: SourceKind, name: string): Promise<SourceObject | null> {
-  return (await findObjectCandidates(sql, kind, [name]))[0] ?? null;
-}
-
 /**
  * Alle Objekte einer Art mit einem dieser Namen, in der Reihenfolge der Namen (zuerst der genaueste), vorhandene vor
- * verschwundenen. Die Pipeline wählt daraus das erste, auf das die Person ein Recht hat.
+ * verschwundenen. Groß- und Kleinschreibung und Unicode-Schreibweise zählen hier nicht, die Auswahl trifft die Pipeline.
  */
 export async function findObjectCandidates(sql: AnySql, kind: SourceKind, names: string[]): Promise<SourceObject[]> {
-  const wanted = [...new Set(names.map((name) => name.trim().toLowerCase()).filter(Boolean))];
+  const wanted = [...new Set(names.map(foldName).filter(Boolean))];
   if (wanted.length === 0) return [];
   const rows = await sql<ObjectRow[]>`
     select o.* from source_objects o join sources s on s.id = o.source_id
-    where s.kind = ${kind} and lower(o.name) in ${sql(wanted)}
+    where s.kind = ${kind} and (lower(normalize(o.name, NFC)) in ${sql(wanted)} or o.name in ${sql(names)})
     order by o.missing_since is not null, o.last_seen_at desc`;
-  const rank = (row: ObjectRow) => wanted.indexOf(row.name.toLowerCase());
+  const rank = (row: ObjectRow) => wanted.indexOf(foldName(row.name));
   return rows
     .map((row, index) => ({ row, index }))
     .sort((a, b) => rank(a.row) - rank(b.row) || Number(Boolean(a.row.missing_since)) - Number(Boolean(b.row.missing_since)) || a.index - b.index)
@@ -275,18 +271,18 @@ export async function propagateClassification(tx: AnySql, sourceId: string): Pro
     children.set(row.parent_id, [...(children.get(row.parent_id) ?? []), row]);
   }
   const changes = new Map<Classification, string[]>();
-  const visit = (parentClass: Classification, parentId: string, depth: number) => {
-    if (depth > 50) return;
+  // Ohne Tiefengrenze, sonst bliebe ganz unten eine alte, lockerere Stufe stehen. Kreise sind von oben nie erreichbar.
+  const visit = (parentClass: Classification, parentId: string) => {
     for (const child of children.get(parentId) ?? []) {
       let value = child.classification;
       if (child.classification_inherited && child.classification !== parentClass) {
         value = parentClass;
         changes.set(value, [...(changes.get(value) ?? []), child.id]);
       }
-      visit(value, child.id, depth + 1);
+      visit(value, child.id);
     }
   };
-  for (const row of rows) if (!row.parent_id) visit(row.classification, row.id, 0);
+  for (const row of rows) if (!row.parent_id) visit(row.classification, row.id);
   let changed = 0;
   for (const [classification, ids] of changes) {
     await tx`update source_objects set classification = ${classification} where id in ${tx(ids)}`;

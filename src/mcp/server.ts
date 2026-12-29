@@ -7,6 +7,8 @@ import { LOGO_PNG_BASE64 } from "./logo.js";
 import {
   AccessError,
   actionFits,
+  foldName,
+  normalizePath,
   type SourceInfo,
   CLASSIFICATION_LABELS,
   LEVEL_LABELS,
@@ -337,8 +339,11 @@ export async function pipelineContext(deps: SourceDeps, rights: EffectiveRights,
 }
 
 /**
- * Objekt zu einem Namen aus den Eingaben, nur unter den Arten, zu denen die Aktion passt. Bei "path" das tiefste bekannte Objekt über dem Pfad. Unter mehreren
- * gleichnamigen (z.B. zwei Quellen derselben Art) zählt das erste, das die Person lesen darf.
+ * Objekt zu einem Namen aus den Eingaben, nur unter den Arten, zu denen die Aktion passt. Unter mehreren gleichnamigen
+ * (z.B. zwei Quellen derselben Art) zählt das erste, das die Person lesen darf.
+ * Bei "path" das tiefste bekannte Objekt über dem Pfad. Der Connector greift danach auf den Pfad selbst zu, deshalb
+ * gilt dieselbe Bereinigung wie dort und die genaue Schreibweise: Passt das tiefste Objekt nur in anderer
+ * Schreibweise (Geheim, geheim), gilt der Pfad als nicht gefunden.
  */
 export async function resolveObject(
   deps: Pick<SourceDeps, "sql">,
@@ -348,18 +353,20 @@ export async function resolveObject(
   match: ToolDefinition["objectMatch"],
   name: string,
 ): Promise<SourceObject | null> {
-  const clean = name.trim().replace(/^\/+|\/+$/g, "");
+  const clean = match === "path" ? normalizePath(name) : name.trim().replace(/^\/+|\/+$/g, "");
+  // Manche Quellen lesen "\\" wie "/", dann wäre ein Unterordner gemeint, der hier nicht erkannt würde.
+  if (!clean || (match === "path" && clean.includes("\\"))) return null;
   const names = [clean];
   if (match === "path") {
-    const parts = clean.split("/").filter(Boolean);
+    const parts = clean.split("/");
     for (let length = parts.length - 1; length > 0; length -= 1) names.push(parts.slice(0, length).join("/"));
   }
   const candidates = (await findObjectCandidates(deps.sql, kind, names)).filter((candidate) => actionFits(action, candidate.kind));
   if (candidates.length === 0) return null;
   // Der genaueste Name gewinnt, damit ein 🔴-Unterordner nicht über sein Elternobjekt erreichbar ist.
-  const best = candidates[0]!.name.toLowerCase();
-  const sameName = candidates.filter((candidate) => candidate.name.toLowerCase() === best);
-  return sameName.find((candidate) => cellFor(rights, candidate.id, "read")?.allowed) ?? sameName[0]!;
+  const best = foldName(candidates[0]!.name);
+  const sameName = candidates.filter((candidate) => foldName(candidate.name) === best && (match !== "path" || names.includes(candidate.name)));
+  return sameName.find((candidate) => cellFor(rights, candidate.id, "read")?.allowed) ?? sameName[0] ?? null;
 }
 
 /** Schritt 5: Nur Dokumente aus freigegebenen Objekten, ergänzt um Quelle, Objekt und Einstufung. */

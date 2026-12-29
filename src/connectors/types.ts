@@ -223,17 +223,36 @@ export function unavailableActions(checks: readonly HealthCheck[] | null | undef
   return result;
 }
 
-/** Liegt der Pfad an oder unter einem Objekt, das die Person nicht lesen darf? Groß- und Kleinschreibung egal. */
+/** Pfad ohne leere und "."-Teile, so wie danach zugegriffen wird. null bei "..", das nie erlaubt ist. */
+export function normalizePath(path: string): string | null {
+  const parts = path.split("/").filter((part) => part && part !== ".");
+  return parts.includes("..") ? null : parts.join("/");
+}
+
+/** Vergleichsform eines Namens: Groß- und Kleinschreibung und Unicode-Schreibweise egal. */
+export function foldName(name: string): string {
+  return name.normalize("NFC").toLowerCase();
+}
+
+/**
+ * Liegt der Pfad an oder unter einem Objekt, das die Person nicht lesen darf? Es gilt das tiefste passende Objekt in
+ * genau dieser Schreibweise. Passt es nur in anderer Schreibweise (Geheim, geheim), ist unklar, welches gemeint ist:
+ * dann verborgen.
+ */
 export function isHidden(ctx: Pick<ConnectorContext, "knownObjects">, name: string): boolean {
-  const value = name.replace(/^\/+|\/+$/g, "").toLowerCase();
-  let best: { length: number; readable: boolean } | null = null;
+  const parts = name.split("/").filter(Boolean);
+  const folded = parts.map(foldName);
+  let depth = 0;
+  let exact: boolean | null = null;
   for (const known of ctx.knownObjects ?? []) {
-    const prefix = known.name.replace(/^\/+|\/+$/g, "").toLowerCase();
-    if ((value === prefix || value.startsWith(`${prefix}/`)) && (!best || prefix.length > best.length)) {
-      best = { length: prefix.length, readable: known.readable };
-    }
+    const prefix = known.name.split("/").filter(Boolean);
+    if (prefix.length === 0 || prefix.length < depth || prefix.some((part, index) => foldName(part) !== folded[index])) continue;
+    if (prefix.length > depth) exact = null;
+    depth = prefix.length;
+    // Genau derselbe Name zweimal: Eines davon ist verschwunden (nie lesbar), etwa ein neu angelegter Ordner. Es gilt das andere.
+    if (prefix.every((part, index) => part === parts[index])) exact = exact === true || known.readable;
   }
-  return best ? !best.readable : false;
+  return depth > 0 && exact !== true;
 }
 
 /**

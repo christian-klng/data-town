@@ -1,6 +1,6 @@
 import net from "node:net";
 import tls from "node:tls";
-import { AccessError, UserFacingError, type ConnectorContext } from "../types.js";
+import { AccessError, normalizePath, UserFacingError, type ConnectorContext } from "../types.js";
 import { all, child, parseXml, type XmlNode } from "../xml.js";
 
 /**
@@ -110,9 +110,9 @@ export function encodePath(path: string): string {
 }
 
 export function cleanPath(path: string): string {
-  const parts = path.split("/").filter((part) => part && part !== ".");
-  if (parts.includes("..")) throw new UserFacingError("Ungültiger Pfad.");
-  return parts.join("/");
+  const clean = normalizePath(path);
+  if (clean === null) throw new UserFacingError("Ungültiger Pfad.");
+  return clean;
 }
 
 /**
