@@ -35,6 +35,54 @@ jobs:
         ports:
           - 1025:1025
           - 8025:8025
+      # Test-Datenbanken für die Quelle „Datenbank“ (M16).
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: db_dev_root
+        ports:
+          - 33061:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -pdb_dev_root"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 60
+      mariadb:
+        image: mariadb:11.8
+        env:
+          MARIADB_ROOT_PASSWORD: db_dev_root
+        ports:
+          - 33062:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 60
+      clickhouse:
+        image: clickhouse/clickhouse-server:25.8
+        env:
+          CLICKHOUSE_USER: root
+          CLICKHOUSE_PASSWORD: db_dev_root
+          CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+        ports:
+          - 18123:8123
+        options: >-
+          --health-cmd "wget -q -O - http://127.0.0.1:8123/ping"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 60
+      mongodb:
+        image: mongo:8
+        env:
+          MONGO_INITDB_ROOT_USERNAME: root
+          MONGO_INITDB_ROOT_PASSWORD: db_dev_root
+        ports:
+          - 27018:27017
+        options: >-
+          --health-cmd "mongosh --quiet -u root -p db_dev_root --eval 'db.runCommand({ping:1}).ok'"
+          --health-interval 3s
+          --health-timeout 5s
+          --health-retries 40
     env:
       TEST_DATABASE_URL: postgres://data_town:data_town_ci@localhost:5432/data_town_test
     steps:

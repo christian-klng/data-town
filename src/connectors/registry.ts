@@ -1,3 +1,4 @@
+import { databaseConnector } from "./database/index.js";
 import { exchangeConnector } from "./exchange/index.js";
 import { githubConnector } from "./github/index.js";
 import { imapConnector } from "./imap/index.js";
@@ -16,6 +17,7 @@ export const CONNECTORS: Record<SourceKind, Connector> = {
   notion: notionConnector,
   miro: miroConnector,
   teams: teamsConnector,
+  database: databaseConnector,
 };
 
 export function connectorFor(kind: SourceKind): Connector {

@@ -26,7 +26,7 @@ Klären Sie diese Punkte, bevor Sie anfangen. Die Quellen müssen nicht alle am 
 - [ ] Ein Linux-Server mit [Coolify v4](https://coolify.io/docs/get-started/installation). Richtwert: 2 CPU-Kerne, 4 GB Arbeitsspeicher, 20 GB Platte. Coolify selbst braucht davon etwa die Hälfte.
 - [ ] Eine Domain für Data Town, z.B. `data-town.firma.de`, mit einem DNS-Eintrag (A bzw. AAAA) auf den Server. Data Town läuft nur mit HTTPS, das Zertifikat holt Coolify automatisch bei Let's Encrypt. Dafür müssen Port 80 und 443 aus dem Internet erreichbar sein.
 - [ ] Der Server darf nach außen verbinden zu:
-  - den Datenquellen (IMAP meist Port 993, Exchange, Nextcloud und GitHub Port 443),
+  - den Datenquellen (IMAP meist Port 993, Exchange, Nextcloud und GitHub Port 443, Datenbanken siehe 6),
   - Ihrem Mailserver für den Versand (meist Port 587 oder 465),
   - `api.github.com` für den Hinweis „Update verfügbar“ (abschaltbar, siehe 8),
   - `ghcr.io` zum Laden des Images,
@@ -46,6 +46,7 @@ Klären Sie diese Punkte, bevor Sie anfangen. Die Quellen müssen nicht alle am 
 |---|---|---|
 | **Mailserver (IMAP)** | Mail-Admin | **Entweder** einen Master-User einrichten (z.B. bei eigenem Dovecot), mit dem Data Town im Namen der Mitarbeiter auf deren Postfach zugreift, **oder** jeder Mitarbeiter legt später selbst ein App-Passwort in Data Town ab (üblich bei gehostetem Mail). Data Town kann nicht senden, nur Entwürfe ablegen. |
 | **Exchange (eigener Server)** | Exchange-Admin | Ein Dienstkonto anlegen, das nur ausgewählte Postfächer lesen kann (Befehle in Abschnitt 6). Exchange ab 2013 SP1, EWS mit Basic über HTTPS muss für dieses Konto erlaubt sein. IMAP braucht es nicht. |
+| **Datenbank** | Datenbank-Admin | Einen Benutzer anlegen, der nur die nötigen Tabellen lesen darf (Befehle in Abschnitt 6). PostgreSQL, MySQL, MariaDB, ClickHouse, MongoDB oder Supabase, erreichbar für den Server von Data Town. |
 | **Nextcloud** | **Nextcloud-Nutzer** | Ein Konto **ohne Admin-Rechte** wählen: ein eigenes für Data Town, z.B. `data-town`, oder ein bestehendes. Als dieses Konto ein App-Passwort erzeugen (Persönliche Einstellungen → Sicherheit). Data Town übernimmt alle Ordner und Kalender, die das Konto sieht (eigene und mit ihm geteilte), zunächst gesperrt. Was die KI lesen darf, stufen Sie danach in Data Town ein. |
 | **GitHub** | **Owner der Organisation** | Data Town legt beim Anbinden eine GitHub App an (ein Klick). Ein Owner muss sie danach in der Organisation installieren und die Repos auswählen. Damit KI Pull Requests anlegen darf, muss der Standard-Branch geschützt sein (Branch protection). |
 
@@ -152,6 +153,37 @@ Danach bekommt jede Person im Personen-Popup Rechte pro Objekt: 👁 lesen, ✏�
 - Alle Postfächer erscheinen als ⬜ nicht eingestuft. Klären Sie vor dem Freigeben, was bei Ihnen zulässig ist (Datenschutz, Betriebsrat): Hier hinterlegt niemand selbst ein Passwort.
 - **Kalender:** Jeder Kalender eines zugeordneten Postfachs erscheint als eigenes Objekt, ebenfalls ⬜. Er übernimmt nichts vom Postfach: Wer Mails freigibt, gibt damit keinen Kalender frei. Als „Privat“ oder „Persönlich“ markierte Termine sieht die KI nie, „Vertraulich“ nur als „Belegt“. Der Geburtstagskalender wird nicht übernommen. Einladungen im Posteingang sind Mails und folgen der Freigabe des Ordners.
 - Läuft das Passwort des Dienstkontos ab, wird die Quelle rot.
+
+**Datenbank**
+- Kachel „Datenbank“, dann PostgreSQL (Port 5432), MySQL oder MariaDB (3306), ClickHouse (HTTP-Schnittstelle, 8443 mit und 8123 ohne TLS) oder MongoDB (27017, oder SRV-Adresse wie bei Atlas).
+- **Verschlüsselung oder Passwort ist Pflicht**, am besten beides. Ohne TLS sind Daten und Passwort unterwegs nicht geschützt, die Quelle bleibt dann gelb.
+- **Benutzer:** ein eigener für Data Town, der nur lesen darf. Darf er schreiben, wird die Quelle rot. Beispiele:
+
+  ```sql
+  -- PostgreSQL
+  create role data_town_leser login password '…';
+  grant usage on schema public to data_town_leser;
+  grant select on public.artikel, public.bestellungen to data_town_leser;
+
+  -- MySQL und MariaDB
+  create user 'data_town_leser'@'%' identified by '…';
+  grant select on shop.artikel to 'data_town_leser'@'%';
+
+  -- ClickHouse
+  create user data_town_leser identified by '…';
+  grant select on shop.artikel to data_town_leser;
+  ```
+
+  ```js
+  // MongoDB (mongosh, in der Datenbank admin)
+  db.createUser({ user: "data_town_leser", pwd: "…", roles: [{ role: "read", db: "shop" }] })
+  ```
+
+- Alle lesbaren Tabellen und Ansichten (bei MongoDB: Sammlungen) erscheinen als ⬜ nicht eingestuft. Neue Tabellen übernehmen die Stufe ihres Schemas bzw. ihrer Datenbank.
+- Die KI kann Tabellen auflisten, ihren Aufbau ansehen und Zeilen lesen (Spalten, Filter, Sortierung). Freies SQL gibt es nicht, geschrieben wird nie.
+- **Einzelne Spalten sperren:** in der Datenbank eine Ansicht ohne diese Spalten anlegen und nur die Ansicht freigeben.
+- **Zeilenschutz (Row Level Security):** Gibt es für den Benutzer keine passende Richtlinie, liefert PostgreSQL ohne Fehlermeldung keine Zeilen. Data Town nennt solche Tabellen und wird gelb.
+- **Supabase:** eigener Eintrag im Dropdown. Das SQL für den Benutzer `data_town_leser` zeigt das Formular, es läuft im SQL Editor von Supabase. Danach Projekt-Kennung, Adresse des **Session-Poolers** (in Supabase unter „Connect“) und das Passwort dieses Benutzers eintragen. Der Server von Data Town braucht dafür Port 5432 nach außen. Verschlüsselung und Zertifikatsprüfung sind immer an. Interne Schemas wie `auth` und `storage` erscheinen nie, Dateien aus Supabase Storage auch nicht.
 
 **Nextcloud**
 - Typ „Nextcloud“, Name, Adresse der Nextcloud, Nextcloud-Konto (Nutzer-ID oder E-Mail) und dessen App-Passwort.

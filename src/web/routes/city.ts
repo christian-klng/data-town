@@ -12,6 +12,7 @@ import { actionKey } from "../../mcp/permissions.js";
 import { activeStops } from "../../safety/emergency.js";
 import { plainAddress } from "../../safety/networks.js";
 import { listConnections } from "../../oauth/oauth.js";
+import { ENGINE_LABELS, type DatabaseConfig } from "../../connectors/database/types.js";
 import { publicNotes } from "../../sources/public.js";
 import { listObjects, listSources, type Source } from "../../sources/sources.js";
 import { baseUrl, currentSession, type AppDeps } from "../context.js";
@@ -29,6 +30,11 @@ function connectionLabel(source: Source): string {
   if (source.kind === "github") return `GitHub App${config.owner ? ` · ${config.owner}` : ""}`;
   if (source.kind === "imap") return `IMAP · ${config.host ?? "?"} · ${config.mode === "app_password" ? "App-Passwort pro Person" : "Master-User"}`;
   if (source.kind === "exchange") return `Exchange · ${config.host ?? "?"} · Dienstkonto ${config.user ?? "?"}`;
+  if (source.kind === "database") {
+    const { engine, host, database, user } = source.config as unknown as DatabaseConfig;
+    if (engine === "supabase") return `Supabase · Projekt ${user.split(".").at(-1)}`;
+    return `${ENGINE_LABELS[engine]} · ${host} · Datenbank ${database}`;
+  }
   if (source.kind === "nextcloud") {
     const host = config.url ? new URL(config.url).host : "?";
     return `Nextcloud · ${host} · Nutzer ${config.user ?? "?"}`;

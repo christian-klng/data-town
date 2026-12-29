@@ -1,11 +1,12 @@
-import { Alert, Anchor, Button, Checkbox, CopyButton, Modal, NumberInput, PasswordInput, SegmentedControl, Stack, Text, Textarea, TextInput, UnstyledButton } from "@mantine/core";
-import { IconArrowLeft, IconBrandGithub, IconBrandGmail, IconBrandNotion, IconBrandTeams, IconCloud, IconLayoutBoard, IconMail, IconPlugConnected, IconSearch, IconX } from "@tabler/icons-react";
+import { Alert, Anchor, Button, Checkbox, CopyButton, Modal, NumberInput, PasswordInput, SegmentedControl, Select, Stack, Text, Textarea, TextInput, UnstyledButton } from "@mantine/core";
+import { IconArrowLeft, IconBrandGithub, IconBrandGmail, IconBrandNotion, IconBrandTeams, IconCloud, IconDatabase, IconLayoutBoard, IconMail, IconPlugConnected, IconSearch, IconX } from "@tabler/icons-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, ApiError } from "../api";
+import { DATABASES, DatabaseLogo, type DatabaseEngine } from "./databases";
 import { InfoLabel } from "./parts";
 import { ProbeForm } from "./ProbeForm";
 
-export type SourceType = "exchange" | "github" | "gmail" | "imap" | "miro" | "nextcloud" | "notion" | "other" | "teams";
+export type SourceType = "database" | "exchange" | "github" | "gmail" | "imap" | "miro" | "nextcloud" | "notion" | "other" | "teams";
 type OAuthKind = "notion" | "miro" | "teams";
 
 /** Alle Quellen, die Data Town anbinden kann (KONZEPT.md, Abschnitt 14, „Neue Quellen“). Icons liegen in der App. */
@@ -15,9 +16,19 @@ interface SourceTypeInfo {
   hint: string;
   color: string;
   icon: (size: number) => ReactNode;
+  /** Weitere Suchbegriffe. */
+  keywords?: string;
 }
 
 const TYPES: SourceTypeInfo[] = [
+  {
+    type: "database",
+    label: "Datenbank",
+    hint: "Tabellen und Ansichten",
+    color: "#336791",
+    icon: (size) => <IconDatabase size={size} stroke={1.8} />,
+    keywords: `SQL Postgres Mongo ${DATABASES.map((entry) => entry.label).join(" ")}`,
+  },
   { type: "exchange", label: "Exchange", hint: "Mail und Kalender vom eigenen Server", color: "#0F6CBD", icon: (size) => <IconMail size={size} stroke={1.8} /> },
   { type: "github", label: "GitHub", hint: "Code, Issues, Pull Requests", color: "#24292F", icon: (size) => <IconBrandGithub size={size} stroke={1.8} /> },
   { type: "gmail", label: "Gmail", hint: "Mail über IMAP mit App-Passwort", color: "#EA4335", icon: (size) => <IconBrandGmail size={size} stroke={1.8} /> },
@@ -43,7 +54,7 @@ export function SourcePickerModal({ opened, onClose, onPick }: { opened: boolean
   }, [opened]);
   const shown = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return needle ? SOURCE_TYPES.filter((entry) => `${entry.label} ${entry.hint}`.toLowerCase().includes(needle)) : SOURCE_TYPES;
+    return needle ? SOURCE_TYPES.filter((entry) => `${entry.label} ${entry.hint} ${entry.keywords ?? ""}`.toLowerCase().includes(needle)) : SOURCE_TYPES;
   }, [query]);
   return (
     <Modal opened={opened} onClose={onClose} title="Quelle anbinden" size="lg" centered>
@@ -119,6 +130,8 @@ export function AddSourcePopup({
         <MailForm onCreated={onCreated} gmail />
       ) : type === "exchange" ? (
         <ExchangeForm onCreated={onCreated} />
+      ) : type === "database" ? (
+        <DatabaseForm onCreated={onCreated} />
       ) : type === "nextcloud" ? (
         <NextcloudForm onCreated={onCreated} />
       ) : type === "other" ? (
@@ -474,6 +487,230 @@ function ExchangeForm({ onCreated }: { onCreated: (sourceId: string) => void }) 
         </Button>
       </Stack>
     </form>
+  );
+}
+
+/** Nutzer wie SUPABASE_ROLE auf dem Server. Die Richtlinie braucht jede Tabelle mit Zeilenschutz, sonst bleibt sie leer. */
+const SUPABASE_SQL = `create role data_town_leser login password 'HIER-EIN-LANGES-PASSWORT';
+grant usage on schema public to data_town_leser;
+
+-- Für jede Tabelle, die Data Town lesen darf:
+grant select on public.artikel to data_town_leser;
+create policy "Data Town liest" on public.artikel
+  for select to data_town_leser using (true);`;
+
+/** Supabase: PostgreSQL über den Session-Pooler, immer verschlüsselt und mit geprüftem Zertifikat. */
+function SupabaseFields({ onSubmit, busy }: { onSubmit: (input: object) => void; busy: boolean }) {
+  const [name, setName] = useState("Supabase");
+  const [project, setProject] = useState("");
+  const [host, setHost] = useState("");
+  const [password, setPassword] = useState("");
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSubmit({ engine: "supabase", name, project: project.trim(), host: host.trim(), password });
+      }}
+    >
+      <Stack gap="sm">
+        <div>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+            <Text size="sm" fw={500} component="div">
+              <InfoLabel info="Im SQL Editor von Supabase ausführen, mit eigenem Passwort und Ihren Tabellen. Der Benutzer darf nur lesen. Die Richtlinie (policy) lässt ihn alle Zeilen der Tabelle sehen; ohne sie bleiben Tabellen mit Zeilenschutz (RLS) leer.">
+                Lese-Benutzer anlegen
+              </InfoLabel>
+            </Text>
+            <CopyButton value={SUPABASE_SQL}>
+              {({ copied, copy }) => (
+                <Button size="compact-xs" variant="default" onClick={copy}>
+                  {copied ? "Kopiert" : "SQL kopieren"}
+                </Button>
+              )}
+            </CopyButton>
+          </div>
+          <pre className="dt-sql">{SUPABASE_SQL}</pre>
+        </div>
+        <TextInput label="Name in Data Town" value={name} onChange={(event) => setName(event.currentTarget.value)} required />
+        <TextInput
+          label={<InfoLabel info="In Supabase unter Project Settings → General → Project ID.">Projekt-Kennung</InfoLabel>}
+          aria-label="Projekt-Kennung"
+          placeholder="abcdefghijklmnopqrst"
+          value={project}
+          onChange={(event) => setProject(event.currentTarget.value)}
+          required
+          autoComplete="off"
+        />
+        <TextInput
+          label={<InfoLabel info="In Supabase oben auf „Connect“, dann „Session pooler“: der Teil zwischen @ und :5432.">Adresse des Session-Poolers</InfoLabel>}
+          aria-label="Adresse des Session-Poolers"
+          placeholder="aws-0-eu-central-1.pooler.supabase.com"
+          value={host}
+          onChange={(event) => setHost(event.currentTarget.value)}
+          required
+          autoComplete="off"
+        />
+        <PasswordInput
+          label={<InfoLabel info="Das Passwort von data_town_leser aus dem SQL oben, nicht das Datenbankpasswort des Projekts.">Passwort des Lese-Benutzers</InfoLabel>}
+          aria-label="Passwort des Lese-Benutzers"
+          value={password}
+          onChange={(event) => setPassword(event.currentTarget.value)}
+          required
+          autoComplete="new-password"
+        />
+        <Button type="submit" loading={busy} leftSection={<IconDatabase size={15} />}>
+          Prüfen und anbinden
+        </Button>
+      </Stack>
+    </form>
+  );
+}
+
+/** Datenbank mit einem Nutzer, der nur lesen darf. Mindestens Verschlüsselung oder Passwort muss sein. */
+function DatabaseForm({ onCreated }: { onCreated: (sourceId: string) => void }) {
+  const [engine, setEngine] = useState<DatabaseEngine | null>(null);
+  const [name, setName] = useState("");
+  const [host, setHost] = useState("");
+  const [tls, setTls] = useState(true);
+  const [port, setPort] = useState<number | string>("");
+  const [srv, setSrv] = useState(false);
+  const [database, setDatabase] = useState("");
+  const [user, setUser] = useState("");
+  const [password, setPassword] = useState("");
+  const [authDatabase, setAuthDatabase] = useState("");
+  const [allowSelfSigned, setAllowSelfSigned] = useState(false);
+  const { busy, error, submit } = useSubmit(onCreated);
+  const info = DATABASES.find((entry) => entry.engine === engine);
+  const mongo = engine === "mongodb";
+  const pick = (next: DatabaseEngine) => {
+    const chosen = DATABASES.find((entry) => entry.engine === next)!;
+    // Ein selbst eingetragener Name bleibt.
+    if (!name || name === info?.label) setName(chosen.label);
+    setPort(chosen.port(tls));
+    setEngine(next);
+  };
+  const unprotected = !tls && !password;
+  return (
+    <Stack gap="sm">
+      {error && (
+        <Alert color="red" variant="light" p="sm">
+          {error}
+        </Alert>
+      )}
+      <Select
+        label="Datenbank"
+        placeholder="Bitte wählen"
+        data={DATABASES.map((entry) => ({ value: entry.engine, label: entry.label }))}
+        value={engine}
+        onChange={(value) => value && pick(value as DatabaseEngine)}
+        allowDeselect={false}
+        leftSection={engine ? <DatabaseLogo engine={engine} size={22} /> : <IconDatabase size={15} />}
+        renderOption={({ option }) => (
+          <span className="dt-database-option">
+            <DatabaseLogo engine={option.value as DatabaseEngine} size={28} />
+            {option.label}
+          </span>
+        )}
+        maxDropdownHeight={320}
+        required
+      />
+      {engine === "supabase" && <SupabaseFields busy={busy} onSubmit={(input) => void submit("/api/admin/sources/database", input)} />}
+      {info && engine !== "supabase" && (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void submit("/api/admin/sources/database", {
+              engine,
+              name,
+              host: host.trim(),
+              port: mongo && srv ? null : Number(port),
+              database: database.trim(),
+              user: user.trim(),
+              password,
+              tls,
+              allowSelfSigned,
+              ...(mongo ? { srv, authDatabase: authDatabase.trim() } : {}),
+            });
+          }}
+        >
+          <Stack gap="sm">
+            <TextInput label="Name in Data Town" value={name} onChange={(event) => setName(event.currentTarget.value)} required />
+            <div style={{ display: "grid", gridTemplateColumns: mongo && srv ? "1fr" : "1fr 96px", gap: 8 }}>
+              <TextInput label="Server" placeholder={mongo && srv ? "cluster0.abcde.mongodb.net" : "db.firma.de"} value={host} onChange={(event) => setHost(event.currentTarget.value)} required />
+              {!(mongo && srv) && <NumberInput label="Port" value={port} onChange={setPort} min={1} max={65535} hideControls required />}
+            </div>
+            {mongo && (
+              <Checkbox
+                size="xs"
+                label={<InfoLabel info="Für Adressen, die mit mongodb+srv:// beginnen, z.B. bei MongoDB Atlas. Den Port nennt dann der DNS-Eintrag.">SRV-Adresse</InfoLabel>}
+                checked={srv}
+                onChange={(event) => setSrv(event.currentTarget.checked)}
+              />
+            )}
+            <TextInput
+              label={engine === "postgresql" ? <InfoLabel info="Alle Schemas dieser Datenbank, die der Benutzer lesen darf, erscheinen in Data Town.">Name der Datenbank</InfoLabel> : "Name der Datenbank"}
+              aria-label="Name der Datenbank"
+              value={database}
+              onChange={(event) => setDatabase(event.currentTarget.value)}
+              required
+              autoComplete="off"
+            />
+            <TextInput
+              label={<InfoLabel info="Ein eigener Benutzer für Data Town, der nur lesen darf, am besten nur die nötigen Tabellen. Darf er schreiben, wird die Quelle rot.">Benutzer</InfoLabel>}
+              aria-label="Benutzer"
+              value={user}
+              onChange={(event) => setUser(event.currentTarget.value)}
+              required={!mongo || password !== ""}
+              autoComplete="off"
+            />
+            <PasswordInput
+              label={tls ? <InfoLabel info="Kann nur bei eingeschalteter Verschlüsselung leer bleiben, wenn die Datenbank kein Passwort verlangt.">Passwort</InfoLabel> : "Passwort"}
+              aria-label="Passwort"
+              value={password}
+              onChange={(event) => setPassword(event.currentTarget.value)}
+              required={!tls}
+              autoComplete="new-password"
+            />
+            {mongo && (
+              <TextInput
+                label={<InfoLabel info="Die Datenbank, in der der Benutzer angelegt ist (authSource). Leer: admin.">Anmelde-Datenbank</InfoLabel>}
+                aria-label="Anmelde-Datenbank"
+                placeholder="admin"
+                value={authDatabase}
+                onChange={(event) => setAuthDatabase(event.currentTarget.value)}
+                autoComplete="off"
+              />
+            )}
+            <Checkbox
+              size="xs"
+              label={<InfoLabel info="Ohne Verschlüsselung gehen alle gelesenen Daten im Klartext durchs Netz. Dann ist ein Passwort Pflicht.">Verschlüsselt verbinden (TLS)</InfoLabel>}
+              checked={tls}
+              onChange={(event) => {
+                const next = event.currentTarget.checked;
+                // Nur ClickHouse hat für TLS einen eigenen Port. Ein selbst eingetragener bleibt.
+                if (port === info.port(tls)) setPort(info.port(next));
+                setTls(next);
+              }}
+            />
+            {tls && (
+              <Checkbox
+                size="xs"
+                label={<InfoLabel info="Verschlüsselt, prüft aber nicht, ob es wirklich Ihr Server ist. Nur im eigenen Netz verwenden.">Selbst signiertes Zertifikat erlauben</InfoLabel>}
+                checked={allowSelfSigned}
+                onChange={(event) => setAllowSelfSigned(event.currentTarget.checked)}
+              />
+            )}
+            {!tls && (
+              <Alert color={unprotected ? "red" : "yellow"} variant="light" p="xs">
+                {unprotected ? "Ohne Verschlüsselung ist ein Passwort Pflicht." : "Daten und Passwort sind unterwegs nicht geschützt."}
+              </Alert>
+            )}
+            <Button type="submit" loading={busy} disabled={unprotected} leftSection={<IconDatabase size={15} />}>
+              Prüfen und anbinden
+            </Button>
+          </Stack>
+        </form>
+      )}
+    </Stack>
   );
 }
 

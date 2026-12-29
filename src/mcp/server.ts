@@ -260,6 +260,8 @@ async function runTool(
 
   let documents: Document[] = [];
   const refs: string[] = [];
+  /** Zusätzliche Datensätze in einem Dokument (Zeilen einer Tabelle). */
+  let extraRecords = 0;
   let currentSource: string | null = null;
   try {
     for (const [sourceId, objects] of groups) {
@@ -276,6 +278,7 @@ async function runTool(
       };
       const raw = await tool.run(ctx, args, "object" in targets ? { object: objects[0]!, extra: targets.extra } : { objects });
       documents.push(...toDocuments(source.name, source.kind, objects, raw));
+      extraRecords += raw.reduce((sum, document) => sum + (document.records ?? 1) - 1, 0);
       refs.push(...raw.flatMap((document) => document.logRef ?? []));
     }
   } catch (error) {
@@ -308,7 +311,7 @@ async function runTool(
     ...objectDetails(targets),
     ...destination,
     ...(refs.length ? { refs } : {}),
-    results: documents.length,
+    results: documents.length + extraRecords,
     ...(truncated ? { truncated: true, total } : {}),
   });
   if (documents.length === 0) return { content: [{ type: "text", text: "Keine Ergebnisse." }] };

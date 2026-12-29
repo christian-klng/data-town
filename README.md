@@ -46,12 +46,14 @@ npm install
 ```
 
 ```bash
-docker compose -f dev/docker-compose.yml up -d --wait
+docker compose -f dev/docker-compose.yml --profile databases up -d --wait
 ```
 
 ```bash
 npm test
 ```
+
+Das Profil `databases` startet zusätzlich MySQL, MariaDB, ClickHouse und MongoDB. Fehlt eine davon, überspringt `npm test` ihre Tests.
 
 Die Tests für Backup und Rollback brauchen `pg_dump` und `pg_restore` der Version 18. Sind sie nicht installiert, rufen die Tests sie über `docker exec` im Postgres-Container aus `dev/docker-compose.yml` auf. Mit `PG_BIN_DIR` lässt sich ein eigenes Verzeichnis angeben.
 

@@ -190,7 +190,9 @@ export function SourcePopup(props: SourcePopupProps) {
                 ? "Am Mailserver ändert sich nichts. Hinterlegte Passwörter werden gelöscht."
                 : source.kind === "exchange"
                   ? "In Exchange ändert sich nichts. Das hinterlegte Passwort des Dienstkontos wird gelöscht."
-                  : oauth
+                  : source.kind === "database"
+                    ? "In der Datenbank ändert sich nichts. Das hinterlegte Passwort wird gelöscht."
+                    : oauth
                     ? "Beim Anbieter ändert sich nichts. Die Anmeldung lässt sich dort widerrufen."
                     : "In der Nextcloud ändert sich nichts."}
           </Text>

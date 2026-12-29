@@ -1393,6 +1393,34 @@ button.dt-grid-row.off {
   background: #f4f4f5;
 }
 
+.dt-database-logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border: 1px solid rgb(0 0 0 / 6%);
+  border-radius: 7px;
+}
+
+.dt-sql {
+  margin: 0;
+  padding: 8px 10px;
+  max-height: 150px;
+  overflow: auto;
+  border: 1px solid var(--dt-border);
+  border-radius: 8px;
+  background: #f7f7f8;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.dt-database-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 500;
+}
+
 .dt-source-name {
   font-weight: 500;
 }

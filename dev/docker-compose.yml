@@ -3,6 +3,8 @@
 # Datenbank und Mailpit:    docker compose -f dev/docker-compose.yml up -d
 # Mit Test-Datenquellen:    docker compose -f dev/docker-compose.yml --profile testenv up -d
 #
+# Nur mit Test-Datenbanken:  docker compose -f dev/docker-compose.yml --profile databases up -d --wait
+#
 # Alle Zugangsdaten hier sind reine Testwerte für die lokale Umgebung.
 
 name: data-town-dev
@@ -64,6 +66,63 @@ services:
       - "127.0.0.1:1143:31143"
     volumes:
       - dovecot-data:/srv/vmail
+
+  # Test-Datenbanken für die Quelle „Datenbank“ (M16). Daten und Lese-Nutzer legen die Tests selbst an, nichts bleibt gespeichert.
+  # PostgreSQL läuft oben schon.
+  mysql:
+    image: mysql:8.4
+    profiles: ["testenv", "databases"]
+    environment:
+      MYSQL_ROOT_PASSWORD: db_dev_root
+    ports:
+      - "127.0.0.1:33061:3306"
+    tmpfs: ["/var/lib/mysql"]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-pdb_dev_root"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+  mariadb:
+    image: mariadb:11.8
+    profiles: ["testenv", "databases"]
+    environment:
+      MARIADB_ROOT_PASSWORD: db_dev_root
+    ports:
+      - "127.0.0.1:33062:3306"
+    tmpfs: ["/var/lib/mysql"]
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.8
+    profiles: ["testenv", "databases"]
+    environment:
+      CLICKHOUSE_USER: root
+      CLICKHOUSE_PASSWORD: db_dev_root
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    ports:
+      - "127.0.0.1:18123:8123"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:8123/ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+  mongodb:
+    image: mongo:8
+    profiles: ["testenv", "databases"]
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: db_dev_root
+    ports:
+      - "127.0.0.1:27018:27017"
+    tmpfs: ["/data/db"]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "-u", "root", "-p", "db_dev_root", "--eval", "db.runCommand({ping:1}).ok"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
 
 volumes:
   postgres-data:

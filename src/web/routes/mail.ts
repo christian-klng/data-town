@@ -33,8 +33,8 @@ import { currentSession, firstIssue, requireRole, type AppDeps } from "../contex
  * Jede Änderung steht im Log, Passwörter nie.
  */
 
-const nameSchema = z.string().trim().min(1, "Bitte einen Namen angeben.").max(100, "Der Name ist zu lang.");
-const hostSchema = z
+export const nameSchema = z.string().trim().min(1, "Bitte einen Namen angeben.").max(100, "Der Name ist zu lang.");
+export const hostSchema = z
   .string()
   .trim()
   .min(1, "Bitte den Server angeben.")

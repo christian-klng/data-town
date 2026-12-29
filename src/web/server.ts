@@ -13,6 +13,7 @@ import { registerAuthRoutes } from "./routes/auth.js";
 import { registerCityRoutes } from "./routes/city.js";
 import { registerAreaRoutes } from "./routes/areas.js";
 import { registerGrantRoutes } from "./routes/grants.js";
+import { registerDatabaseRoutes } from "./routes/databases.js";
 import { registerMailRoutes } from "./routes/mail.js";
 import { CORS_HEADERS, registerMcpRoutes } from "./routes/mcp.js";
 import { registerMcpAdminRoutes } from "./routes/mcps.js";
@@ -80,6 +81,7 @@ export function buildServer(deps: AppDeps, options: { uiDir?: string } = {}) {
   registerSourceRoutes(app, deps);
   registerProbeRoutes(app, deps);
   registerMailRoutes(app, deps);
+  registerDatabaseRoutes(app, deps);
   registerOAuthSourceRoutes(app, deps);
   registerMcpAdminRoutes(app, deps);
   registerGrantRoutes(app, deps);
