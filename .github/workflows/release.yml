@@ -17,8 +17,14 @@ jobs:
   ci:
     uses: ./.github/workflows/ci.yml
 
+  scan:
+    uses: ./.github/workflows/scan.yml
+    permissions:
+      contents: read
+      security-events: write
+
   publish:
-    needs: ci
+    needs: [ci, scan]
     runs-on: ubuntu-latest
     permissions:
       contents: write
