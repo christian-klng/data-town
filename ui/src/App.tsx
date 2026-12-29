@@ -10,6 +10,7 @@ import {
   IconLogout,
   IconScale,
   IconSearch,
+  IconShieldCheck,
   IconTags,
   IconUserCircle,
   IconUsers,
@@ -30,6 +31,7 @@ import { MyAuditPage } from "./pages/MyAuditPage";
 import { ReportPage } from "./pages/ReportPage";
 import { ResidentsPage } from "./pages/ResidentsPage";
 import { RulesPage } from "./pages/RulesPage";
+import { SecurityPage } from "./pages/SecurityPage";
 import { SetupPage } from "./pages/SetupPage";
 import { TasksPage } from "./pages/TasksPage";
 import { UsersPage } from "./pages/UsersPage";
@@ -56,6 +58,7 @@ const PAGES: Page[] = [
   { path: "/protokoll", label: "Protokoll", icon: <IconHistory size={15} />, roles: ["admin", "pruefer"], render: () => <AuditPage /> },
   { path: "/bewohner", label: "Bewohner", icon: <IconUsersGroup size={15} />, roles: ["admin", "pruefer"], render: () => <ResidentsPage /> },
   { path: "/pruefbericht", label: "Prüfbericht", icon: <IconFileCertificate size={15} />, roles: ["admin", "pruefer"], render: () => <ReportPage /> },
+  { path: "/sicherheit", label: "Sicherheit", icon: <IconShieldCheck size={15} />, roles: ["admin", "pruefer"], render: (me) => <SecurityPage me={me} /> },
   { path: "/mein-protokoll", label: "Mein Protokoll", icon: <IconListDetails size={15} />, roles: ["mitarbeiter"], render: (me) => <MyAuditPage me={me} /> },
 ];
 const ACCOUNT: Page = { path: "/konto", label: "Mein Konto", icon: <IconUserCircle size={15} />, roles: ALL, render: (me) => <AccountPage me={me} /> };

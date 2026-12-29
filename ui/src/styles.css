@@ -1458,3 +1458,84 @@ button.dt-class-badge:disabled {
   font-size: 12px;
   color: var(--dt-text-2);
 }
+
+/* Seite „Sicherheit“ (KONZEPT.md, Abschnitt 17): Messwerte als Karten, Selbstauskunft als gestrichelt gerahmte Liste. */
+.dt-sec-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.dt-sec-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+  gap: 12px;
+}
+
+.dt-sec-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px;
+  background: #fff;
+  border: 1px solid var(--dt-border);
+  border-radius: 10px;
+}
+
+.dt-sec-card[data-status="problem"] {
+  border-color: var(--mantine-color-red-4);
+}
+
+.dt-sec-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--dt-text-2);
+}
+
+.dt-sec-facts li {
+  display: flex;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+
+.dt-sec-facts li svg {
+  margin-top: 3px;
+}
+
+.dt-sec-questions {
+  margin-top: 6px;
+  border: 1px dashed var(--dt-faint);
+  border-radius: 10px;
+}
+
+.dt-sec-question {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 14px;
+}
+
+.dt-sec-question + .dt-sec-question {
+  border-top: 1px solid var(--dt-divider);
+}
+
+.dt-sec-number {
+  width: 20px;
+  color: var(--dt-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.dt-sec-option {
+  padding: 10px 12px;
+}
+
+.dt-sec-option[data-checked] {
+  border-color: var(--dt-accent);
+  background: var(--dt-accent-soft);
+}

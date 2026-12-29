@@ -21,6 +21,7 @@ import { registerOAuthRoutes } from "./routes/oauth.js";
 import { registerOAuthSourceRoutes } from "./routes/oauth-sources.js";
 import { registerProbeRoutes } from "./routes/probe.js";
 import { registerSafetyRoutes } from "./routes/safety.js";
+import { registerSecurityRoutes } from "./routes/security.js";
 import { registerSourceRoutes } from "./routes/sources.js";
 import { registerSetupRoutes } from "./routes/setup.js";
 import { registerStatusRoutes } from "./routes/status.js";
@@ -89,6 +90,7 @@ export function buildServer(deps: AppDeps, options: { uiDir?: string } = {}) {
   registerSafetyRoutes(app, deps);
   registerAlarmRoutes(app, deps);
   registerTransparencyRoutes(app, deps);
+  registerSecurityRoutes(app, deps);
   registerCityRoutes(app, deps);
   registerOAuthRoutes(app, deps);
   registerMcpRoutes(app, deps);

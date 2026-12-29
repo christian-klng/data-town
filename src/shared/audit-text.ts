@@ -101,6 +101,7 @@ export const ACTION_LABELS: Record<string, string> = {
   "retention.approved": "Löschfrist-Änderung zugestimmt",
   "retention.discarded": "Löschfrist-Änderung verworfen",
   "reviewers.notified": "Prüfer benachrichtigt",
+  "security.answered": "Sicherheitsfrage beantwortet",
 };
 
 const ALARM_RULES: Record<string, string> = {
@@ -312,6 +313,8 @@ export function describeAudit(entry: AuditTextEntry): string {
       return `${String(d.from ?? "")} → ${String(d.to ?? "")} Tage${typeof d.reason === "string" ? ` · ${d.reason}` : ""}${d.withoutReviewer ? " (ohne Prüfer)" : ""}`;
     case "reviewers.notified":
       return `${d.kind === "waiting" ? "wartet auf Freigabe" : "Freigabe ohne zweite Person"} (${String(d.occasion ?? "")}): ${String(d.recipients ?? 0)} Prüfer${d.status === "not_configured" ? ", nicht gesendet: kein E-Mail-Versand eingerichtet" : ""}`;
+    case "security.answered":
+      return `Frage ${String(d.number ?? "")}: ${String(d.question ?? "")} → ${String(d.answer ?? "")}`;
     case "mcp.disabled":
       return `${String(d.mcp ?? "")}${d.automatic ? ` · automatisch durch Regel „${ALARM_RULES[String(d.rule)] ?? ""}“` : ""}`;
     case "mcp.enabled":

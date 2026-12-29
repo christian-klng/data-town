@@ -13,7 +13,7 @@ import type { ProbeOptions } from "../sources/probe.js";
 export interface AppDeps {
   sql: Sql;
   config: Pick<Config, "APP_VERSION" | "WORKER_HEARTBEAT_SECONDS" | "PUBLIC_URL" | "SESSION_HOURS"> &
-    Partial<Pick<Config, "UPDATE_CHECK" | "DATA_TOWN_MANAGED">>;
+    Partial<Pick<Config, "UPDATE_CHECK" | "DATA_TOWN_MANAGED" | "BACKUP_DIR">>;
   logger: Logger;
   vault: Vault;
   /** Für Tests austauschbar (z.B. eine nachgebaute GitHub-API). */
