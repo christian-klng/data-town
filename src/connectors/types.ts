@@ -367,6 +367,11 @@ export interface Connector {
    * Konfiguration der Quelle (`objectNames`, nach externer Kennung), `listObjects` übernimmt sie.
    */
   namedHere?: readonly string[];
+  /**
+   * Steht das Objekt im Eingabefeld `param` für ein anderes (Postfach → Posteingang), dessen Name, sonst null. Die
+   * Pipeline prüft dann die Rechte des anderen und übergibt es dem Werkzeug.
+   */
+  standsFor?(param: string, object: Pick<SourceObject, "name" | "kind">): string | null;
   /** Warum ein freigegebenes Objekt kein Schreibziel ist (z.B. „archiviert“), sonst null. */
   writeTargetProblem?(object: Pick<SourceObject, "metadata" | "kind">): string | null;
   /**

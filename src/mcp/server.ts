@@ -167,6 +167,11 @@ async function runTool(
   }
 
   // 4. Objekt prüfen, bevor die Quelle überhaupt gefragt wird. Weitere Objekte (z.B. Zielordner) ebenso.
+  const resolve = async (param: string, name: string): Promise<SourceObject | null> => {
+    const object = await resolveObject(deps, rights, connector.kind, action, tool.objectMatch, name);
+    const other = object && connector.standsFor?.(param, object);
+    return other ? resolveObject(deps, rights, connector.kind, action, "exact", other) : object;
+  };
   const extras: Record<string, SourceObject> = {};
   /** Zielordner beim Verschieben, fürs Log. */
   let destination: { destination: string; destinationId: string } | undefined;
@@ -174,7 +179,7 @@ async function runTool(
     const value = args[extra.param];
     if (value === undefined || value === null || value === "") continue;
     const name = String(value);
-    const object = await resolveObject(deps, rights, connector.kind, action, tool.objectMatch, name);
+    const object = await resolve(extra.param, name);
     const cell = object ? cellFor(rights, object.id, extra.level) : null;
     if (!object || !cell || !cell.allowed) {
       const visible = object && cellFor(rights, object.id, "read")?.allowed;
@@ -197,7 +202,7 @@ async function runTool(
   let targets: { object: SourceObject; extra?: Record<string, SourceObject> } | { objects: SourceObject[] };
   if (tool.objectParam) {
     const name = String(args[tool.objectParam] ?? "");
-    const object = await resolveObject(deps, rights, connector.kind, action, tool.objectMatch, name);
+    const object = await resolve(tool.objectParam, name);
     const read = object ? cellFor(rights, object.id, "read") : null;
     if (!object || !read || (!read.allowed && read.blockedBy !== "not_aus")) {
       const released = object && !object.missingSince && RELEASABLE.includes(object.classification);

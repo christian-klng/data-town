@@ -60,11 +60,11 @@ function displayPath(folder: Pick<ListResponse, "path" | "delimiter">): string {
   return folder.delimiter ? folder.path.split(folder.delimiter).join("/") : folder.path;
 }
 
-/** Login und IMAP-Pfad eines Objekts. Ein Postfach steht für seinen Posteingang. */
-function locate(object: SourceObject): { login: string; path: string; mailbox: boolean } {
-  if (object.kind === "mailbox") return { login: (object.metadata as MailboxMeta).login, path: "INBOX", mailbox: true };
+/** Login und IMAP-Pfad eines Ordners. Für ein Postfach hat die Pipeline schon den Posteingang eingesetzt (`standsFor`). */
+function locate(object: SourceObject): { login: string; path: string } {
+  if (object.kind !== "folder") throw new Error("Werkzeug erwartet einen Ordner.");
   const meta = object.metadata as FolderMeta;
-  return { login: meta.login, path: meta.path, mailbox: false };
+  return { login: meta.login, path: meta.path };
 }
 
 function single(target: ToolTarget): { object: SourceObject; extra: Record<string, SourceObject> } {
@@ -668,6 +668,8 @@ const writeTools: ToolDefinition[] = [
 export const imapConnector: Connector = {
   kind: "imap",
   label: "Mail",
+  // Wo ein Ordner gemeint ist, steht ein Postfach für seinen Posteingang. Der kann strenger eingestuft sein.
+  standsFor: (param, object) => (object.kind === "mailbox" && param !== "mailbox" ? `${object.name}/INBOX` : null),
   actions: [
     { id: "folders.list", label: "Postfächer und Ordner auflisten", level: "read" },
     { id: "messages.search", label: "Mails suchen", level: "read" },

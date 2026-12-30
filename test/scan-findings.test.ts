@@ -9,6 +9,7 @@ import { migrate } from "../src/db/migrate.js";
 import { redirectUriMatches } from "../src/oauth/oauth.js";
 import { buildServer } from "../src/web/server.js";
 import { fetchVia, startFakeGitHub, TEST_APP_ID, TEST_PRIVATE_KEY, type FakeGitHub } from "./fake-github.js";
+import { folder, mail, startFakeImap, type FakeImap } from "./fake-imap.js";
 import { NC_APP_PASSWORD, NC_USER, startFakeNextcloud, type FakeNextcloud } from "./fake-nextcloud.js";
 import { customAccessByDefault, resetDatabase, testDb, testDeps } from "./helpers.js";
 import { connectMcp } from "./mcp-client.js";
@@ -18,6 +19,7 @@ import { connectMcp } from "./mcp-client.js";
 const sql = testDb();
 let github: FakeGitHub;
 let cloud: FakeNextcloud;
+let imap: FakeImap;
 let app: ReturnType<typeof buildServer>;
 let base = "";
 const people: Record<string, { id: string; cookie: string }> = {};
@@ -65,7 +67,28 @@ async function approvedMcp(name: string, extra: Record<string, unknown> = {}): P
   return mcp.id as string;
 }
 
+/** Verbindet Ben mit dem MCP. */
+async function connect(mcpId: string) {
+  const { client }: { client: Client } = await connectMcp(new URL(`${base}/mcp/${mcpId}`), async (requestId) => {
+    return (await api("ben", "POST", `/api/oauth/requests/${requestId}/decision`, { approve: true })).redirectTo as string;
+  });
+  return async (name: string, args: Record<string, unknown>) => {
+    const result = await client.callTool({ name, arguments: args });
+    return { error: result.isError === true, text: JSON.stringify(result.content) };
+  };
+}
+
 beforeAll(async () => {
+  imap = await startFakeImap();
+  const message = (subject: string, body: string) => ({ raw: mail({ from: "max@kunde.test", to: "ben@firma.test", subject, body, attachment: { name: "a.txt", type: "text/plain", content: "ANHANG" } }) });
+  imap.state.mailboxes.set("ben@firma.test", {
+    folders: new Map([
+      ["INBOX", folder("\\Inbox", [message("BETREFF", "INHALT")])],
+      ["Projekte", folder(undefined, [message("Projekt", "Plan")])],
+      ["Drafts", folder("\\Drafts")],
+      ["Trash", folder("\\Trash")],
+    ]),
+  });
   github = await startFakeGitHub();
   github.state.permissions = { metadata: "read", contents: "write", issues: "write", pull_requests: "write" };
   cloud = await startFakeNextcloud();
@@ -102,6 +125,7 @@ afterAll(async () => {
   await app.close();
   await github.close();
   await cloud.close();
+  await imap.close();
   await sql.end();
 });
 
@@ -140,14 +164,7 @@ describe("Funde aus dem Sicherheits-Scan", () => {
   });
 
   it("Nextcloud: Löschen und Verschieben eines Ordners verlangt das Recht auch darunter", async () => {
-    const mcpId = await approvedMcp("Claude");
-    const { client }: { client: Client } = await connectMcp(new URL(`${base}/mcp/${mcpId}`), async (requestId) => {
-      return (await api("ben", "POST", `/api/oauth/requests/${requestId}/decision`, { approve: true })).redirectTo as string;
-    });
-    const call = async (name: string, args: Record<string, unknown>) => {
-      const result = await client.callTool({ name, arguments: args });
-      return { error: result.isError === true, text: JSON.stringify(result.content) };
-    };
+    const call = await connect(await approvedMcp("Claude"));
     cloud.requests.length = 0;
     // 🔴 darunter, und ein Unterordner nur mit 👁.
     for (const path of ["Vertrieb", "Team"]) {
@@ -163,6 +180,44 @@ describe("Funde aus dem Sicherheits-Scan", () => {
     expect((await call("nextcloud_delete", { path: "Vertrieb/Angebote" })).error).toBe(false);
     await sql`update source_objects set missing_since = now() where id = ${folders["Vertrieb/Personal"]!}`;
     expect((await call("nextcloud_delete", { path: "Vertrieb" })).error).toBe(false);
+  });
+
+  it("Mail: Ein Postfach steht für seinen Posteingang und hat dabei dessen Rechte", async () => {
+    const { user: masterUser, password: masterPassword } = imap.state.master;
+    const objects = await source("imap", { name: "Mail", host: "127.0.0.1", port: imap.port, security: "none", mode: "master", masterUser, masterPassword, testMailbox: "ben@firma.test" });
+    const mailbox = "ben@firma.test";
+    await classify(objects[mailbox], "personal");
+    await classify(objects[`${mailbox}/INBOX`], "blocked");
+    await grant(objects[mailbox], "execute");
+    const call = await connect(await approvedMcp("Mail", { sourceIds: [sources.imap] }));
+    imap.commands.length = 0;
+    const attempts: [string, Record<string, unknown>][] = [
+      ["mail_search", { folder: mailbox }],
+      ["mail_read", { folder: mailbox, uid: 1 }],
+      ["mail_read_attachment", { folder: mailbox, uid: 1, attachment: 1 }],
+      ["mail_mark", { folder: mailbox, uids: [1], seen: true }],
+      ["mail_move", { folder: mailbox, uids: [1], targetFolder: `${mailbox}/Projekte` }],
+      ["mail_move", { folder: `${mailbox}/Projekte`, uids: [1], targetFolder: mailbox }],
+      ["mail_delete", { folder: mailbox, uids: [1] }],
+      ["mail_save_draft", { mailbox, body: "x", replyToFolder: mailbox, replyToUid: 1 }],
+    ];
+    for (const [name, args] of attempts) {
+      const result = await call(name, args);
+      expect(result.error, name).toBe(true);
+      expect(result.text, name).toContain("Nicht gefunden");
+      expect(result.text, name).not.toMatch(/BETREFF|INHALT|ANHANG/);
+    }
+    expect(imap.commands).toEqual([]);
+    // Der Rest des Postfachs bleibt erreichbar.
+    expect((await call("mail_read", { folder: `${mailbox}/Projekte`, uid: 1 })).text).toContain("Plan");
+    expect((await call("mail_save_draft", { mailbox, to: ["max@kunde.test"], subject: "Hallo", body: "x" })).error).toBe(false);
+
+    // Freigegeben gilt die Kurzform wieder, mit den Rechten des Posteingangs.
+    await classify(objects[`${mailbox}/INBOX`], "personal");
+    expect((await call("mail_read", { folder: mailbox, uid: 1 })).text).toContain("INHALT");
+    await grant(objects[`${mailbox}/INBOX`], "read");
+    expect((await call("mail_search", { folder: mailbox })).text).toContain("BETREFF");
+    expect((await call("mail_delete", { folder: mailbox, uids: [1] })).error).toBe(true);
   });
 
   it("Vier Augen: Wer das Wiedereinschalten anfragt, gibt es nicht selbst frei", async () => {
