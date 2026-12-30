@@ -115,12 +115,6 @@ export async function getSmtpConfig(sql: AnySql, vault: Vault): Promise<SmtpConf
   };
 }
 
-/** Vorhandenes Passwort, damit es beim Ändern anderer Felder nicht neu eingegeben werden muss. */
-export async function storedSmtpPassword(sql: AnySql, vault: Vault): Promise<string | null> {
-  const r = await row(sql);
-  return r.smtp_password_enc ? vault.decrypt(r.smtp_password_enc) : null;
-}
-
 export async function saveSmtpConfig(tx: AnySql, vault: Vault, config: SmtpConfig | null, userId: string | null): Promise<void> {
   if (!config) {
     await tx`

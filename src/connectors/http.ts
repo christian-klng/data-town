@@ -1,5 +1,6 @@
 import { RECONNECT_HINT } from "../access/oauth.js";
 import { AccessError, UserFacingError, type ConnectorContext, type HealthCheck } from "./types.js";
+import { replaceTags } from "./html.js";
 
 /** API-Aufrufe der OAuth-Connectors (Notion, Miro, MS Teams): Token aus dem Zugangs-Modul, Fehler auf Deutsch. */
 
@@ -39,10 +40,7 @@ export async function bearerJson<T>(
 
 /** HTML (Miro, Teams) als schlichter Text. */
 export function htmlToText(html: string): string {
-  return html
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/(p|div|li|h[1-6])>/gi, "\n")
-    .replace(/<[^>]+>/g, "")
+  return replaceTags(html, (tag) => (/^<(br\s*\/?|\/(p|div|li|h[1-6]))>$/i.test(tag) ? "\n" : ""))
     .replace(/&nbsp;/g, " ")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")

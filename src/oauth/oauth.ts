@@ -59,13 +59,13 @@ export function validateRedirectUri(value: string): string | null {
   return null;
 }
 
-/** Vergleich nach RFC 8252: Bei localhost darf der Port abweichen, sonst exakt gleich. */
+/** Vergleich nach RFC 8252: Bei http auf localhost darf der Port abweichen, sonst exakt gleich. */
 export function redirectUriMatches(registered: string, requested: string): boolean {
   if (registered === requested) return true;
   try {
     const a = new URL(registered);
     const b = new URL(requested);
-    if (a.protocol !== "http:" || !isLoopback(a) || !isLoopback(b)) return false;
+    if (a.protocol !== "http:" || b.protocol !== "http:" || !isLoopback(a) || !isLoopback(b)) return false;
     return a.hostname === b.hostname && a.pathname === b.pathname && a.search === b.search;
   } catch {
     return false;

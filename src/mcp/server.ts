@@ -330,11 +330,18 @@ async function runTool(
  */
 export async function pipelineContext(deps: SourceDeps, rights: EffectiveRights, source: SourceInfo, call: Pick<McpCall, "user" | "mcp">, action: ActionDefinition) {
   const readable = new Set(rights.objects.filter((entry) => entry.read.allowed).map((entry) => entry.object.id));
-  const all = await deps.sql<{ id: string; name: string; kind: string }[]>`select id, name, kind from source_objects where source_id = ${source.id}`;
+  const all = await deps.sql<{ id: string; name: string; kind: string; missing: boolean }[]>`select id, name, kind, missing_since is not null as missing from source_objects where source_id = ${source.id}`;
   return {
     ...connectorContext(deps, source),
     actor: { label: userLabel(call.user), mcp: call.mcp.name },
-    knownObjects: all.filter((row) => actionFits(action, row.kind)).map((row) => ({ name: row.name, readable: readable.has(row.id) })),
+    knownObjects: all.filter((row) => actionFits(action, row.kind)).map((row) => ({
+      name: row.name,
+      readable: readable.has(row.id),
+      // Erst bei Bedarf berechnet. Was in der Quelle verschwunden ist, schränkt nichts mehr ein.
+      get allowed() {
+        return row.missing || actionCellFor(rights, row.id, action)?.allowed === true;
+      },
+    })),
   };
 }
 

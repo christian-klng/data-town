@@ -5,6 +5,7 @@ import {
   CLASSIFICATION_LABELS,
   isHidden,
   MAX_TRANSFER_BYTES,
+  restrictedBelow,
   STRICTNESS,
   UserFacingError,
   type Connector,
@@ -32,6 +33,7 @@ import { cleanPath, cleanEtag, httpsCertificate, NextcloudDav, nextcloudConfig, 
  *   Hochladen über eine kurzlebige Adresse gehört zu „Datei anlegen“ (neue Datei) bzw. „Datei bearbeiten“ (ersetzen),
  * - ⚡ Datei oder Ordner verschieben (✏️ am Ziel, nie lockerer eingestuft), Datei oder Ordner löschen (nur mit
  *   Papierkorb). Geteilte Ordner anderer werden nie verschoben oder gelöscht.
+ * Verschieben und Löschen eines Ordners brauchen das Recht auch für jeden bekannten Unterordner.
  * Kalender sind eigene Objekte mit eigenen Aktionen (calendar.ts).
  * Zusätzlich gilt, was die Nextcloud pro Eintrag erlaubt (W ändern, N umbenennen, V verschieben, D löschen,
  * C Datei anlegen, K Ordner anlegen).
@@ -607,6 +609,13 @@ async function rename(ctx: ConnectorContext, dav: NextcloudDav, entry: DavEntry,
   return `Umbenannt: ${entry.path} → ${to}`;
 }
 
+/** Verschieben und Löschen treffen den ganzen Ordner. Die Meldung verrät nicht, was darin verborgen ist. */
+function checkBelow(ctx: ConnectorContext, entry: DavEntry, verb: string): void {
+  if (entry.isDir && restrictedBelow(ctx, entry.path)) {
+    throw new UserFacingError(`${entry.path} lässt sich nicht ${verb}: Für einen Teil des Inhalts fehlt das Recht.`);
+  }
+}
+
 const executeTools: ToolDefinition[] = [
   {
     name: "nextcloud_move",
@@ -629,6 +638,7 @@ const executeTools: ToolDefinition[] = [
       const entry = await visibleEntry(ctx, dav, input.path);
       if (await isShareRoot(dav, entry)) throw new UserFacingError(`${entry.path} wurde mit dem Konto geteilt und wird nie verschoben.`);
       if (!nextcloudAllows(entry, "V")) throw new UserFacingError(`Die Nextcloud erlaubt nicht, ${entry.path} zu verschieben.`);
+      checkBelow(ctx, entry, "verschieben");
       const folder = await visibleEntry(ctx, dav, input.to_folder);
       if (!folder.isDir) throw new UserFacingError(`Zielordner nicht gefunden: ${folder.path}`);
       if (folder.path === parentOf(entry.path)) throw new UserFacingError(`${entry.path} liegt schon in ${folder.path}.`);
@@ -662,6 +672,7 @@ const executeTools: ToolDefinition[] = [
       const entry = await visibleEntry(ctx, dav, input.path);
       if (await isShareRoot(dav, entry)) throw new UserFacingError(`${entry.path} wurde mit dem Konto geteilt und wird nie gelöscht.`);
       if (!nextcloudAllows(entry, "D")) throw new UserFacingError(`Die Nextcloud erlaubt nicht, ${entry.path} zu löschen.`);
+      checkBelow(ctx, entry, "löschen");
       if (!(await dav.capabilities()).undelete) throw new UserFacingError("In der Nextcloud ist der Papierkorb aus. Löschen ist deshalb nicht möglich.");
       await dav.delete(entry.path);
       if (entry.isDir) await ctx.structureChanged?.({ kind: "delete", path: entry.path });

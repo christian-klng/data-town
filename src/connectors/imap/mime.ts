@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import PostalMime from "postal-mime";
 import { UserFacingError } from "../types.js";
+import { replaceTags } from "../html.js";
 
 /** Lesen und Schreiben von Mails im Format RFC 5322 / MIME. */
 
@@ -23,12 +24,8 @@ export function formatAddresses(list: Address[] | undefined): string {
 
 /** Sehr einfache Umwandlung von HTML in lesbaren Text, für Mails ohne Textteil. */
 export function htmlToText(html: string): string {
-  return html
-    .replace(/<(script|style)[\s\S]*?<\/\1>/gi, "")
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/(p|div|tr|li|h[1-6])>/gi, "\n")
-    .replace(/<li[^>]*>/gi, "• ")
-    .replace(/<[^>]+>/g, "")
+  const tag = (value: string) => (/^<(br\s*\/?|\/(p|div|tr|li|h[1-6]))>$/i.test(value) ? "\n" : /^<li\b/i.test(value) ? "• " : "");
+  return replaceTags(html, tag, ["script", "style"])
     .replace(/&nbsp;/g, " ")
     .replace(/&amp;/g, "&")
     .replace(/&lt;/g, "<")

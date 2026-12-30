@@ -91,6 +91,17 @@ function mcpRank(objectId: string, parents: Map<string, string | null>, objectLe
   return level === "all" ? 4 : level ? LEVEL_RANK[level] : 0;
 }
 
+/** Alle ⚡-Aktionen, die Vorlage und Quellen-Auswahl zusammen erlauben. */
+function executeActions(scope: McpScope, sources: ScopeSource[]): string[] {
+  return sources
+    .filter((source) => scope.sourceIds === null || scope.sourceIds.includes(source.id))
+    .flatMap((source) =>
+      connectorFor(source.kind)
+        .actions.filter((action) => action.level === "execute" && templateAllows(scope, source, action))
+        .map((action) => actionKey(source.id, action.id)),
+    );
+}
+
 /** Gibt `next` mehr her als `previous`? Mehr Aktionen, mehr Quellen oder mehr in einem Bereich. */
 export function scopeExpands(previous: McpScope, next: McpScope, context: ScopeContext): { expands: boolean; addsExecute: boolean } {
   const before = templateActionSet(previous, context.sources);
@@ -105,6 +116,9 @@ export function scopeExpands(previous: McpScope, next: McpScope, context: ScopeC
     return kind ? connectorFor(kind).actions.find((action) => action.id === actionId)?.level : undefined;
   };
   let addsExecute = added.some((key) => levelOfKey(key) === "execute");
+  // Auch ohne neue Aktion in der Vorlage: Eine Quelle, die dazukommt, bringt ihre ⚡-Aktionen mit.
+  const executeBefore = new Set(executeActions(previous, context.sources));
+  if (executeActions(next, context.sources).some((key) => !executeBefore.has(key))) addsExecute = true;
   const parents = parentMap(context.objects);
   let moreAreas = false;
   for (const object of context.objects) {

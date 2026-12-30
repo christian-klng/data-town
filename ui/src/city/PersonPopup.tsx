@@ -302,7 +302,8 @@ function McpsTab(props: PersonPopupProps) {
                 {(mcp.status === "pending" || mcp.pendingChange) &&
                   (viewer.role === "admin" || viewer.role === "pruefer") &&
                   !own &&
-                  mcp.pendingChangeBy !== viewer.id && (
+                  mcp.pendingChangeBy !== viewer.id &&
+                  !(mcp.status === "pending" && (mcp.requestedBy ?? mcp.createdBy) === viewer.id) && (
                     <Button size="compact-sm" onClick={() => props.onApprove(mcp)} loading={props.busy}>
                       Freigeben
                     </Button>

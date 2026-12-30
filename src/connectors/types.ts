@@ -182,9 +182,9 @@ export interface ConnectorContext {
   /**
    * Alle Objekte dieser Quelle mit der Angabe, ob die Person sie lesen darf. Ein Eintrag gehört zum tiefsten Objekt,
    * an oder unter dem er liegt. Ist es nicht lesbar (🔴, ⬜, nicht vergeben), lässt der Connector ihn weg, z.B. einen
-   * 🔴-Unterordner beim Auflisten seines Elternordners.
+   * 🔴-Unterordner beim Auflisten seines Elternordners. `allowed`: Darf die laufende Aktion auf diesem Objekt laufen?
    */
-  knownObjects?: { name: string; readable: boolean }[];
+  knownObjects?: { name: string; readable: boolean; allowed?: boolean }[];
   /** Meldet eine Änderung der Struktur (siehe StructureChange). */
   structureChanged?: (change: StructureChange) => Promise<void>;
   /** Kurzlebige Adresse zum Herunter- oder Hochladen ausstellen (nur im Werkzeug-Aufruf, siehe FileTransfer). */
@@ -253,6 +253,11 @@ export function isHidden(ctx: Pick<ConnectorContext, "knownObjects">, name: stri
     if (prefix.every((part, index) => part === parts[index])) exact = exact === true || known.readable;
   }
   return depth > 0 && exact !== true;
+}
+
+/** Liegt unter dem Ordner ein bekanntes Objekt, auf dem die laufende Aktion nicht erlaubt ist (🔴, ⬜, weniger Rechte)? */
+export function restrictedBelow(ctx: Pick<ConnectorContext, "knownObjects">, path: string): boolean {
+  return (ctx.knownObjects ?? []).some((known) => known.name.startsWith(`${path}/`) && known.allowed === false);
 }
 
 /**

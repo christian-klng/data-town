@@ -23,7 +23,6 @@ import {
   saveSmsConfig,
   saveSmtpConfig,
   storedSmsKey,
-  storedSmtpPassword,
   type SmtpConfig,
 } from "../../notify/settings.js";
 import { createSmsProvider } from "../../notify/sms.js";
@@ -52,7 +51,7 @@ const smtpSchema = z.object({
   // "none" nur über die Schnittstelle, für lokale Testserver (die Oberfläche bietet es nicht an).
   security: z.enum(["tls", "starttls", "none"], "Bitte TLS oder STARTTLS wählen."),
   user: z.string().trim().max(320).optional().nullable(),
-  /** Leer lassen = bisheriges Passwort behalten. */
+  /** Leer lassen = bisheriges Passwort behalten, nur bei gleichem Server und Benutzer. */
   password: z.string().max(1000).optional().nullable(),
   fromAddress: emailSchema,
   fromName: z.string().trim().min(1, "Bitte einen Absender-Namen angeben.").max(120).default("Data Town"),
@@ -113,7 +112,16 @@ export function registerAlarmRoutes(app: FastifyInstance, deps: AppDeps): void {
     if (!parsed.success) return reply.code(400).send({ error: "invalid", message: firstIssue(parsed.error) });
     const input = parsed.data;
     const user = input.user?.trim() || null;
-    const password = user ? (input.password ? input.password : await storedSmtpPassword(deps.sql, deps.vault)) : null;
+    let password = user && input.password ? input.password : null;
+    if (user && !password) {
+      const stored = await getSmtpConfig(deps.sql, deps.vault);
+      // Sonst ließe sich das verborgene Passwort über einen eigenen Server auslesen.
+      const same = stored && stored.host === input.host && stored.port === input.port && stored.security === input.security && stored.user === user;
+      if (stored?.password && !same) {
+        return reply.code(400).send({ error: "password_required", message: "Bei geändertem Server, Port, Verschlüsselung oder Benutzer bitte das Passwort neu eingeben." });
+      }
+      password = stored?.password ?? null;
+    }
     const config: SmtpConfig = { host: input.host, port: input.port, security: input.security, user, password, fromAddress: input.fromAddress, fromName: input.fromName };
     try {
       await verifySmtp(config);

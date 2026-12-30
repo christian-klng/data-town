@@ -337,6 +337,8 @@ export interface Mcp {
   customActions: string[];
   sourceIds: string[] | null;
   objectLevels: Record<string, AreaLevel>;
+  createdBy: string | null;
+  requestedBy: string | null;
   pendingChange: McpScope | null;
   pendingChangeBy: string | null;
   pendingChangeByLabel: string | null;

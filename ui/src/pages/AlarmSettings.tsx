@@ -262,6 +262,10 @@ export function SmtpForm({ settings, onSaved }: { settings: NotificationSettings
   const [busy, setBusy] = useState<"save" | "test" | "remove" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // Das gespeicherte Passwort gilt nur für den Server und Benutzer, zu dem es gehört.
+  const keepsPassword =
+    email.hasPassword && host.trim() === email.host && port === email.port && security === email.security && user.trim() === email.user;
+
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
     setBusy("save");
@@ -356,7 +360,8 @@ export function SmtpForm({ settings, onSaved }: { settings: NotificationSettings
         {user.trim() && (
           <PasswordInput
             label="Passwort"
-            description={email.hasPassword ? "Leer lassen = bisheriges Passwort behalten." : "Wird verschlüsselt gespeichert und nie wieder angezeigt."}
+            required={email.hasPassword && !keepsPassword}
+            description={keepsPassword ? "Leer lassen = bisheriges Passwort behalten." : "Wird verschlüsselt gespeichert und nie wieder angezeigt."}
             value={password}
             onChange={(e) => setPassword(e.currentTarget.value)}
             autoComplete="new-password"

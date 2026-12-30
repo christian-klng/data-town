@@ -68,6 +68,8 @@ export interface Mcp extends McpScope, McpRules {
   status: McpStatus;
   createdAt: string;
   createdBy: string | null;
+  /** Wer das Wiedereinschalten angefragt hat, solange es wartet. Beim neuen MCP null, dann zählt createdBy. */
+  requestedBy: string | null;
   /** Erweiterung, die auf eine zweite Person wartet. Bis dahin gilt die bisherige Einstellung. */
   pendingChange: McpScope | null;
   pendingChangeBy: string | null;
@@ -96,6 +98,7 @@ interface McpRow {
   status: McpStatus;
   created_at: Date;
   created_by: string | null;
+  requested_by: string | null;
   pending_change: McpScope | null;
   pending_change_by: string | null;
   pending_change_by_label: string | null;
@@ -127,6 +130,7 @@ function toMcp(row: McpRow): Mcp {
     status: row.status,
     createdAt: row.created_at.toISOString(),
     createdBy: row.created_by,
+    requestedBy: row.requested_by,
     pendingChange: row.pending_change ? normalizeScope(row.pending_change) : null,
     pendingChangeBy: row.pending_change_by,
     pendingChangeByLabel: row.pending_change_by_label,
@@ -149,7 +153,7 @@ function toMcp(row: McpRow): Mcp {
 
 const MCP_SELECT = (sql: AnySql) => sql`
   select m.id, m.user_id, coalesce(u.display_name, u.email) as user_label, u.email as user_email, m.name, m.template,
-    m.custom_actions, m.source_ids::text[] as source_ids, m.object_levels, m.status, m.created_at, m.created_by, m.pending_change,
+    m.custom_actions, m.source_ids::text[] as source_ids, m.object_levels, m.status, m.created_at, m.created_by, m.requested_by, m.pending_change,
     m.pending_change_by, (select coalesce(p.display_name, p.email) from users p where p.id = m.pending_change_by)
       as pending_change_by_label,
     m.max_records, m.max_writes_per_hour, m.working_hours, m.allowed_networks, m.approved_at, coalesce(a.display_name, a.email) as approved_by_label,
@@ -203,12 +207,16 @@ export async function activationFor(
 /** Darf `actor` den wartenden MCP oder die wartende Änderung freigeben? Liefert sonst den Grund. */
 export async function approvalDenied(sql: AnySql, actor: User, mcp: Mcp): Promise<string | null> {
   if (mcp.status !== "pending" && !mcp.pendingChange) return "Dieser MCP wartet nicht auf eine Freigabe.";
-  const requester = mcp.pendingChange ? mcp.pendingChangeBy : mcp.createdBy;
+  // Freigegeben wird alles, was wartet. Deshalb zählt jede Person, die davon etwas angefragt hat.
+  const requesters = [
+    ...(mcp.status === "pending" ? [mcp.requestedBy ?? mcp.createdBy] : []),
+    ...(mcp.pendingChange ? [mcp.pendingChangeBy] : []),
+  ].filter((id): id is string => id !== null);
   if (actor.id === mcp.userId) return "Den eigenen MCP gibt eine zweite Person frei.";
-  if (requester && actor.id === requester) return "Die Freigabe gibt eine andere Person als die, die sie angefragt hat.";
+  if (requesters.includes(actor.id)) return "Die Freigabe gibt eine andere Person als die, die sie angefragt hat.";
   if (actor.role === "admin") return null;
   if (actor.role === "pruefer") {
-    const others = await secondPersons(sql, [mcp.userId, ...(requester ? [requester] : [])]);
+    const others = await secondPersons(sql, [mcp.userId, ...requesters]);
     if (others.admins > 0) return "Solange es einen weiteren Admin gibt, gibt dieser den MCP frei.";
     return null;
   }
@@ -231,17 +239,22 @@ export async function createMcp(
   return row!.id;
 }
 
-export async function setMcpStatus(tx: AnySql, id: string, activation: ActivationOutcome | { status: "disabled" }): Promise<void> {
+export async function setMcpStatus(
+  tx: AnySql,
+  id: string,
+  activation: Extract<ActivationOutcome, { status: "active" }> | { status: "disabled" } | { status: "pending"; requestedBy: string },
+): Promise<void> {
   // Jede Änderung von Hand beendet eine automatische Sperre durch eine Regel.
   if (activation.status === "active") {
     await tx`
       update mcps set status = 'active', approved_by = ${activation.approvedBy}, approved_at = now(),
-        approved_without_second_person = ${activation.withoutSecondPerson},
+        approved_without_second_person = ${activation.withoutSecondPerson}, requested_by = null,
         auto_disabled_rule = null, auto_disabled_at = null, auto_disabled_alarm_id = null
       where id = ${id}`;
   } else {
     await tx`
-      update mcps set status = ${activation.status}, auto_disabled_rule = null, auto_disabled_at = null, auto_disabled_alarm_id = null
+      update mcps set status = ${activation.status}, requested_by = ${activation.status === "pending" ? activation.requestedBy : null},
+        auto_disabled_rule = null, auto_disabled_at = null, auto_disabled_alarm_id = null
       where id = ${id}`;
   }
 }

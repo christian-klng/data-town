@@ -198,7 +198,7 @@ export async function reenableMcp(
 ): Promise<"active" | "pending"> {
   const { sources } = await loadScopeContext(tx);
   const activation = await activationFor(tx, actor, mcp.userId, { execute: templateHasExecute(mcp, sources) });
-  await setMcpStatus(tx, mcp.id, activation);
+  await setMcpStatus(tx, mcp.id, activation.status === "pending" ? { ...activation, requestedBy: actor.id } : activation);
   await appendAuditTx(tx as import("postgres").TransactionSql, {
     category: "admin",
     action: activation.status === "active" ? "mcp.enabled" : "mcp.enable_requested",
