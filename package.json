@@ -1,6 +1,6 @@
 {
   "name": "data-town",
-  "version": "0.8.10",
+  "version": "0.8.11",
   "private": true,
   "license": "SEE LICENSE IN LICENSE.md",
   "description": "Zentrale Steuerung des KI-Zugriffs (MCP) auf Unternehmensdaten",

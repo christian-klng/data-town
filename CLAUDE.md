@@ -6,7 +6,7 @@ Aufbau, lokale Entwicklung und Konfiguration: [ENTWICKLUNG.md](ENTWICKLUNG.md).
 
 Bei jedem Release die Version an **zwei Stellen** auf denselben Wert setzen:
 
-1. `package.json`
+1. `package.json`, mit `npm version X.Y.Z --no-git-tag-version` (ändert auch `package-lock.json`)
 2. `deploy/docker/.env.example` (`DATA_TOWN_VERSION`): Diese Version installieren neue Nutzer.
 
 Dazu in `CHANGELOG.md` den Abschnitt „Noch nicht veröffentlicht“ in die neue Version umbenennen bzw. einen Abschnitt anlegen. Vor dem Commit prüfen:

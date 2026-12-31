@@ -2,9 +2,11 @@
 
 Was sich pro Version ändert und worauf beim Update zu achten ist. So geht das Update: [README.md](README.md#update). „In Coolify“ heißt mit Docker Compose: den Wert in `.env` setzen, dann `docker compose up -d`.
 
-## Noch nicht veröffentlicht
+## 0.8.11
 
-Installation ohne Coolify: neue Vorlage für Docker Compose mit automatischem HTTPS. Hinweise in der App gelten jetzt für beide Wege. Data Town steht unter der Sustainable Use License. Keine Migration, an Instanzen auf Coolify ändert sich nichts.
+*Update von 0.8.10.* **Betreute Instanzen (`DATA_TOWN_MANAGED=true`) bitte zeitnah aktualisieren:** Sie verbinden sich jetzt nur noch mit öffentlich erreichbaren Servern, bei allen Quellen und beim E-Mail-Versand. Vorher galt das nur für „Anbindung prüfen“. Quellen mit einer internen Adresse werden nach dem Update 🔴, ein Mailserver mit interner Adresse verschickt nichts mehr. Selbst betriebene Instanzen verbinden sich weiter auch mit internen Servern.
+
+Neu ist die Installation ohne Coolify: eine Vorlage für Docker Compose mit automatischem HTTPS. Die Hinweise in der App gelten jetzt für beide Wege. Data Town steht unter der Sustainable Use License. Keine Migration, `/health` meldet weiter Schema-Version 22. `DATA_TOWN_VERSION=0.8.11` setzen und neu ausrollen. Ein Rollback auf 0.8.10 geht ohne Wiederherstellung.
 
 ## 0.8.10
 
