@@ -9,7 +9,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { hashPassword } from "../src/auth/passwords.js";
 import { createSession } from "../src/auth/sessions.js";
 import { migrate } from "../src/db/migrate.js";
-import { authSchemes, isBlockedAddress, parseTarget, probe, type ProbeOptions } from "../src/sources/probe.js";
+import { isBlockedAddress } from "../src/safety/addresses.js";
+import { authSchemes, parseTarget, probe, type ProbeOptions } from "../src/sources/probe.js";
 import { buildServer } from "../src/web/server.js";
 import { resetDatabase, testDb, testDeps } from "./helpers.js";
 
@@ -206,4 +207,13 @@ describe("Route", () => {
     for (let index = 0; index < 9; index++) expect((await call("admin", input)).statusCode).toBe(200);
     expect((await call("admin", input)).statusCode).toBe(429);
   });
+});
+
+it("verrät bei betreuten Instanzen nicht, ob es einen internen Namen gibt", async () => {
+  const target = { host: "intern.firma.test", scheme: "https", port: null } as const;
+  const run = (lookup: ProbeOptions["lookup"]) => probe(target, "Test", { managed: true, version: "1", lookup });
+  const unknown = await run(async () => Promise.reject(Object.assign(new Error("x"), { code: "ENOTFOUND" })));
+  const internal = await run(async () => [{ address: "10.0.0.5", family: 4 }]);
+  expect(internal).toEqual(unknown);
+  expect(internal.outcome).toBe("blocked");
 });

@@ -29,7 +29,6 @@ Die Schritte unten nennen meist die Oberfläche von Coolify. Mit Docker Compose 
 7. [KI-Client verbinden](#7-ki-client-verbinden)
 8. [Betrieb: Update, Rollback, Überwachung](#8-betrieb-update-rollback-überwachung)
 9. [Häufige Fehler](#9-häufige-fehler)
-10. [Für den Betreiber: betreute Instanzen](#10-für-den-betreiber-betreute-instanzen)
 
 ## 1. Vorbereitungsliste
 
@@ -90,7 +89,7 @@ Was Data Town darf, ist bei der Quelle selbst schon auf das Nötigste beschränk
    | `PUBLIC_URL` | öffentliche Adresse, z.B. `https://data-town.firma.de`. Empfohlen, damit die Adressen für KI-Clients fest sind. |
    | `UPDATE_CHECK` | `false` schaltet den Hinweis „Update verfügbar“ und damit die tägliche Abfrage bei GitHub ab. |
    | `DATA_TOWN_RESTORE` | nur für einen Rollback, siehe 8. Sonst leer lassen. |
-   | `DATA_TOWN_MANAGED` | nur bei betreuten Instanzen, siehe 10. |
+   | `DATA_TOWN_MANAGED` | `true` nur, wenn ein Betreiber die Instanz für einen Kunden betreibt: Data Town verbindet sich dann nur mit Servern im Internet. |
    | `LOG_LEVEL` | `info` (Standard), für die Fehlersuche `debug`. |
 
 4. Beim Dienst **web** unter **Domains** Ihre Domain mit `https://` eintragen, z.B. `https://data-town.firma.de`. Coolify leitet sie auf Port 3000 von `web` und holt das Zertifikat. Die Dienste `worker` und `postgres` bekommen keine Domain.
@@ -363,18 +362,3 @@ Versionen vor 0.7.0 kennen `DATA_TOWN_RESTORE` noch nicht. Für sie geht es übe
 | Claude oder ChatGPT können sich nicht verbinden | Die Instanz muss per HTTPS erreichbar sein. `PUBLIC_URL` auf die Domain setzen. Der MCP muss aktiv und freigegeben sein. |
 | Keine Alarm-Mails | Unter **Regeln** → **Benachrichtigungen** den E-Mail-Versand prüfen und eine Test-Mail schicken. Der Server muss den SMTP-Server erreichen. |
 | Kein Hinweis „Update verfügbar“ | Er erscheint nur für Admins, höchstens einmal am Tag aktualisiert. `UPDATE_CHECK=false` schaltet ihn ab. Der Server muss `api.github.com` erreichen. |
-
-## 10. Für den Betreiber: betreute Instanzen
-
-Bei einer betreuten Instanz läuft Data Town auf dem Coolify des Betreibers, der Kunde nutzt nur die Oberfläche.
-
-- **Vertrag:** Mit jedem Kunden einen Auftragsverarbeitungsvertrag (AVV) schließen.
-- **Anlegen** wie in Abschnitt 2, als eigene Ressource pro Kunde. Zusätzlich `DATA_TOWN_MANAGED=true`: Der Hinweis „Update verfügbar“ sagt dann „Der Betreiber spielt Updates ein“. Hauptschlüssel und Backups wie in 3 und 4, pro Kunde getrennt.
-- **Netz:** Dem Kunden die feste ausgehende IP des Servers nennen, damit er sie in seiner Firewall für Mailserver und Nextcloud freigibt. Wer seine Quellen nicht nach außen öffnen will, betreibt Data Town selbst.
-- **Einrichtungscode:** Der Betreiber liest ihn aus dem Log und gibt ihn dem ersten Admin des Kunden. Die Einrichtung selbst macht der Kunde.
-- **Updates:** Der Betreiber erhöht `DATA_TOWN_VERSION` in Coolify, siehe 8.
-- **Betreiber-Sicht:** Eine eigene Ressource aus [`deploy/operator/docker-compose.yml`](operator/docker-compose.yml) zeigt alle Instanzen mit Zustand und Version, nie Kundendaten oder Logs.
-  - In `OPERATOR_INSTANCES` die Instanzen eintragen, z.B. `Kunde A=https://data-town.kunde-a.de, Kunde B=https://dt.kunde-b.de`.
-  - Selbst betriebene Instanzen nur eintragen, wenn der Kunde zustimmt.
-  - Anmeldung im Browser mit beliebigem Nutzernamen und dem Passwort aus `SERVICE_PASSWORD_64_OPERATOR`.
-  - Die Betreiber-Sicht fragt jede Minute das öffentliche `/health` ab.

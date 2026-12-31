@@ -1,11 +1,12 @@
 import { lookup as dnsLookup } from "node:dns/promises";
 import http from "node:http";
 import https from "node:https";
-import net, { BlockList, isIP } from "node:net";
-import os from "node:os";
+import net, { isIP } from "node:net";
 import tls from "node:tls";
 import { isPublicAddress } from "../oauth/cimd.js";
+import { isBlockedAddress } from "../safety/addresses.js";
 import { plainAddress } from "../safety/networks.js";
+import { BLOCKED_MESSAGE } from "../safety/outbound.js";
 
 /**
  * „Anbindung prüfen“ (KONZEPT.md, Abschnitt 5): Was zeigt ein fremder Server ohne Anmeldung, gesehen aus dem Netz der
@@ -73,58 +74,6 @@ export function parseTarget(input: string): ProbeTarget | string {
   const port = url.port ? Number(url.port) : null;
   if (port !== null && !WEB_PORTS.includes(port)) return `Geprüft werden nur diese Ports: ${WEB_PORTS.join(", ")}.`;
   return { host, scheme: url.protocol === "https:" ? "https" : "http", port };
-}
-
-// ---- Gesperrte Adressen ---------------------------------------------------------------------------------------------
-
-const ALWAYS_BLOCKED = new BlockList();
-for (const [network, prefix] of [
-  ["0.0.0.0", 8],
-  ["127.0.0.0", 8],
-  ["169.254.0.0", 16], // Link-Local, Metadaten bei den meisten Cloud-Anbietern
-  ["100.100.100.200", 32], // Metadaten Alibaba
-  ["168.63.129.16", 32], // Azure
-  ["192.0.0.192", 32], // Oracle
-  ["224.0.0.0", 3], // Multicast, reserviert
-] as const) {
-  ALWAYS_BLOCKED.addSubnet(network, prefix, "ipv4");
-}
-for (const [network, prefix] of [
-  ["::", 96], // Loopback, unbestimmt, eingebettetes IPv4
-  ["fe80::", 10],
-  ["fd00:ec2::", 32], // Metadaten AWS
-  ["fd20:ce::", 32], // Metadaten Google
-  ["ff00::", 8],
-  ["64:ff9b::", 96], // NAT64, 6to4 und Teredo betten IPv4 ein
-  ["2002::", 16],
-  ["2001::", 32],
-] as const) {
-  ALWAYS_BLOCKED.addSubnet(network, prefix, "ipv6");
-}
-
-/** Eigene Adressen samt direkt angeschlossener Netze: Im Container sind das die Docker-Netze mit Datenbank und Nachbarn. */
-function ownNetworks(): BlockList {
-  const list = new BlockList();
-  for (const entry of Object.values(os.networkInterfaces()).flat()) {
-    if (!entry) continue;
-    const type = entry.family === "IPv6" ? "ipv6" : "ipv4";
-    list.addAddress(entry.address, type);
-    const prefix = Number(entry.cidr?.split("/")[1]);
-    if (prefix > 0) list.addSubnet(entry.address, prefix, type);
-  }
-  return list;
-}
-
-export function isBlockedAddress(address: string, managed: boolean): boolean {
-  // IPv4 auf IPv6 (::ffff:7f00:1) in die übliche Schreibweise bringen, damit keine Regel daran vorbeigeht.
-  const hex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(address);
-  const plain = hex
-    ? [parseInt(hex[1]!, 16) >> 8, parseInt(hex[1]!, 16) & 255, parseInt(hex[2]!, 16) >> 8, parseInt(hex[2]!, 16) & 255].join(".")
-    : plainAddress(address);
-  const family = isIP(plain);
-  if (!family) return true;
-  const type = family === 6 ? "ipv6" : "ipv4";
-  return ALWAYS_BLOCKED.check(plain, type) || ownNetworks().check(plain, type) || (managed && !isPublicAddress(plain));
 }
 
 // ---- Einzelne Abfragen ------------------------------------------------------------------------------------------------
@@ -403,6 +352,12 @@ export async function probe(target: ProbeTarget, purpose: string, options: Probe
   } finally {
     clearTimeout(timer);
   }
+  // Betreute Instanz: „unbekannt“ und „intern“ nicht unterscheiden, sonst ließen sich Namen im Netz des Betreibers erraten.
+  if (options.managed && (!addresses.length || addresses.some((entry) => isBlocked(entry.address)))) {
+    lines.splice(0, lines.length, "DNS: keine öffentliche Adresse, nicht geprüft");
+    checks.push({ id: "dns", label: "Adresse", status: "red", message: BLOCKED_MESSAGE });
+    return finish("blocked");
+  }
   if (!addresses.length) {
     if (!lines.length) lines.push("DNS: keine Adresse");
     checks.push({ id: "dns", label: "Name", status: "red", message: "Der Name lässt sich aus dem Netz der Instanz nicht auflösen. Ist er richtig geschrieben oder nur intern bekannt?" });
@@ -414,9 +369,7 @@ export async function probe(target: ProbeTarget, purpose: string, options: Probe
       id: "dns",
       label: "Adresse",
       status: "red",
-      message: options.managed
-        ? "Diese Adresse liegt nicht im öffentlichen Internet. Bei betreuten Instanzen prüft Data Town nur öffentlich erreichbare Server."
-        : "Diese Adresse gehört zur Instanz selbst, zu ihrem Docker-Netz oder zu einem gesperrten Bereich und wird nicht geprüft.",
+      message: "Diese Adresse gehört zur Instanz selbst, zu ihrem Docker-Netz oder zu einem gesperrten Bereich und wird nicht geprüft.",
     });
     return finish("blocked");
   }

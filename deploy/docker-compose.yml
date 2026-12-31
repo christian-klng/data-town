@@ -17,7 +17,7 @@
 #   DATA_TOWN_RESTORE  Name einer Backup-Datei aus /backups: wird beim nächsten Start eingespielt (Rollback)
 #   DATA_TOWN_MASTER_KEY_OLD  nur beim Wechsel des Hauptschlüssels: der bisherige Wert, danach wieder leeren
 #   UPDATE_CHECK       false schaltet die tägliche Abfrage „Update verfügbar“ bei GitHub ab
-#   DATA_TOWN_MANAGED  true bei betreuten Instanzen (Updates spielt der Betreiber ein)
+#   DATA_TOWN_MANAGED  true bei betreuten Instanzen: verbindet sich nur mit Servern im Internet, Updates spielt der Betreiber ein
 #
 # Ersteinrichtung: Nach dem ersten Start steht im Log von "web" ein Einrichtungscode.
 #

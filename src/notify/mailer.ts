@@ -1,4 +1,5 @@
 import nodemailer from "nodemailer";
+import { BLOCKED_MESSAGE, isBlockedError, outboundGuardActive } from "../safety/outbound.js";
 import type { SmtpConfig } from "./settings.js";
 
 /**
@@ -66,6 +67,8 @@ export async function sendMail(config: SmtpConfig, mail: OutgoingMail): Promise<
 export function smtpErrorMessage(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error);
   const code = typeof error === "object" && error && "code" in error ? String((error as { code: unknown }).code) : "";
+  // nodemailer löst Namen selbst auf und meldet unbekannte anders als interne.
+  if (isBlockedError(error) || (outboundGuardActive() && /EDNS|ENOTFOUND|EAI_AGAIN|ENODATA/.test(`${code} ${raw}`))) return BLOCKED_MESSAGE;
   if (code === "EAUTH") return `Anmeldung abgelehnt: ${raw}`;
   if (code === "ESOCKET" && /certificate|self[- ]signed|CERT/i.test(raw)) return `Zertifikat ungültig: ${raw}`;
   if (code === "ECONNECTION" || code === "ETIMEDOUT" || /ECONNREFUSED|ENOTFOUND|timeout/i.test(raw)) {

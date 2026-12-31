@@ -1,3 +1,4 @@
+import { BLOCKED_MESSAGE, isBlockedError } from "../../safety/outbound.js";
 import { AccessError, UserFacingError, type ConnectorContext } from "../types.js";
 import { localDate, shiftDate, type CalendarEvent } from "../nextcloud/ical.js";
 import { all, child, escapeXml, parseXml, textOf, type XmlNode } from "../xml.js";
@@ -101,6 +102,7 @@ async function call(ctx: ConnectorContext, mailbox: string, operation: string, o
     });
     text = await readLimited(response);
   } catch (error) {
+    if (isBlockedError(error)) throw new Error(BLOCKED_MESSAGE);
     throw new Error(`Der Exchange-Server ist nicht erreichbar (${connectionMessage(error)}).`);
   }
   if (response.status === 401) throw new AccessError("Exchange lehnt das Dienstkonto ab. Bitte Name und Passwort prüfen und ob Basic für EWS erlaubt ist.");

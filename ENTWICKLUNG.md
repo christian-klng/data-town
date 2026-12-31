@@ -103,7 +103,7 @@ Alle Zugangsdaten in `dev/` sind reine Testwerte für die lokale Umgebung.
 | `PG_BIN_DIR` | nein | aus `PATH` | Verzeichnis mit `pg_dump` und `pg_restore` |
 | `DATA_TOWN_RESTORE` | nein | – | Name einer Backup-Datei aus `BACKUP_DIR`, die beim Start eingespielt wird (Rollback) |
 | `UPDATE_CHECK` | nein | `true` | tägliche Abfrage „Update verfügbar“ bei GitHub |
-| `DATA_TOWN_MANAGED` | nein | `false` | betreute Instanz: Der Hinweis sagt „Der Betreiber spielt Updates ein“ |
+| `DATA_TOWN_MANAGED` | nein | `false` | `true` bei Instanzen, die ein Betreiber für einen Kunden betreibt: Data Town verbindet sich dann nur mit öffentlich erreichbaren Servern (`src/safety/outbound.ts`), und die App verweist für Updates und Betrieb auf den Betreiber. |
 
 Die Betreiber-Sicht (`operator`) braucht nur `OPERATOR_INSTANCES` (Name=Adresse, durch Kommas getrennt) und `OPERATOR_PASSWORD` (mindestens 16 Zeichen), dazu freiwillig `PORT`, `LOG_LEVEL` und `UPDATE_CHECK`.
 

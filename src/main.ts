@@ -6,6 +6,7 @@ import { createLogger, type Logger } from "./logger.js";
 import { prepareDatabase } from "./ops/backup.js";
 import { createPgTools } from "./ops/pgtools.js";
 import { startOperator } from "./operator/operator.js";
+import { installOutboundGuard, verifyOutboundGuard } from "./safety/outbound.js";
 import { ensureSetupCode } from "./setup/setup.js";
 import { buildServer } from "./web/server.js";
 import { startWorker } from "./worker/worker.js";
@@ -48,7 +49,9 @@ async function main(): Promise<void> {
   }
 
   const logger = createLogger(config, role);
-  const sql = createDb(config.DATABASE_URL, { max: role === "web" ? 10 : 5 });
+  // Vor der ersten Verbindung: Betreute Instanzen erreichen nur die eigene Datenbank und das öffentliche Internet.
+  const databaseUrl = config.DATA_TOWN_MANAGED ? installOutboundGuard(config.DATABASE_URL).databaseUrl : config.DATABASE_URL;
+  const sql = createDb(databaseUrl, { max: role === "web" ? 10 : 5 });
   const vault = createVault(config.DATA_TOWN_MASTER_KEY);
 
   let stopRole: () => Promise<void> = async () => {};
@@ -70,6 +73,7 @@ async function main(): Promise<void> {
   process.on("SIGINT", () => void shutdown("SIGINT"));
 
   try {
+    if (config.DATA_TOWN_MANAGED) await verifyOutboundGuard();
     await waitForDatabase(sql, logger);
     const { applied, schemaVersion, backup, restored } = await prepareDatabase({
       sql,

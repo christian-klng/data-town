@@ -1,3 +1,4 @@
+import { BLOCKED_CODE, BLOCKED_MESSAGE } from "../../safety/outbound.js";
 import { AccessError, UserFacingError } from "../types.js";
 
 /** Gemeinsame Typen der Datenbank-Quelle (KONZEPT.md, Abschnitt 8, „Datenbank“). */
@@ -129,6 +130,7 @@ export function databaseError(kind: ErrorKind | null, code: unknown): Error {
 }
 
 function connectionMessage(code: string): string {
+  if (code === BLOCKED_CODE) return BLOCKED_MESSAGE;
   if (/CERT|SELF_SIGNED|UNABLE_TO_(GET|VERIFY)|ALTNAME/.test(code)) return `Das Zertifikat der Datenbank ist nicht vertrauenswürdig (${code}).`;
   if (/SSL|TLS|EPROTO/.test(code)) return "Die Datenbank bietet unter dieser Adresse keine Verschlüsselung an.";
   if (code === "ECONNRESET") return "Die Verbindung wurde abgebrochen. Vermutlich passt die Einstellung zur Verschlüsselung nicht zum Server (ECONNRESET).";

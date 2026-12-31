@@ -1,5 +1,6 @@
 import net from "node:net";
 import tls from "node:tls";
+import { BLOCKED_MESSAGE, isBlockedError } from "../../safety/outbound.js";
 import { AccessError, normalizePath, UserFacingError, type ConnectorContext } from "../types.js";
 import { all, child, parseXml, type XmlNode } from "../xml.js";
 
@@ -160,7 +161,7 @@ export class NextcloudDav {
         signal: AbortSignal.timeout(30_000),
       });
     } catch (error) {
-      throw new Error(`Nextcloud nicht erreichbar: ${error instanceof Error ? error.message : String(error)}`);
+      throw new Error(`Nextcloud nicht erreichbar: ${isBlockedError(error) ? BLOCKED_MESSAGE : error instanceof Error ? error.message : String(error)}`);
     }
     if (response.status === 401) throw new AccessError("Nextcloud lehnt das App-Passwort des technischen Nutzers ab.");
     return response;
@@ -491,7 +492,7 @@ export class NextcloudDav {
     try {
       response = await this.ctx.fetch(`${this.base}/status.php`, { signal: AbortSignal.timeout(15_000), redirect: "manual" });
     } catch (error) {
-      throw new Error(`Nextcloud nicht erreichbar: ${error instanceof Error ? error.message : String(error)}`);
+      throw new Error(`Nextcloud nicht erreichbar: ${isBlockedError(error) ? BLOCKED_MESSAGE : error instanceof Error ? error.message : String(error)}`);
     }
     if (!response.ok) throw new Error(`Nextcloud antwortet mit ${response.status} auf status.php.`);
     const json = (await response.json()) as { installed?: boolean; versionstring?: string; maintenance?: boolean };
