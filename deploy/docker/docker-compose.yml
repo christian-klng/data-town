@@ -1,0 +1,85 @@
+# Data Town auf dem eigenen Server, nur mit Docker Compose. Die Werte stehen in .env (Vorlage: .env.example).
+#
+# Start und Update:  docker compose up -d
+# Einrichtungscode:  docker compose logs web | grep Einrichtungscode
+#
+# Für Coolify gibt es eine eigene Vorlage: deploy/docker-compose.yml. Gleiche Dienste, nur andere Variablen.
+# Anleitung: README.md und deploy/EINRICHTUNG.md
+
+name: data-town
+
+x-app: &app
+  image: ghcr.io/christian-klng/data-town:${DATA_TOWN_VERSION:?fehlt in .env}
+  restart: unless-stopped
+  environment: &app-env
+    DATABASE_URL: postgres://data_town:${POSTGRES_PASSWORD:?fehlt in .env}@postgres:5432/data_town
+    DATA_TOWN_MASTER_KEY: ${DATA_TOWN_MASTER_KEY:?fehlt in .env}
+    DATA_TOWN_MASTER_KEY_OLD: ${DATA_TOWN_MASTER_KEY_OLD:-}
+    DATA_TOWN_RESTORE: ${DATA_TOWN_RESTORE:-}
+    UPDATE_CHECK: ${UPDATE_CHECK:-true}
+    LOG_LEVEL: ${LOG_LEVEL:-info}
+  volumes:
+    - backups:/backups
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+services:
+  web:
+    <<: *app
+    command: ["web"]
+    environment:
+      <<: *app-env
+      PUBLIC_URL: https://${DATA_TOWN_DOMAIN:?fehlt in .env}
+    ports:
+      # Nur für einen eigenen Proxy. Caddy (unten) erreicht web direkt.
+      - "${WEB_LISTEN:-127.0.0.1:3000}:3000"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+
+  worker:
+    <<: *app
+    command: ["worker"]
+
+  postgres:
+    image: pgvector/pgvector:pg18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: data_town
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?fehlt in .env}
+      POSTGRES_DB: data_town
+    volumes:
+      - db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U data_town -d data_town"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # HTTPS mit automatischem Zertifikat. Läuft nur mit COMPOSE_PROFILES=caddy.
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["caddy"]
+    restart: unless-stopped
+    command: ["caddy", "reverse-proxy", "--from", "${DATA_TOWN_DOMAIN:?fehlt in .env}", "--to", "web:3000"]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - caddy:/data
+    depends_on:
+      - web
+
+volumes:
+  db:
+  backups:
+  caddy:

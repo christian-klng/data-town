@@ -246,7 +246,7 @@ async function databaseSchemaVersion(sql: Sql): Promise<number> {
 async function rollbackHelp(backupDir: string | undefined, appSchemaVersion: number): Promise<string> {
   if (!backupDir) return "";
   return (
-    "Rollback: In Coolify DATA_TOWN_RESTORE auf ein Backup setzen und neu ausrollen " +
+    "Rollback: DATA_TOWN_RESTORE auf ein Backup setzen (in Coolify oder .env) und neu ausrollen " +
     `(diese App kennt Schema-Version bis ${appSchemaVersion}).\n${await backupListText(backupDir)}`
   );
 }

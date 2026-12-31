@@ -105,6 +105,13 @@ jobs:
       - run: npm run test:legacy
       - run: npm run build
 
+  # Beide Vorlagen müssen gültig sein und dieselben Dienste mit denselben Befehlen starten.
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: node deploy/check.mjs
+
   docker:
     runs-on: ubuntu-latest
     steps:

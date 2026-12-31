@@ -85,8 +85,9 @@ export function SetupPage({ version }: { version: string }) {
                   <Stack mt="md">
                     <SetupIllustration step={0} />
                     <Text size="sm">
-                      Beim Start schreibt die Instanz einen Einrichtungscode in ihr Log. In Coolify finden Sie ihn
-                      unter <b>Logs</b> des Dienstes <b>web</b> (Zeile „Einrichtungscode: …“).
+                      Beim Start schreibt die Instanz einen Einrichtungscode in ihr Log (Zeile „Einrichtungscode: …“). In
+                      Coolify steht er unter <b>Logs</b> des Dienstes <b>web</b>, mit Docker Compose zeigt ihn{" "}
+                      <code>docker compose logs web</code>.
                     </Text>
                     <TextInput
                       label="Einrichtungscode"

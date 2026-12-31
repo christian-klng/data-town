@@ -321,7 +321,7 @@ function UpdateHint({ update }: { update: NonNullable<Status["update"]> }) {
       <span>
         {update.managed
           ? "Der Betreiber spielt Updates ein."
-          : "Versionsnummer in Coolify erhöhen und neu ausrollen, ein Backup entsteht automatisch."}
+          : "DATA_TOWN_VERSION erhöhen (in Coolify oder .env) und neu ausrollen, ein Backup entsteht automatisch."}
       </span>
       {update.releaseUrl && (
         <a href={update.releaseUrl} target="_blank" rel="noreferrer">

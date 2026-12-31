@@ -7,7 +7,7 @@ import type { FastifyInstance } from "fastify";
 
 const MESSAGE = "Data Town ist nur über HTTPS erreichbar. Bitte die Adresse mit https:// öffnen.";
 const ADMIN_HINT =
-  "Für Admins: Die Domain in Coolify mit https:// eintragen. Ein eigener Proxy muss X-Forwarded-Proto: https mitschicken.";
+  "Für Admins: In Coolify die Domain mit https:// eintragen. Ein eigener Proxy muss X-Forwarded-Proto: https mitschicken.";
 
 /** Der eigene Rechner, ohne Port. IPv6 mit oder ohne eckige Klammern. */
 export function isLoopbackHost(host: string): boolean {

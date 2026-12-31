@@ -2,12 +2,26 @@
 
 Diese Anleitung richtet sich an die IT eines Unternehmens, das Data Town selbst betreibt. Sie führt von einem leeren Server bis zum ersten KI-Client, der über Data Town Daten liest. Rechnen Sie mit etwa einer Stunde, ohne die Vorbereitung bei den Datenquellen.
 
-Data Town läuft auf [Coolify](https://coolify.io), einer selbst gehosteten Plattform für Docker-Anwendungen. Coolify kümmert sich um HTTPS, Domain, Neustarts und Backups. Ohne Coolify geht es derzeit nicht, weil die Vorlage dessen automatische Variablen nutzt.
+Es gibt zwei Wege, beide mit demselben Image:
+
+- **Docker Compose:** ein Server mit Docker, sonst nichts. Die Kurzfassung steht in der [README](../README.md#installation).
+- **[Coolify](https://coolify.io):** eine selbst gehostete Plattform für Docker-Anwendungen mit Oberfläche. Sie kümmert sich um HTTPS, Domain, Neustarts und Backups.
+
+Die Schritte unten nennen meist die Oberfläche von Coolify. Mit Docker Compose gilt stattdessen, im Ordner mit der `docker-compose.yml`:
+
+| In Coolify | Mit Docker Compose |
+|---|---|
+| Wert unter **Environment Variables** setzen | Zeile in `.env` ändern oder ergänzen |
+| **Deploy**, neu ausrollen | `docker compose up -d` |
+| **Restart** | `docker compose restart` |
+| **Logs** von `web` | `docker compose logs web` |
+| **Terminal** von `postgres` | `docker compose exec postgres bash` |
+| `SERVICE_PASSWORD_64_MASTERKEY` | `DATA_TOWN_MASTER_KEY` |
 
 **Inhalt**
 
 1. [Vorbereitungsliste](#1-vorbereitungsliste)
-2. [Instanz in Coolify anlegen](#2-instanz-in-coolify-anlegen)
+2. [Instanz anlegen](#2-instanz-anlegen)
 3. [Hauptschlüssel sichern](#3-hauptschlüssel-sichern)
 4. [Backups einschalten](#4-backups-einschalten)
 5. [Ersteinrichtung](#5-ersteinrichtung)
@@ -23,8 +37,8 @@ Klären Sie diese Punkte, bevor Sie anfangen. Die Quellen müssen nicht alle am 
 
 **Server und Netz**
 
-- [ ] Ein Linux-Server mit [Coolify v4](https://coolify.io/docs/get-started/installation). Richtwert: 2 CPU-Kerne, 4 GB Arbeitsspeicher, 20 GB Platte. Coolify selbst braucht davon etwa die Hälfte.
-- [ ] Eine Domain für Data Town, z.B. `data-town.firma.de`, mit einem DNS-Eintrag (A bzw. AAAA) auf den Server. Data Town läuft nur mit HTTPS, das Zertifikat holt Coolify automatisch bei Let's Encrypt. Dafür müssen Port 80 und 443 aus dem Internet erreichbar sein.
+- [ ] Ein Linux-Server, entweder mit Docker Compose (Richtwert: 1 CPU-Kern, 1 GB freier Arbeitsspeicher, 5 GB Platte) oder mit [Coolify v4](https://coolify.io/docs/get-started/installation) (Richtwert: 2 CPU-Kerne, 4 GB Arbeitsspeicher, 20 GB Platte).
+- [ ] Eine Domain für Data Town, z.B. `data-town.firma.de`, mit einem DNS-Eintrag (A bzw. AAAA) auf den Server. Data Town läuft nur mit HTTPS, das Zertifikat holt Coolify bzw. Caddy automatisch bei Let's Encrypt. Dafür müssen Port 80 und 443 aus dem Internet erreichbar sein.
 - [ ] Der Server darf nach außen verbinden zu:
   - den Datenquellen (IMAP meist Port 993, Exchange, Nextcloud und GitHub Port 443, Datenbanken siehe 6),
   - Ihrem Mailserver für den Versand (meist Port 587 oder 465),
@@ -52,7 +66,11 @@ Klären Sie diese Punkte, bevor Sie anfangen. Die Quellen müssen nicht alle am 
 
 Was Data Town darf, ist bei der Quelle selbst schon auf das Nötigste beschränkt. Die Regeln in Data Town kommen obendrauf.
 
-## 2. Instanz in Coolify anlegen
+## 2. Instanz anlegen
+
+**Mit Docker Compose:** die vier Schritte in der [README](../README.md#installation), danach weiter mit Abschnitt 3.
+
+**Mit Coolify:**
 
 1. In Coolify ein Projekt öffnen oder anlegen, z.B. „Data Town“, dann **+ New** → **Docker Compose Empty**.
 2. Den Inhalt von [`deploy/docker-compose.yml`](docker-compose.yml) aus diesem Repo einfügen und speichern. Sie brauchen keinen Zugriff auf das Repo, das Image ist öffentlich.
@@ -87,7 +105,7 @@ Was Data Town darf, ist bei der Quelle selbst schon auf das Nötigste beschränk
 
 ## 3. Hauptschlüssel sichern
 
-Data Town verschlüsselt alle Zugangsdaten zu Ihren Quellen, die Schlüssel des zweiten Faktors und die SMTP- und SMS-Zugänge mit einem Hauptschlüssel. Er liegt nur in Coolify, **nicht in der Datenbank und nicht in den Backups**.
+Data Town verschlüsselt alle Zugangsdaten zu Ihren Quellen, die Schlüssel des zweiten Faktors und die SMTP- und SMS-Zugänge mit einem Hauptschlüssel. Er liegt nur in Coolify bzw. in `.env`, **nicht in der Datenbank und nicht in den Backups**.
 
 1. In Coolify unter **Environment Variables** den Wert von `SERVICE_PASSWORD_64_MASTERKEY` kopieren.
 2. Getrennt von den Backups aufbewahren, z.B. im Passwort-Manager der IT oder ausgedruckt im Tresor.
@@ -100,7 +118,7 @@ Ein Backup ohne diesen Schlüssel ist nur zum Teil brauchbar.
 Es gibt zwei Arten von Backups:
 
 - **Vor jedem Update** sichert Data Town die Datenbank selbst, bevor es Datenbankänderungen einspielt. Die Dateien liegen im Volume `data-town-backups` (im Container unter `/backups`), die letzten 5 bleiben erhalten. Schlägt das Backup fehl, startet die neue Version nicht, und die Datenbank bleibt unverändert. Diese Backups dienen dem Rollback (siehe 8), nicht dem Schutz vor Plattenausfall.
-- **Täglich** sichert Coolify die Datenbank. Das müssen Sie einmal einschalten:
+- **Täglich** sichert der Server die Datenbank. Das müssen Sie einmal einschalten. Mit Docker Compose: die [Cron-Zeile aus der README](../README.md#tägliches-backup). In Coolify:
   1. In der Ressource den Dienst **postgres** öffnen → **Backups**.
   2. Einen Zeitplan anlegen, z.B. täglich um 3 Uhr (`0 3 * * *`).
   3. Am besten zusätzlich einen S3-Speicher außerhalb des Servers eintragen (Coolify: **Storages**), damit die Backups einen Ausfall des Servers überstehen.
@@ -262,9 +280,22 @@ Derselbe Weg stellt auch ohne Versionswechsel einen früheren Stand her: Nur `DA
 
 **Wichtig:** Alles, was zwischen Update und Rollback in Data Town geändert wurde (Rechte, Einstufungen, neue Nutzer), ist danach nicht mehr in der laufenden Datenbank. Es steht nur noch in der Datei `…_vor-wiederherstellung_….dump`.
 
+### Tägliches Backup einspielen
+
+Für Docker Compose und die Cron-Zeile aus der README. `backup-1.dump` durch die gewünschte Datei ersetzen (1 ist Montag, 7 ist Sonntag). Alles, was seit dem Backup geändert wurde, geht dabei verloren, deshalb sichert der zweite Befehl vorher den aktuellen Stand.
+
+```bash
+docker compose stop web worker
+docker compose exec -T postgres pg_dump -Fc -U data_town data_town > vor-wiederherstellung.dump
+docker compose exec -T postgres sh -c "{ echo 'drop schema public cascade; create schema public;'; pg_restore -f -; } | psql -v ON_ERROR_STOP=1 --single-transaction -q -o /dev/null -U data_town -d data_town" < backup-1.dump
+docker compose up -d
+```
+
+Bei einem Fehler bleibt die Datenbank, wie sie war. Die Instanz braucht denselben Hauptschlüssel wie zur Zeit des Backups. In Coolify spielen Sie Backups über die Oberfläche des Dienstes `postgres` ein.
+
 ### Hauptschlüssel wechseln
 
-Nötig, wenn der Schlüssel in falsche Hände geraten sein könnte oder jemand mit Zugriff auf Coolify das Unternehmen verlässt.
+Nötig, wenn der Schlüssel in falsche Hände geraten sein könnte oder jemand mit Zugriff auf Coolify oder den Server das Unternehmen verlässt.
 
 1. Einen neuen Schlüssel erzeugen und wie in Abschnitt 3 sichern:
 
@@ -312,6 +343,7 @@ Versionen vor 0.7.0 kennen `DATA_TOWN_RESTORE` noch nicht. Für sie geht es übe
 ### Überwachung
 
 - **`/health`** meldet `ok`, `degraded` (Hintergrundprozess fehlt) oder `down` (Datenbank nicht erreichbar, HTTP 503). Es enthält nur Zustand und Version, keine Daten.
+- **Mit Docker Compose:** `https://<domain>/health` von einem anderen Gerät aus überwachen lassen, z.B. mit Uptime Kuma.
 - **Benachrichtigungen von Coolify:** Unter **Notifications** einen Kanal einrichten (E-Mail, Telegram, Discord …) und **Container Status Changes** einschalten. Dann meldet Coolify, wenn ein Dienst ausfällt oder „unhealthy“ wird. Fällt Data Town aus, fallen alle MCPs aus.
 - **Not-Aus:** Bei einem Verdacht stoppt der rote Knopf in der Navigation sofort alle MCPs, ohne die App anzuhalten.
 

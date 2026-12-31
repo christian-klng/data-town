@@ -284,7 +284,7 @@ export async function buildSecurityOverview(sql: Sql, config: OverviewConfig, no
     return check({
       id: "monitoring",
       label: "Überwachung",
-      info: "Ob Data Town selbst Störungen bemerkt und meldet. Fällt Data Town ganz aus, meldet das nur Coolify.",
+      info: "Ob Data Town selbst Störungen bemerkt und meldet. Fällt Data Town ganz aus, meldet das nur eine Überwachung von außen, z.B. Coolify.",
       facts,
       link: "/regeln",
     });
@@ -341,7 +341,7 @@ export async function buildSecurityOverview(sql: Sql, config: OverviewConfig, no
     return check({
       id: "master-key",
       label: "Schlüsselverwaltung",
-      info: "Der Hauptschlüssel des Tresors liegt nie in der Datenbank. Wechseln lässt er sich in Coolify, siehe Einrichtungsanleitung.",
+      info: "Der Hauptschlüssel des Tresors liegt nie in der Datenbank. Wie er sich wechseln lässt, steht in der Einrichtungsanleitung.",
       facts: [
         ok("Hauptschlüssel liegt nicht in der Datenbank"),
         info(
@@ -382,7 +382,7 @@ export async function buildSecurityOverview(sql: Sql, config: OverviewConfig, no
     return check({
       id: "backups",
       label: "Backups und Wiederherstellung",
-      info: "Vor jeder Änderung an der Datenbank sichert Data Town selbst. Die täglichen Backups von Coolify sieht Data Town nicht.",
+      info: "Vor jeder Änderung an der Datenbank sichert Data Town selbst. Die täglichen Backups des Servers sieht Data Town nicht.",
       facts,
       questions: [2, 3],
     });
